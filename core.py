@@ -1027,12 +1027,21 @@ class DummyAgent:
             # 新做法:**陈述事实**——本轮改了什么、跑了什么、结果长什么样,
             # 由模型自己判断够不够。只给一次(给过就不再打扰,否则又成循环)。
             if not context_delivered:
+                parts = []
                 ctx = self.turn_context.build_stop_context()
                 if ctx:
+                    parts.append(ctx)
+                # 计划对照(Phase 4 Step 1):模型开工时若写了 garage/_plan.md,
+                # 就把计划与实际并排摆回它眼前,让它交活前自查。
+                # 没写计划 → 什么都不加,不提醒也不追问。
+                plan_ctx = self.turn_context.build_plan_context()
+                if plan_ctx:
+                    parts.append(plan_ctx)
+                if parts:
                     context_delivered = True
                     ui.raw(f"  {paint('ℹ️ 本轮情况说明已附上', SLATE)}")
                     self.history.append({"role": "assistant", "content": final_text})
-                    self._append_user_turn(ctx, synthetic="turn_context")
+                    self._append_user_turn("\n\n".join(parts), synthetic="turn_context")
                     self._persist_history()
                     continue
 

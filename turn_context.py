@@ -39,13 +39,80 @@
 """
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
+
+import workspace
 
 # 观测记录的最大条数(防止上下文被撑爆;超出只保留最近的)
 MAX_RUNS = 12
 # 单条观测摘要的最大字符数
 MAX_DIGEST = 160
+
+# ---------------------- 计划与判据(Phase 4 Step 1) ----------------------
+# 模型开工时写的计划文件,落在 garage(模型产物区,不进仓库)。
+PLAN_FILE = "_plan.md"
+
+# 判据的三种合法前缀。**只认前缀,不看内容** ——
+# 前缀是"协议"(代码保证),内容真伪是"语义"(模型判断)。这条界线来自
+# docs/91-experiences/verification-gate-rollback-star.md:框架替模型做语义
+# 判断的 verify_stop 就是因此被推翻的。
+CRITERION_PREFIXES = (("cmd", "命令:"), ("num", "量:"), ("count", "计数:"))
+
+# 回显时给模型看的标签。none = 未声明,如实报告,不是错误。
+CRITERION_LABEL = {
+    "cmd": "命令(可执行命令 + 通过条件)",
+    "num": "量(可计算的量 + 阈值)",
+    "count": "计数(可枚举的计数归零)",
+    "none": "未声明",
+}
+
+
+def criterion_kind(step_line: str) -> str:
+    """返回该步骤声明的判据形态:cmd / num / count / none。
+
+    **不得**解析数字、执行命令、比对阈值 —— 只看前缀在不在。
+    """
+    for kind, prefix in CRITERION_PREFIXES:
+        if prefix in step_line:
+            return kind
+    return "none"
+
+
+def parse_plan_steps(text: str) -> list[dict]:
+    """从 _plan.md 正文里解析出步骤列表。
+
+    认的是"## 步骤"段下的编号行:
+        1. [判据: 命令: pytest -q 退出码 0] 动作描述
+        1. 命令: pytest -q 退出码 0 —— 动作描述
+    两种写法都接受(判据前缀在行内任意位置即可)。
+
+    容错:没有"## 步骤"段 → 退化成"全文找编号行";
+    完全没有编号行 → 返回空列表(调用方据此认为"没写计划")。
+    """
+    lines = text.splitlines()
+    # 定位「## 步骤」段;找不到就全文扫
+    start, end = 0, len(lines)
+    for i, line in enumerate(lines):
+        if line.strip().startswith("## 步骤"):
+            start = i + 1
+            for j in range(start, len(lines)):
+                if lines[j].strip().startswith("## "):
+                    end = j
+                    break
+            break
+    steps = []
+    for raw in lines[start:end]:
+        line = raw.strip()
+        if not line or not re.match(r"^\d+[.、)]", line):
+            continue
+        text = re.sub(r"^\d+[.、)]\s*", "", line)
+        # 去掉 [判据: ...] 方括号,只留判据内容本身用于展示
+        shown = re.sub(r"^\[\s*判据\s*[:：]\s*(.*?)\s*\]\s*", r"\1 —— ", text)
+        steps.append({"text": shown.strip(), "kind": criterion_kind(line)})
+    return steps
 
 
 def _digest(text) -> str:
@@ -147,6 +214,54 @@ class TurnContext:
         self.runs.append(RunRecord(tool=tool, summary=summary, outcome=outcome))
         if len(self.runs) > MAX_RUNS:
             del self.runs[0]
+
+    # ---------------------- 计划与判据(Phase 4 Step 1) ----------------------
+    def plan_state(self) -> dict | None:
+        """读模型开工时写的计划,结构化返回;没写计划返回 None。
+
+        计划文件在 garage/_plan.md(模型产物区,不进仓库)。格式见
+        docs/07-phase4-proactive/phase4-step1-plan-criteria-design.md §3.2。
+
+        ============ 边界(实现时必须遵守) ============
+        只做**结构解析**:数出几步、每步的判据以什么前缀声明。
+        **不判断**判据内容对不对、不执行命令、不比对阈值 —— 那是语义判断,归模型。
+        (判据内容校验会踩 verify_stop 的坑,见
+         docs/91-experiences/verification-gate-rollback-star.md)
+        """
+        path = os.path.join(workspace.ensure(), PLAN_FILE)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return None
+        steps = parse_plan_steps(text)
+        if not steps:
+            return None
+        return {"steps": steps, "path": path}
+
+    def build_plan_context(self) -> str | None:
+        """把"计划的步骤与判据"摆回模型眼前;没计划返回 None。
+
+        这是**收尾回显**:模型说"我做完了"时附上,让它交活前自查。
+        只列事实(每步声明了什么判据),**不写"你偏离了""你应该"** ——
+        模型看到"判据: 未声明"会自己判断要不要补。
+        """
+        state = self.plan_state()
+        if not state:
+            return None
+        lines = ["[计划对照]"]
+        lines.append(f"你开工时写的计划({PLAN_FILE}):")
+        for i, s in enumerate(state["steps"], 1):
+            lines.append(f"  {i}. {s['text']}")
+            lines.append(f"     判据: {CRITERION_LABEL[s['kind']]}")
+        undeclared = sum(1 for s in state["steps"] if s["kind"] == "none")
+        if undeclared:
+            lines.append(
+                f"  其中 {undeclared} 步没有声明判据(上面标「未声明」的那几步)。")
+        lines.append(
+            "对照上面的计划核对:哪几步做完了、哪几步的判据真的核对过。"
+            "**这个对照只陈述事实,怎么处置由你判断。**")
+        return "\n".join(lines)
 
     # ---------------------- 产出情况说明 ----------------------
     def build_stop_context(self) -> str | None:
