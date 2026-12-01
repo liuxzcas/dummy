@@ -19,6 +19,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import core  # noqa: E402
+import turn_context  # noqa: E402
+import workspace  # noqa: E402
 from tools import create_default_registry  # noqa: E402
 
 
@@ -131,6 +133,41 @@ def run_script(tmp_path, monkeypatch):
 # ---------------------- 断言辅助 ----------------------
 def tool_msgs(history):
     return [m for m in history if m.get("role") == "tool"]
+
+
+@pytest.fixture(autouse=True)
+def _reset_plan_session():
+    """每个测试前后清空"计划归属哪个会话"的全局状态。
+
+    ============ 为什么必须 autouse(2026-12-01 实测) ============
+    workspace.set_plan_session() 是进程级全局状态(DummyAgent 建会话时设)。
+    某个测试设了它却没清,后面的测试就会看到"有会话"——于是
+    `_plan.md` 被重定向成 `_plan_xxx.md`,而断言期望共享名的用例就挂了。
+    实测表现:单文件跑全绿,全量跑 1 条失败(test_no_session_falls_back_to_legacy)。
+    """
+    workspace.set_plan_session(None)
+    yield
+    workspace.set_plan_session(None)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_plan_file(monkeypatch, tmp_path):
+    """所有测试自动把 garage 指向临时目录,绝不读到项目里的 _plan.md。
+
+    ============ 为什么必须隔离(2026-11-25 实测踩到) ============
+    计划对照(Phase 4)读的是 workspace.ensure()/_plan.md。开发时我在项目
+    garage 下留了一份调试用的 _plan.md,结果**6 条无关测试**全部失败:
+    chat() 收尾多出一段「计划对照」注入 → 测试里的假 LLM 脚本被多消耗
+    一轮 → IndexError: pop from empty list。
+    根因不是残留文件,而是"测试读了全局可变状态"。任何人跑过真实任务、
+    garage 里留了计划,测试就会挂 —— 这种脆弱必须从 fixture 层堵掉。
+    """
+    plan_tmp = tmp_path / "_test_garage"
+    plan_tmp.mkdir(exist_ok=True)
+    # ensure() 给路径解析用,GARAGE_DIR 给 is_inside_garage() 判定用 ——
+    # 只 patch 一个会让"相对路径是否落在 garage 内"的断言失真(实测踩到)。
+    monkeypatch.setattr(turn_context.workspace, "ensure", lambda: str(plan_tmp))
+    monkeypatch.setattr(turn_context.workspace, "GARAGE_DIR", str(plan_tmp))
 
 
 @pytest.fixture(autouse=True)

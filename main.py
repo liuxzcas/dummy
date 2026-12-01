@@ -579,7 +579,13 @@ def main():
             # ---------------------------------------------------
             ui.show(KIND_SPINNER, "Agent 思考中...")
             response = agent.chat(user_input)
-            ui.show(KIND_AGENT, response)
+            # ============ 区分"中止"与"正常回答"(2026-11-25) ============
+            # 打断后 chat() 返回 INTERRUPTED_TEXT —— 那不是模型说的话,
+            # 用 KIND_AGENT 显示会让人误以为模型回答了这一句。
+            # 中止时已经打印过"⏹ 本轮已中止",这里不再重复输出正文。
+            from session_store import INTERRUPTED_TEXT
+            if response != INTERRUPTED_TEXT:
+                ui.show(KIND_AGENT, response)
             # 用量统计(当前会话累计 + 本次请求 + 成本 + 窗口占用)
             ui.raw(f"{agent.format_usage_line()}\n")
             # 一轮结束:画分隔线把轮次切开(line 样式下才有;plain 下是空行)

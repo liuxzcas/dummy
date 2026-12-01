@@ -53,7 +53,18 @@ MAX_DIGEST = 160
 
 # ---------------------- 计划与判据(Phase 4 Step 1) ----------------------
 # 模型开工时写的计划文件,落在 garage(模型产物区,不进仓库)。
-PLAN_FILE = "_plan.md"
+# 计划文件名前缀。实际路径见 plan_path():带会话后缀。
+# ============ 为什么要按会话分文件(2026-12-01 实测) ============
+# 原来固定 garage/_plan.md —— 全局单文件,跨会话共享。
+# 实测后果(logs/conversation_20261201_172608.json #40/#70/#86/#288/#291/#344):
+# 11-26 的会话写了一份"做 17 份 html 讲稿网页"的计划,12-01 的会话
+# 一个字没写,回显却把那份旧计划当成本轮计划摆给模型看,
+# 内容与当期任务(教案第二页 skill)毫无关系。
+#
+# 计划是"这一轮开工时写的",天然属于某个会话。文件名带上 session 后缀,
+# 新会话读不到旧计划;resume 同一会话仍是同一个文件。
+PLAN_FILE_PREFIX = "_plan_"
+PLAN_FILE_LEGACY = "_plan.md"      # 旧版共享文件名,只读兼容
 
 # 判据的三种合法前缀。**只认前缀,不看内容** ——
 # 前缀是"协议"(代码保证),内容真伪是"语义"(模型判断)。这条界线来自
@@ -81,38 +92,140 @@ def criterion_kind(step_line: str) -> str:
     return "none"
 
 
+PREMISE_HEADINGS = ("## 前提", "## 输入事实")
+
+
+def plan_filename(session_id: str | None) -> str:
+    """该会话的计划文件名。没有 session_id 时退回旧共享名(兼容)。"""
+    if not session_id:
+        return PLAN_FILE_LEGACY
+    return f"{PLAN_FILE_PREFIX}{str(session_id)[:8]}.md"
+
+
+def plan_path(session_id: str | None) -> str:
+    """计划文件的绝对路径。
+
+    走上 workspace.resolve 而不是自己拼盘 —— 那里是"模型写的 _plan.md
+    落到哪个文件"的唯一裁决点,两边用同一套规则才不会分叉。
+    会话 id 由 resolve 内部记录(workspace.set_plan_session),这里传参只为
+    兼容无 session 的场景。
+    """
+    if session_id:
+        return os.path.join(workspace.ensure(), plan_filename(session_id))
+    return workspace.resolve(PLAN_FILE_LEGACY)
+
+
+def _without_section(text: str, headings: tuple[str, ...]) -> str:
+    """返回删掉指定小节后的正文。小节 = 标题行到下一个 "## " 之前。"""
+    out, skipping = [], False
+    for line in text.splitlines():
+        if line.strip().startswith("## "):
+            skipping = line.strip().startswith(headings)
+        if not skipping:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _section(text: str, headings: tuple[str, ...]) -> str:
+    """返回指定小节的正文(不含标题行);没有该小节返回空串。"""
+    out, inside = [], False
+    for line in text.splitlines():
+        if line.strip().startswith("## "):
+            inside = line.strip().startswith(headings)
+            continue
+        if inside:
+            out.append(line)
+    return "\n".join(out)
+
+
 def parse_plan_steps(text: str) -> list[dict]:
     """从 _plan.md 正文里解析出步骤列表。
 
-    认的是"## 步骤"段下的编号行:
+    认的是编号行（`1.` / `1、` / `1)` 开头）:
         1. [判据: 命令: pytest -q 退出码 0] 动作描述
         1. 命令: pytest -q 退出码 0 —— 动作描述
     两种写法都接受(判据前缀在行内任意位置即可)。
 
-    容错:没有"## 步骤"段 → 退化成"全文找编号行";
-    完全没有编号行 → 返回空列表(调用方据此认为"没写计划")。
+    ============ 为什么不再要求 "## 步骤" 段(2026-11-25) ============
+    实测(logs/conversation_20261125_083723.json #58):模型写的计划是
+        ## 目标 … ## 输入事实 - xxx
+    只有事实、没有"## 步骤"标题 —— 旧实现直接返回空,整份计划被当成"没写"。
+    计划是模型写的,段标题千奇百怪,不该由格式杀掉内容。
+
+    做法:切掉「前提/输入事实」与「完成情况」段(那里的编号不是待办步骤),
+    再全文扫编号行。比"优先 ## 步骤 段 + 兜底拼接"少一层分支 ——
+    那种写法我哨兵值踩过两次坑。
     """
-    lines = text.splitlines()
-    # 定位「## 步骤」段;找不到就全文扫
-    start, end = 0, len(lines)
-    for i, line in enumerate(lines):
-        if line.strip().startswith("## 步骤"):
-            start = i + 1
-            for j in range(start, len(lines)):
-                if lines[j].strip().startswith("## "):
-                    end = j
-                    break
-            break
-    steps = []
-    for raw in lines[start:end]:
+    return _steps_from(_without_section(text, PREMISE_HEADINGS + DONE_HEADINGS))
+
+
+# 完成标记:模型做完一步后会把它改写成勾选状态。
+# ============ 为什么必须区分(2026-11-26 实测) ============
+# logs/conversation_20261126_110508.json #887/#890 —— 模型在计划文件末尾追加了
+# 一个独立的「## 完成情况」段:
+#     1. ✅ 生成器 gen_web2.py（复用 web/style.css.html + app.js.html）
+#     2. ✅ 样板第15次课：38 卡片 = 正文 33 + 开场 1 + 收尾 4
+# 旧的全文扫描把这段当成了待办步骤 → 5 步变 11 步,6 条被报"未声明判据" —— **误报**。
+# 那 6 条不是漏写判据的步骤,是完成记录。
+DONE_MARKERS = ("✅", "☑", "[x]", "[X]", "~~", "✔")
+
+# 「完成情况」这类段整体是完成记录,不参与步骤解析。与 PREMISE_HEADINGS 同理。
+DONE_HEADINGS = ("## 完成情况", "## 完成", "## 已完成", "## 进度")
+
+
+def _is_done(line: str) -> bool:
+    """该行是完成标记(做完的步骤),不是待办步骤。"""
+    body = re.sub(r"^\d+[.、)]\s*", "", line.strip())
+    return body.startswith(DONE_MARKERS)
+
+
+def _steps_from(body: str) -> list[dict]:
+    out = []
+    for raw in body.splitlines():
         line = raw.strip()
         if not line or not re.match(r"^\d+[.、)]", line):
             continue
-        text = re.sub(r"^\d+[.、)]\s*", "", line)
-        # 去掉 [判据: ...] 方括号,只留判据内容本身用于展示
-        shown = re.sub(r"^\[\s*判据\s*[:：]\s*(.*?)\s*\]\s*", r"\1 —— ", text)
-        steps.append({"text": shown.strip(), "kind": criterion_kind(line)})
-    return steps
+        if _is_done(line):
+            continue        # 完成记录不算步骤(否则回显把"已完成"报成"缺判据")
+        shown = re.sub(r"^\[\s*判据\s*[:：]\s*(.*?)\s*\]\s*", r"\1 —— ",
+                       re.sub(r"^\d+[.、)]\s*", "", line))
+        out.append({"text": shown.strip(), "kind": criterion_kind(line)})
+    return out
+
+
+def parse_plan_done(text: str) -> list[str]:
+    """解析计划里被标记完成的条目(✅ / [x] / ✔ …),含独立「## 完成情况」段。
+
+    单独拿出来只为回显里如实报一句"已完成 N 项" —— 不参与判据统计。
+    """
+    seen, out = set(), []
+    for src in (_section(text, DONE_HEADINGS),
+                _without_section(text, PREMISE_HEADINGS + DONE_HEADINGS)):
+        for raw in src.splitlines():
+            line = raw.strip()
+            if not line or not re.match(r"^\d+[.、)]", line) or not _is_done(line):
+                continue
+            task = re.sub(r"^\d+[.、)]\s*", "", line)
+            task = task.lstrip("".join(DONE_MARKERS) + " ").strip()
+            if task and task not in seen:      # 两处来源可能重复,去重
+                seen.add(task)
+                out.append(task)
+    return out
+
+
+def parse_plan_premises(text: str) -> list[str]:
+    """解析「## 前提」段列出的事实条目。
+
+    ============ 为什么要有这一段(2026-11-25 实测) ============
+    同一批日志里三次返工都不是"不会做",而是**前提错了**:
+      - 把 15–32 全按 2 课时写,实际奇数节次是 4 课时 → 返工 7 份
+      - check_pages.py 只查空白页,却用它判定"18 份全部通过" → 误判
+      - 没核对上游授课计划就开始批量生成
+    模型自己写过一段「## 输入事实」,把课时数、跳过的周次列了出来 ——
+    这恰恰是最该前置的东西。判据管"做得对不对",前提管"做的前提对不对"。
+    """
+    return [re.sub(r"^[-*]\s*", "", ln.strip())
+            for ln in _section(text, PREMISE_HEADINGS).splitlines() if ln.strip()]
 
 
 def _digest(text) -> str:
@@ -164,6 +277,8 @@ class TurnContext:
     changed: list[str] = field(default_factory=list)   # 本轮改动的文件
     runs: list[RunRecord] = field(default_factory=list)
     enabled: bool = True
+    # 计划文件按会话隔离(见 plan_path)。由 DummyAgent 在会话建好后绑定。
+    session_id: str | None = None
 
     @classmethod
     def from_env(cls) -> "TurnContext":
@@ -227,17 +342,24 @@ class TurnContext:
         **不判断**判据内容对不对、不执行命令、不比对阈值 —— 那是语义判断,归模型。
         (判据内容校验会踩 verify_stop 的坑,见
          docs/91-experiences/verification-gate-rollback-star.md)
+
+        ============ 只读本会话的计划(2026-12-01 修) ============
+        计划文件名带 session 后缀,新会话读不到别的会话留下的计划。
+        没有 session_id(极早期构造路径)时退回旧共享名,保持兼容。
         """
-        path = os.path.join(workspace.ensure(), PLAN_FILE)
+        path = plan_path(self.session_id)
         try:
             with open(path, encoding="utf-8") as f:
                 text = f.read()
         except OSError:
             return None
         steps = parse_plan_steps(text)
-        if not steps:
+        premises = parse_plan_premises(text)
+        done = parse_plan_done(text)
+        if not steps and not premises and not done:
             return None
-        return {"steps": steps, "path": path}
+        return {"steps": steps, "premises": premises, "done": done,
+                "path": path, "filename": plan_filename(self.session_id)}
 
     def build_plan_context(self) -> str | None:
         """把"计划的步骤与判据"摆回模型眼前;没计划返回 None。
@@ -250,17 +372,31 @@ class TurnContext:
         if not state:
             return None
         lines = ["[计划对照]"]
-        lines.append(f"你开工时写的计划({PLAN_FILE}):")
-        for i, s in enumerate(state["steps"], 1):
-            lines.append(f"  {i}. {s['text']}")
-            lines.append(f"     判据: {CRITERION_LABEL[s['kind']]}")
-        undeclared = sum(1 for s in state["steps"] if s["kind"] == "none")
-        if undeclared:
-            lines.append(
-                f"  其中 {undeclared} 步没有声明判据(上面标「未声明」的那几步)。")
+        lines.append(f"你开工时写的计划({state.get('filename') or PLAN_FILE_LEGACY}):")
+        if state.get("premises"):
+            lines.append("  前提(你当时认定的事实):")
+            for p in state["premises"]:
+                lines.append(f"    - {p}")
+        if state["steps"]:
+            lines.append("  步骤:")
+            for i, s in enumerate(state["steps"], 1):
+                lines.append(f"  {i}. {s['text']}")
+                lines.append(f"     判据: {CRITERION_LABEL[s['kind']]}")
+            undeclared = sum(1 for s in state["steps"] if s["kind"] == "none")
+            if undeclared:
+                lines.append(
+                    f"  其中 {undeclared} 步没有声明判据(上面标「未声明」的那几步)。")
+        else:
+            lines.append("  步骤: (计划里没有列出编号步骤)")
+        if state.get("done"):
+            lines.append(f"  你自己标记完成的 {len(state['done'])} 项:")
+            for d in state["done"][:8]:
+                lines.append(f"    ✅ {d}")
+            if len(state["done"]) > 8:
+                lines.append(f"    …另有 {len(state['done']) - 8} 项")
         lines.append(
-            "对照上面的计划核对:哪几步做完了、哪几步的判据真的核对过。"
-            "**这个对照只陈述事实,怎么处置由你判断。**")
+            "对照上面的计划核对:前提现在还成立吗、哪几步做完了、"
+            "哪几步的判据真的核对过。**这个对照只陈述事实,怎么处置由你判断。**")
         return "\n".join(lines)
 
     # ---------------------- 产出情况说明 ----------------------

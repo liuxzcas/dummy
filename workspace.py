@@ -33,6 +33,21 @@ import os
 # garage 目录(本文件所在目录下的 garage/)
 GARAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "garage")
 
+# 计划文件:模型统一写 _plan.md,解析时重定向到会话专属文件(见 resolve)
+PLAN_SHARED = "_plan.md"
+PLAN_PREFIX = "_plan_"
+_plan_sid: str | None = None
+
+
+def set_plan_session(session_id: str | None) -> None:
+    """由 DummyAgent 在会话建立/恢复时调用,决定 _plan.md 落到哪个文件。"""
+    global _plan_sid
+    _plan_sid = session_id
+
+
+def _plan_session_id() -> str | None:
+    return _plan_sid
+
 
 def ensure() -> str:
     """确保 garage 目录存在,返回其绝对路径。"""
@@ -48,11 +63,24 @@ def resolve(path: str) -> str:
     但 dummy 可能从任意目录启动(启动器、沙箱、脚本),
     cwd 不一定等于项目根,模型写的 "foo.py" 会落到意想不到的地方。
     固定到 garage 后行为可预测:相对路径 = garage 里的文件。
+
+    ============ 相对路径 ``_plan.md`` 重定向到会话专属文件(2026-12-01) ============
+    prompt 让模型"计划写 garage/_plan.md",但固定的共享文件名会让
+    上一个会话的计划被这个会话读到(实测踩到:12-01 的会话回显了
+    11-26 那份"做 17 份 html"的计划,与当期任务毫无关系)。
+
+    让模型自己拼会话 id 不可靠(它根本不知道 id),所以在**唯一的路径
+    解析入口**做重定向:模型照旧写 `_plan.md`,落到 `_plan_<sid8>.md`。
+    绝对路径不受影响(模型显式指定就不改)。
     """
     if not path:
         return path
     if os.path.isabs(path):
         return os.path.abspath(path)
+    if os.path.normcase(os.path.normpath(path)) == os.path.normcase(PLAN_SHARED):
+        sid = _plan_session_id()
+        if sid:
+            return os.path.join(ensure(), f"{PLAN_PREFIX}{str(sid)[:8]}.md")
     return os.path.join(ensure(), path)
 
 

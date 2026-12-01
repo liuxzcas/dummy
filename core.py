@@ -98,6 +98,7 @@ from session_store import (
     repair_tool_pairing,
     SKIPPED_TEXT,
     INTERRUPTED_RESULT_NOTE,
+    INTERRUPTED_TEXT,
 )
 from tool_guardrails import (
     GuardrailConfig,
@@ -105,6 +106,7 @@ from tool_guardrails import (
     append_guidance,
 )
 from turn_context import TurnContext
+from input_source import is_interrupt
 from colors import paint, GRAY, BLUE, SLATE, PURPLE, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui, KIND_THINKING, KIND_TOOL_CALL, KIND_TOOL_RESULT
 from ui import _strip_control
@@ -397,7 +399,7 @@ class _InterruptListener:
         with self._lock:
             if chr(10) in self._buffer:
                 first = self._buffer.split(chr(10), 1)[0].strip()
-                return first.startswith("/p")
+                return is_interrupt(first)
         return False
 
     def consume_interrupt(self) -> bool:
@@ -422,7 +424,7 @@ class _InterruptListener:
             if chr(10) not in self._buffer:
                 return False
             first, rest = self._buffer.split(chr(10), 1)
-            if not first.strip().startswith("/p"):
+            if not is_interrupt(first.strip()):
                 return False        # 不是打断指令 → 不动 buffer
             self._buffer = rest     # 是 /p → 取走这一行
             return True
@@ -974,41 +976,60 @@ class DummyAgent:
                     interrupt_triggered = True
 
                 if interrupt_triggered:
-                    # 统一收集提示词(所有打断路径:确认处 /p 与检查点 /p 汇合)
+                    # ============ 打断 = 真的停下来(2026-11-25 用户定) ============
+                    # 旧实现:autopilot 下 prompt 恒为空 → 走不到 `if prompt: continue`,
+                    # 于是打断只补齐了占位消息,循环**照常往下跑**,用户按了 /p 等于没按。
+                    # 普通模式更隐蔽:按 Enter 取消提示词时同样不停。
                     #
-                    # ============ autopilot 下不等人(2026-11-02) ============
-                    # 全托管时没人会在这里敲提示词 —— read_plain 会一直阻塞,
-                    # 整个 loop 就卡死了。所以直接取空提示词:
-                    # 打断本身仍然生效(本轮剩余工具不再执行),但不会
-                    # 追加额外的用户指示,由模型自己决定下一步。
+                    # 现在的语义:**检测到打断就终止本轮工具循环**。
+                    # 三条必做,缺一条都会让历史或资源处于脏状态:
+                    #   ① 补齐"已声明但未执行"的 tool_calls 占位消息
+                    #      —— API 要求 tool_calls 与 tool 回复一一对应,否则下次发请求 400
+                    #   ② 落库(否则内存与磁盘不一致,resume 时读到半轮)
+                    #   ③ 清掉输入源残留(否则下一轮被"幽灵 /p"反复触发)
                     if self.autopilot:
                         prompt = ""
-                        ui.raw("  🧭 检测到 /p 打断(autopilot:不等待提示词)")
+                        ui.raw("  🧭 检测到 /p 打断(autopilot:终止本轮工具循环)")
                     else:
                         prompt = read_plain(
                             "  🧭 检测到 /p 打断,请输入提示词(Enter 取消): ",
                             self,
                         ).strip()
 
-                    # 无论后续是否注入提示词,都必须先把本轮"声明了但没执行"
-                    # 的 tool_calls 补齐占位消息:
-                    # assistant 里的 tool_calls 数量必须与紧随其后的 tool
-                    # 回复数一致,否则发 API 会被拒
-                    # (400 insufficient tool messages following tool_calls)。
-                    #
-                    # 注意:此前这里只在 prompt 非空时才补,走"提示词为空"
-                    # 分支时会漏掉同批其余 tool_call,落库后 resume 必 400。
+                    # ① 占位消息 —— 无论是否注入提示词都必须补
+                    #    (此前只在 prompt 非空时才补,空提示词分支会漏掉同批其余
+                    #     tool_call,落库后 resume 必 400)
                     self._backfill_pending_tool_calls(response_message.tool_calls)
+                    # ② 落库(否则内存与磁盘不一致)
+                    #    ③ 不再在本处 drain:chat() 外层 finally 已统一 drain,
+                    #       这里重复只是冗余;而 return 不会跳过 finally(已验证)。
+                    self._persist_history()
 
                     if prompt:
-                        # 提示词作为用户消息注入,LLM 下一轮看到插话重新规划
+                        # 用户给了新指令 → 注入后重开一轮(这是"打断并转向")
                         ui.raw(f"\n  {paint('🧭 用户打断:', YELLOW)} {prompt}")
                         self._append_user_turn(prompt, synthetic="user_interrupt")
                         self._persist_history()
                         continue
-                    # 提示词为空:取消打断——占位消息已补齐,不注入用户消息,
-                    # 继续正常循环(LLM 会自行处理)
-                    self._persist_history()
+
+                    # 没给新指令 → **停下来**,把控制权交还调用方
+                    #
+                    # ============ 收尾三件事(2026-11-25 实测缺一即脏) ============
+                    # ① 闭合被打断的那一轮:历史此时通常停在 role="tool",
+                    #    用户下一句话接上去就是 tool → user,违反角色交替。
+                    #    Gemini/Claude 会据此幻觉续写、忽略前文(用户体感"上下文丢了")。
+                    #    注意:这里**不写 assistant 发言** —— 模型没说话,伪造一条
+                    #    会让下次 resume 时模型以为自己说过。所以用
+                    #    close_interrupted_tool_sequence 的合成轮次文案。
+                    # ② 落库
+                    # ③ 返回 INTERRUPTED_TEXT 让 main 区分"正常完成"与"中止"
+                    closed, _ = close_interrupted_tool_sequence(self.history)
+                    if closed is not self.history:
+                        self.history = closed
+                        self._persist_history()
+                    ui.raw(f"  {paint('⏹ 本轮已中止', SLATE)}")
+                    self._save_conversation_log()
+                    return INTERRUPTED_TEXT
 
                 # 工具执行完后，回到循环顶部，再次调 LLM
                 # 这次 LLM 能看到工具的执行结果，可以决定下一步
@@ -1190,6 +1211,10 @@ class DummyAgent:
             sid = self.session_store.create_session()
             self.session_store.acquire_session_lock(sid, self._session_owner)
             self.current_session_id = sid
+        # 计划文件按会话隔离:模型统一写 _plan.md,workspace.resolve 会把它
+        # 重定向到 _plan_<sid8>.md。新建 / resume 换了会话都要跟随。
+        self.turn_context.session_id = self.current_session_id
+        workspace.set_plan_session(self.current_session_id)
 
     def _persist_history(self) -> None:
         """把当前内存历史同步持久化到 SQLite。"""
@@ -1977,8 +2002,8 @@ class DummyAgent:
             # 走输入层:已含 pause/resume(避免与监听器抢控制台)
             ui.raw(prompt)
             raw = read_plain(
-                "     或输入 /p 打断(随后输入提示词): ", self).strip()
-            if raw.startswith("/p"):
+                "     或输入 /p(或 、p)打断,随后输入提示词: ", self).strip()
+            if is_interrupt(raw):
                 raise InterruptSignal()  # 纯触发,提示词在打断处理点统一收集
             return raw
         return confirm
@@ -1996,7 +2021,7 @@ class DummyAgent:
         换成 QueueSource 后:**任何回车提交的非空行**都算打断。
         """
         line = self._input_source.take()
-        return bool(line and line.startswith("/p"))
+        return bool(line and is_interrupt(line))
 
     # ---------------------------------------------------------------
     # Token 用量统计(当前会话累计 + 显示行)

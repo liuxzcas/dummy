@@ -60,11 +60,23 @@ def test_second_search_does_not_rebuild(store):
 
 
 def test_new_row_triggers_rebuild(store):
-    """行数变化 → 必须重建,索引不能静默过期。"""
+    """绕过写路径直接改 messages(模拟上次进程被强杀)→ 启动时校验必须重建。
+
+    ============ 为什么改成"重新实例化"(2026-11-27) ============
+    旧测试用 _add_message 直接插 messages,然后断言 ensure_search_index 返回 True。
+    但正常写路径(save_history)现在会**同步 FTS**,所以"写一条就要重建"这个
+    前提已不成立 —— 它在测试里成立,只因为 _add_message 绕过了写路径。
+
+    真正需要兜底的场景是:**进程被强杀,只写了一半**。那时快照与实际不符,
+    下次启动第一次 search 必须发现并重建。用新实例模拟这个启动时刻。
+    """
     _add_message(store, "s1", 1, "压缩策略讨论")
     store.ensure_search_index()
-    _add_message(store, "s1", 2, "新增一条消息")
-    assert store.ensure_search_index() is True
+    # 绕写路径偷插一条(模拟崩溃留下的不一致)
+    _add_message(store, "s1", 2, "崩溃前写了一半的消息")
+
+    fresh = SessionStore(db_path=store.db_path)      # 新进程启动
+    assert fresh.ensure_search_index() is True, "快照不符时必须重建"
 
 
 def test_new_message_is_searchable_after_rebuild(store):
@@ -77,12 +89,18 @@ def test_new_message_is_searchable_after_rebuild(store):
 
 
 def test_mark_dirty_forces_rebuild(store):
-    """行数不变但内容变了(UPDATE 路径) → 靠显式标脏。"""
+    """行数不变但内容变了(UPDATE 路径) → 靠显式标脏,启动时校验必须重建。
+
+    同样是"新进程启动"场景:显式标脏是永久的(meta 里 fts_dirty='1'),
+    新实例第一次 search 会看到它并重建。
+    """
     _add_message(store, "s1", 1, "旧的事实内容")
     store.ensure_search_index()
     assert store.ensure_search_index() is False
     store.mark_index_dirty()
-    assert store.ensure_search_index() is True
+
+    fresh = SessionStore(db_path=store.db_path)
+    assert fresh.ensure_search_index() is True, "标脏后必须重建"
 
 
 def test_snapshot_is_recorded(store):

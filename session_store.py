@@ -55,6 +55,11 @@ CANCELLED_TEXT = (
 # 缺失 tool 回复时补入的占位内容(自愈场景 —— 不知道当时发生了什么)
 MISSING_TOOL_REPLY = "[工具结果缺失:该次调用未执行或被中断]"
 
+# 用户打断导致本轮工具循环中止时,chat() 的返回值。
+# 为什么要有它(2026-11-25):打断必须真的停下并交还控制权,
+# 但调用方(main/测试)需要能区分"正常完成"与"被打断中止"。
+INTERRUPTED_TEXT = "[本轮已被用户中断，工具循环已停止]"
+
 # 工具**已执行完成**、但期间用户请求了中断 —— 附在真实结果后面的旁注。
 #
 # 与上面两个占位符的区别:这里**不替换结果**,只在尾巴上加一句说明。
@@ -238,6 +243,8 @@ class SessionStore:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             db_path = os.path.join(base_dir, "session.db")
         self.db_path = db_path
+        # 索引一致性只在进程内第一次 search 时校验一次(见 ensure_search_index)
+        self._index_checked = False
         self._ensure_schema()
 
     def _ensure_schema(self) -> None:
@@ -510,6 +517,39 @@ class SessionStore:
         conn.close()
         return row[0] if row else None
 
+    def _lighten_content(self, content):
+        """把多部分 content 里的图片替换成路径文字(落库用)。
+
+        ============ 为什么在这一层做(2026-11-27) ============
+        core 的 self.history 同时是"发给模型的上下文"和"落库的源" ——
+        同一个对象。所以不能在建历史时就丢图片(模型当轮要看),
+        也不能原样落库(126 条图片消息 = 16.6 MB,FTS 索引再膨胀 20 倍)。
+
+        分叉点就在这里:内存保留完整版,落库时换轻量版。
+        轻量版从哪来?工具返回时已给 `_persisted`(read_image 提供)。
+        但落库时手上只有 content 数组,拿不到原始返回 —— 所以这里
+        从 image_url 块反推:把 data URL 换成一句可操作的说明。
+
+        没图片的 content 原样返回(零开销、零行为变化)。
+        """
+        if not isinstance(content, list):
+            return content
+        if not any(isinstance(b, dict) and b.get("type") == "image_url"
+                   for b in content):
+            return content
+        out = []
+        for blk in content:
+            if isinstance(blk, dict) and blk.get("type") == "image_url":
+                # 图片块 → 一行说明。路径已在同条消息的 text 里([已存盘] xxx)
+                out.append({
+                    "type": "text",
+                    "text": "[图片数据未入库] 图片已存盘,路径见上一条文字块;"
+                            "需要重看请再调 read_image。",
+                })
+            else:
+                out.append(blk)
+        return out
+
     def save_history(self, session_id: str, history: list[dict[str, Any]]) -> None:
         """保存完整 history 到指定 session。
 
@@ -522,6 +562,15 @@ class SessionStore:
         整个写入在单个 `BEGIN IMMEDIATE` 事务内完成，配合
         `busy_timeout`，避免多进程并行写入时抛 "database is locked"
         或出现交叉覆盖。
+
+        ============ FTS 改为增量维护(2026-11-27) ============
+        旧做法:search() 前 ensure_search_index() 比较行数快照,变了就全量重建。
+        但**每轮对话都写 messages** → 快照每轮都变 → 每轮全量重建一次。
+        库长到 7672 条消息后单次重建 45~54 秒,用户体感"输入完等很久"。
+
+        现在:本方法写入时**顺带把这一批消息同步进 FTS**,再把整库标脏为"已同步"。
+        search() 不再触发重建,只在启动时做一次一致性校验(见 ensure_search_index)。
+        FTS 是同一事务内的 DELETE+INSERT,与 messages 保持强一致。
         """
         conn = sqlite3.connect(self.db_path)
         try:
@@ -529,9 +578,12 @@ class SessionStore:
             conn.execute("BEGIN IMMEDIATE")
             now = self._now_iso()
             for idx, msg in enumerate(history, start=1):
-                payload = json.dumps(msg, ensure_ascii=False, default=str)
+                # 落库前把图片换成路径说明(内存版不动,模型当轮还要看)
+                light = dict(msg)
+                light["content"] = self._lighten_content(msg.get("content"))
+                payload = json.dumps(light, ensure_ascii=False, default=str)
                 role = str(msg.get("role", "unknown"))
-                content = msg.get("content")
+                content = light["content"]
                 tool_call_id = msg.get("tool_call_id")
                 conn.execute(
                     """
@@ -568,12 +620,60 @@ class SessionStore:
                 "UPDATE sessions SET updated_at = ? WHERE id = ?",
                 (now, session_id),
             )
+            # 同步 FTS:只动本 session 这一段,幂等(先删后插)
+            # 注意:先删的粒度是"整个 session",所以历史变短(压缩)时
+            # 多出来的尾部自然被清掉,不需要再单独按 seq 区间清尾巴。
+            self._sync_fts_for_session(conn, session_id, history)
+            self._mark_index_synced(conn)
             conn.commit()
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
+
+    # ---------------------------------------------------------------
+    # FTS 增量维护
+    # ---------------------------------------------------------------
+    def _sync_fts_for_session(self, conn, session_id: str,
+                              history: list[dict[str, Any]]) -> None:
+        """把某 session 的消息同步进两张 FTS 表(先删该 session 再插,幂等)。
+
+        只索引 role != system 且有内容的(与全量重建的范围一致 —— 否则
+        增量与全量的索引内容会分叉,search 结果随重建时机变化)。
+        """
+        for table in ("fts_en", "fts_zh"):
+            conn.execute(f"DELETE FROM {table} WHERE source = 'message' AND session_id = ?",
+                         (session_id,))
+        rows = []
+        for idx, msg in enumerate(history, start=1):
+            if str(msg.get("role")) == "system":
+                continue
+            c = self._lighten_content(msg.get("content"))   # 图片不索引
+            if not isinstance(c, str):
+                c = json.dumps(c, ensure_ascii=False, default=str) if c else ""
+            if not c:
+                continue
+            rows.append((session_id, idx, c))
+        if not rows:
+            return
+        for table in ("fts_en", "fts_zh"):
+            conn.executemany(
+                f"INSERT INTO {table} (source, session_id, seq, content) "
+                "VALUES ('message', ?, ?, ?)",
+                rows,
+            )
+
+    def _mark_index_synced(self, conn) -> None:
+        """把"索引已与源表同步"记进 meta(同事务内,与数据原子)。"""
+        try:
+            snap = self._source_snapshot(conn)
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_snapshot', ?)", (snap,))
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '0')")
+        except sqlite3.Error:
+            pass          # meta 表缺失时退化为"下次启动全量重建"
 
     def load_history(self, session_id: str) -> list[dict[str, Any]]:
         """从 SQLite 读取历史消息并恢复为 OpenAI 风格消息列表。
@@ -753,9 +853,15 @@ class SessionStore:
         finally:
             conn.close()
 
-    def _source_snapshot(self) -> str:
-        """四个索引源的行数快照,格式 "messages,archive,memories,lessons"。"""
-        conn = sqlite3.connect(self.db_path)
+    def _source_snapshot(self, conn=None) -> str:
+        """四个索引源的行数快照,格式 "messages,archive,memories,lessons"。
+
+        传 conn 时复用调用方的事务(增量写入路径要在同一事务里记快照,
+        否则会出现"数据已提交但快照没更新"的窗口)。
+        """
+        own = conn is None
+        if own:
+            conn = sqlite3.connect(self.db_path)
         try:
             return ",".join(str(n) for n in (
                 conn.execute("SELECT COUNT(*) FROM messages WHERE role != 'system' "
@@ -765,17 +871,31 @@ class SessionStore:
                 conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
             ))
         finally:
-            conn.close()
+            if own:
+                conn.close()
 
     def ensure_search_index(self) -> bool:
-        """索引过期才重建。返回是否真的重建了。
+        """索引一致性校验 —— **只在进程内第一次调用时做一次**。返回是否重建。
+
+        ============ 为什么改成"一次性校验"(2026-11-27) ============
+        旧实现在**每次 search() 前**都比较行数快照。但每轮对话都写 messages
+        (用户输入/模型回答/每条工具结果),快照必然变化 → 每轮都全量重建。
+        7672 条消息时单次重建 45~54 秒,用户体感"输入完等很久"。
+
+        现在:
+          · 写路径(save_history / add_* )自己增量维护 FTS,并同步记快照;
+          · search() 只在**本进程第一次**调这里时校验一次 ——
+            目的是兜住"上次进程被强杀,增量只写了一半"的残局;
+          · 校验通过(快照一致且不脏)就永不重建。
 
         判据(任一成立就重建):
           1. meta 里没有快照 —— 首次或老库
-          2. 当前行数快照 != 上次重建时的快照 —— 有增删
+          2. 当前行数快照 != 上次同步时的快照 —— 有漏写的增删
           3. fts_dirty = '1' —— 显式标脏
-        行数不变就直接返回,把原来每次 search() 的 23 秒降到一次 COUNT。
         """
+        if self._index_checked:
+            return False
+        self._index_checked = True
         conn = sqlite3.connect(self.db_path)
         try:
             stored = dict(conn.execute(

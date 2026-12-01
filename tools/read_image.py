@@ -48,6 +48,16 @@ import workspace
 MAX_SIDE = 1568
 JPEG_QUALITY = 85
 
+# 图片存盘目录(相对 garage)。历史里只留这里的路径,不放 base64。
+# ============ 为什么要存盘(2026-11-27) ============
+# 实测:126 条 read_image 结果占了 16.6 MB,单条 470 KB 全是 base64 JPEG。
+# 代价有三:①落库即永久(除非上下文快满触发压缩);②FTS 给这串 base64
+# 建 trigram 索引,膨胀约 20 倍,是 session.db 596 MB 的主要来源;
+# ③每轮带着它发请求。
+# 图片本来就是文件,没必要 base64 塞进对话历史 —— 存盘 + 路径引用,
+# 需要重看时再 read_image 读一次(图在磁盘上,不用重新截图)。
+_IMG_DIR = "_img"
+
 # 支持的图片扩展名(按扩展名快速判断,真正的类型看内容)
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 
@@ -82,6 +92,34 @@ def _to_jpeg_data_url(img) -> tuple[str, tuple[int, int], int]:
     img.save(buf, format="JPEG", quality=JPEG_QUALITY, optimize=True)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{b64}", img.size, len(buf.getvalue())
+
+
+def _jpeg_bytes(data_url: str) -> bytes:
+    """从 data URL 取回 JPEG 原始字节(存盘用)。"""
+    _, _, b64 = data_url.partition(",")
+    return base64.b64decode(b64)
+
+
+def _persist_jpeg(raw: bytes, stem: str) -> str:
+    """把压缩后的 JPEG 存进 garage/_img/,返回相对 garage 的路径。
+
+    文件名 = 原文件名 stem + 内容哈希前 12 位 + .jpg
+    ============ 为什么用内容哈希 ============
+    同一张图被反复读(比如看完改一版再看)时,哈希相同 → 复用同一文件,
+    不会在 _img/ 下堆几十份同样的图。
+    """
+    import hashlib
+
+    d = os.path.join(workspace.ensure(), _IMG_DIR)
+    os.makedirs(d, exist_ok=True)
+    digest = hashlib.sha1(raw).hexdigest()[:12]
+    safe = "".join(ch for ch in stem if ch.isalnum() or ch in "-_")[:40] or "img"
+    name = f"{safe}_{digest}.jpg"
+    full = os.path.join(d, name)
+    if not os.path.exists(full):
+        with open(full, "wb") as f:
+            f.write(raw)
+    return f"{_IMG_DIR}/{name}"
 
 
 def read_image_handler(path: str, question: str | None = None,
@@ -133,14 +171,27 @@ def read_image_handler(path: str, question: str | None = None,
     except Exception as e:
         return f"[错误] 图片处理失败: {type(e).__name__}: {e}"
 
+    # ============ 存盘 + 只回路径(2026-11-27) ============
+    # base64 不进消息历史:实测 126 条图片消息占 16.6 MB,且被 FTS 建 trigram
+    # 索引(膨胀 20 倍),是 session.db 596 MB 的主要来源。
+    # 现在模型当场就能看到图(content 里仍带 image_url),
+    # 但**落库的是折叠成路径的版本**(见 core._tool_content)。
+    saved = _persist_jpeg(_jpeg_bytes(data_url), os.path.splitext(os.path.basename(full))[0])
+
     # text 块:告诉模型这是什么 + 安全提示 + 可选问题
     head = f"[图片] {os.path.basename(full)} ({w}x{h}, 发送 {raw_size // 1024} KB)"
     text_parts = [head, UNTRUSTED_NOTE]
+    text_parts.append(
+        f"[已存盘] {saved} —— 历史里只保留这条路径。"
+        f"以后需要重看这张图,再调 read_image(path=\"{saved}\") 即可。")
     if question:
         text_parts.append(f"[需要回答的问题] {question}")
 
     return {
         "_multimodal": True,
+        # 模型当场看到的完整版(含图片数据)。落库时由
+        # session_store._lighten_content 把 image_url 换成路径说明,
+        # 内存版不动 —— 模型当轮要看图。
         "content": [
             {"type": "text", "text": "\n".join(text_parts)},
             {"type": "image_url", "image_url": {"url": data_url}},

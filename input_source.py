@@ -118,9 +118,32 @@ class QueueSource(InputSource):
                 return
 
 
+# ============ 打断指令的等价写法(2026-11-26 用户提出) ============
+# 用户:"打断加入一个判断条件:'、p'也算。很多时候因为输入法问题我会误输入
+#       顿号,这个误操作目前无法补救。"
+#
+# 中文输入法下敲 "/" 常常出不来,顿号"、"是同一键位的候选 —— 用户实际敲的是
+# "、p"。既然意图明确(就是要打断),不该因为输入法差异惩罚用户。
+# 同类易错写法一并接受:全角斜杠"／p"、全角顿号变体。
+#
+# 这是**唯一的判定入口**:以前 5 处各自 startswith("/p"),改一处漏一处
+# (2026-11-11 就因为 peek/consume 两处不一致踩过幽灵 /p),现在统一在这里。
+INTERRUPT_PREFIXES = ("/p", "、p", "／p", "＼p", "。p")
+
+
+def is_interrupt(text: str) -> bool:
+    """该行是不是打断指令(/p 或输入法误输的等价写法)。
+
+    只认前缀,不认大小写以外的变体 —— 判据简单到一眼能验证。
+    """
+    s = (text or "").strip()
+    return any(s.startswith(p) for p in INTERRUPT_PREFIXES)
+
+
 def strip_prefix(line: str) -> str:
-    """去掉 /p 前缀（如果用户还习惯敲的话）。"""
+    """去掉打断前缀（如果用户还习惯敲的话）。"""
     s = (line or "").strip()
-    if s.startswith("/p"):
-        return s[2:].strip()
+    for p in INTERRUPT_PREFIXES:
+        if s.startswith(p):
+            return s[len(p):].strip()
     return s
