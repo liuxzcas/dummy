@@ -334,6 +334,18 @@ def main():
     # 全托管模式:自动批准工具确认,不等人敲 y / 回车。
     # /p 打断仍然有效(监听线程一直在跑),危险黑名单仍然硬拦截。
     agent.autopilot = autopilot
+    # ============ 启动时清理遗留会话锁(2026-12-01) ============
+    # 关窗口/崩溃/强杀时 release_session_lock() 执行不到,锁留在库里;
+    # 而 LOCK_TTL_SECONDS = 24 小时,那会话一整天都恢复不了。
+    # 实测:用户恢复会话时被 pid:27312 拦住,而那个进程早就没了。
+    #
+    # 只清"持有进程确实不存在"的,活着的锁一个都不碰(见 stale_locks 的判据)。
+    # 放在启动时做一次:要调系统命令查进程,几百毫秒,没必要每轮跑。
+    try:
+        import stale_locks
+        stale_locks.clean_stale_locks(agent.session_store, verbose=True)
+    except Exception as e:
+        ui.raw(f"  (清理遗留锁时出错,已忽略: {type(e).__name__})")
     if autopilot:
         ui.raw(f"{paint('🤖 autopilot 模式', YELLOW)}:"
                "工具确认自动批准(危险命令仍会被拒绝)")
