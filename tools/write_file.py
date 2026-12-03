@@ -34,6 +34,62 @@ import py_compile
 from colors import paint, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui
 import workspace
+import turn_context
+
+
+# ===========================================================
+# 写计划(plan=True)—— 2026-12-02 用户定
+# ===========================================================
+# 目标:让模型只管"写什么内容",路径/文件名/隔离全部由代码决定。
+# 详见 write_file_handler 文档里 plan 参数的说明。
+
+# 计划必须有的三段。缺了不拒绝写入,只在返回里说清楚 ——
+# 直接拒绝会让模型反复重试(arg_guard 那次的教训)。
+_PLAN_SECTIONS = ("## 目标", "## 读到的", "## 推断", "## 步骤")
+
+
+def _looks_like_plan(path: str | None) -> bool:
+    """文件名是 _plan.md 就当计划 —— 模型忘传 plan=True 时的保险丝。"""
+    if not path:
+        return False
+    return os.path.basename(os.path.normpath(str(path))).lower() == "_plan.md"
+
+
+def _write_plan(path: str | None, content: str, _confirm=None) -> str:
+    """写本会话的计划。路径由 turn_context 决定,不接受模型指定。
+
+    ============ 为什么忽略 path 的目录部分 ============
+    模型可能想放在自己建的工作目录下(实测写了 cw/_plan.md)。但计划是
+    **元数据**,不是交付物 —— 放在哪里对模型没有任何用处,只会让
+    "读计划"多一条要猜的路径。所以统一落在 garage 根下的会话专属文件。
+
+    _confirm:计划写在 garage 内,不需要路径外确认,这个参数只为签名一致。
+    """
+    sid = workspace._plan_session_id()
+    target = turn_context.plan_path(sid)
+    text = content or ""
+
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except OSError as e:
+        return f"[错误] 计划写入失败: {type(e).__name__}: {e}"
+
+    # 统计:让模型看到"写进去了什么",不用自己再读一遍
+    premises = turn_context.parse_plan_premises(text)
+    read_n = len([p for p in premises if p.startswith("[读到]")])
+    infer_n = len([p for p in premises if p.startswith("[推断]")])
+    steps = turn_context.parse_plan_steps(text)
+
+    missing = [s for s in _PLAN_SECTIONS if s not in text]
+    head = (f"已写入计划: {os.path.basename(target)}"
+            f"({read_n} 条读到的、{infer_n} 条推断、{len(steps)} 个步骤)")
+    if missing:
+        return (f"{head}\n[提示] 计划里缺少 {' / '.join(missing)} 段 —— "
+                "格式不完整时,收尾的「计划对照」和开工前的推断提示都会失效。"
+                "建议按 ## 目标 / ## 读到的 / ## 推断 / ## 步骤 重写。")
+    return head
 
 
 # ---- 文件类型验证器注册表 ----
@@ -172,7 +228,7 @@ def _detect_line_ending(path: str) -> str:
     return "无换行"
 
 
-def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, _confirm=None) -> str:
+def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, plan: bool = False, _confirm=None) -> str:
     """写入内容到文件。自动创建父目录，路径安全受控。
 
     参数：
@@ -184,8 +240,31 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
               分多次写入时，最后一次设 True，之前设 False。
     - line: 仅 mode="line" 时有效。指定要替换的起始行号（从 1 开始）。
     - line_end: 仅 mode="line" 时有效。指定要替换的结束行号（含两端，默认等于 line）。
+    - plan: **写计划专用模式**(2026-12-02 用户定)。见下方说明。
     - _confirm: core 注入的确认函数(diff/行级/路径外确认用);None 时跳过确认
+
+    ============ plan=True:把"写计划"从自由创作变成协议动作 ============
+    用户原话:"我们让模型写计划或者读计划,规矩是比较清晰和固定的,
+    所以我们的目标是尽可能不要让模型自己发挥出计划内容本身以外的事情。"
+
+    计划这件事原本有三个自由度都交给模型:放哪、叫什么、什么格式。
+    三个都是隐式约定,任一条被打破机制就静默失效 —— 实测
+    (logs/conversation_20261202_211215.json #80)它写了 cw/_plan.md,
+    而重定向只认恰好 "_plan.md",于是计划没隔离、检查点也没读到。
+
+    plan=True 收掉前两个自由度:
+      · 落在哪个文件 → 工具内部决定(garage 下 _plan_<会话id前8位>.md)
+      · 文件名 → 固定
+    只给模型留第三个:写什么内容。格式缺段时**写入照常成功**,
+    但返回里明说缺哪段 —— 直接拒绝会引发反复重试(arg_guard 的教训)。
+
+    文件名保险丝:path 的文件名是 _plan.md 时,即使没传 plan=True 也按
+    plan 处理。模型忘传参数不会导致机制失效。
     """
+    # ============ 计划模式:路径与文件名由这里裁决(2026-12-02) ============
+    if plan or _looks_like_plan(path):
+        return _write_plan(path, content, _confirm=_confirm)
+
     project_root = os.path.abspath(os.getcwd())
     # ============ 相对路径落点改成 garage(2026-11-02 用户定) ============
     # 原来 `os.path.abspath(path)` 让相对路径跟着进程 cwd 走 ——

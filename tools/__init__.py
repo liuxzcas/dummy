@@ -52,11 +52,12 @@ handler=terminal_handler,
             "读取指定文件的内容并返回。"
             "当你需要查看代码、配置文件、日志等文本文件的内容时使用。"
             "支持 offset 和 limit 参数实现分页读取。"
+            "读计划用 plan=true（不用传 path）。"
         ),
         parameters={
             "path": {
                 "type": "string",
-                "description": "文件路径（绝对路径或相对路径）。",
+                "description": "文件路径（绝对路径或相对路径）。plan=true 时可省略。",
             },
             "offset": {
                 "type": "integer",
@@ -65,6 +66,10 @@ handler=terminal_handler,
             "limit": {
                 "type": "integer",
                 "description": "最多读取的行数（默认全部）。",
+            },
+            "plan": {
+                "type": "boolean",
+                "description": "读本会话的计划（不用给 path）。",
             },
         },
                 required=["path"],
@@ -107,6 +112,10 @@ handler=read_file_handler,
             "line_end": {
                 "type": "integer",
                 "description": "仅 mode='line' 时有效。要替换的结束行号（含两端，默认等于 line，即只替换一行）。",
+            },
+            "plan": {
+                "type": "boolean",
+                "description": "写本会话的计划（路径与文件名由工具决定，忽略 path 的目录部分）。",
             },
         },
                 required=["path", "content"],

@@ -92,7 +92,19 @@ def criterion_kind(step_line: str) -> str:
     return "none"
 
 
-PREMISE_HEADINGS = ("## 前提", "## 输入事实")
+# ============ 读到的 / 推断 分家(2026-12-02) ============
+# 原来只有一个「## 前提」,模型把"亲眼读到的"和"自己推出来的"混在一起写。
+# 实测事故:它把"模板里没有教学反思栏"(只看了前几段就下的结论)当既定事实,
+# 基于这个错前提做了 45 轮改造,用户发火才发现那一栏就在模板里。
+# 拆成两段后,回显能把「推断」单独摆出来 —— 用户一眼看到哪条没核实。
+READ_HEADINGS = ("## 读到的",)
+INFER_HEADINGS = ("## 推断", "## 假设", "## 待确认")
+# 旧格式(「## 前提」「## 输入事实」)—— 分不清是读到的还是推断的,
+# 一律按「推断」处理:宁可多提示一次没核实,也不能让错前提冒充事实。
+LEGACY_PREMISE_HEADINGS = ("## 前提", "## 输入事实")
+
+# 所有前提类段落的合集 —— 解析步骤时要整体切掉(那里的编号不是待办)
+PREMISE_HEADINGS = READ_HEADINGS + INFER_HEADINGS + LEGACY_PREMISE_HEADINGS
 
 
 def plan_filename(session_id: str | None) -> str:
@@ -109,10 +121,35 @@ def plan_path(session_id: str | None) -> str:
     落到哪个文件"的唯一裁决点,两边用同一套规则才不会分叉。
     会话 id 由 resolve 内部记录(workspace.set_plan_session),这里传参只为
     兼容无 session 的场景。
+
+    ============ 找不到时要全局搜(2026-12-02) ============
+    模型可能把计划放在子目录(实测写了 `cw/_plan.md`)。重定向后它落在
+    `garage/cw/_plan_<sid8>.md`,根目录下没有。所以这里必须能找回来,
+    否则检查点和收尾回显都会以为"没写计划"。
     """
     if session_id:
-        return os.path.join(workspace.ensure(), plan_filename(session_id))
+        primary = os.path.join(workspace.ensure(), plan_filename(session_id))
+        if os.path.exists(primary):
+            return primary
+        found = find_plan_file(session_id)
+        return found or primary
     return workspace.resolve(PLAN_FILE_LEGACY)
+
+
+def find_plan_file(session_id: str | None) -> str | None:
+    """在 garage 下递归找该会话的计划文件,返回路径或 None。
+
+    只认文件名恰好是 _plan_<sid8>.md 的 —— 不做模糊匹配,
+    免得把别的会话或别的文件当成计划。
+    """
+    if not session_id:
+        return None
+    name = plan_filename(session_id)
+    root = workspace.ensure()
+    for dirpath, _dirnames, filenames in os.walk(root):
+        if name in filenames:
+            return os.path.join(dirpath, name)
+    return None
 
 
 def _without_section(text: str, headings: tuple[str, ...]) -> str:
@@ -214,7 +251,7 @@ def parse_plan_done(text: str) -> list[str]:
 
 
 def parse_plan_premises(text: str) -> list[str]:
-    """解析「## 前提」段列出的事实条目。
+    """解析前提段列出的事实条目(旧「## 前提」+ 新「## 读到的 / ## 推断」)。
 
     ============ 为什么要有这一段(2026-11-25 实测) ============
     同一批日志里三次返工都不是"不会做",而是**前提错了**:
@@ -223,9 +260,57 @@ def parse_plan_premises(text: str) -> list[str]:
       - 没核对上游授课计划就开始批量生成
     模型自己写过一段「## 输入事实」,把课时数、跳过的周次列了出来 ——
     这恰恰是最该前置的东西。判据管"做得对不对",前提管"做的前提对不对"。
+
+    ============ 读到的 / 推断 分开返回(2026-12-02) ============
+    2026-12-02 把「## 前提」拆成「## 读到的」和「## 推断」两段:
+    实测事故里模型把"模板里没有教学反思栏"(只看了前几段)当成事实,
+    基于它做了 45 轮改造。分开之后,回显能把**推断**单独摆出来,
+    让用户一眼看到"这条没核实"。
+
+    旧的「## 前提」段仍兼容 —— 那里的条目一律算推断(分不清就当没核实)。
     """
-    return [re.sub(r"^[-*]\s*", "", ln.strip())
-            for ln in _section(text, PREMISE_HEADINGS).splitlines() if ln.strip()]
+    out = []
+    for ln in _section(text, READ_HEADINGS).splitlines():
+        s = re.sub(r"^[-*]\s*", "", ln.strip())
+        if s:
+            out.append(f"[读到] {s}")
+    for ln in _section(text, INFER_HEADINGS).splitlines():
+        s = re.sub(r"^[-*]\s*", "", ln.strip())
+        if s:
+            out.append(f"[推断] {s}")
+    for ln in _section(text, LEGACY_PREMISE_HEADINGS).splitlines():
+        s = re.sub(r"^[-*]\s*", "", ln.strip())
+        if s:
+            out.append(f"[推断] {s}")
+    return out
+
+
+def parse_plan_inferences(text: str) -> list[str]:
+    """只取「推断」类条目 —— mode B 停下来时要摆给用户看的就是这些。"""
+    return [p[len("[推断] "):] for p in parse_plan_premises(text)
+            if p.startswith("[推断] ")]
+
+
+def plan_gate_pending(session_id: str | None) -> list[str] | None:
+    """开工前检查:该不该把「推断」摆给用户看。
+
+    返回待确认的推断条目;没有推断(或没有计划)返回 None。
+
+    ============ 为什么在这里判,不在收尾判(2026-12-02) ============
+    时机很重要。学术数据(arXiv 2605.07937)显示:goal 类信息的有效窗口是
+    执行进度 10% 以内,过半程再给反而低于"完全不给"(pass@3 0.39 vs 基线 0.40)。
+    实测事故里模型在第 21 次调用就开始改代码了 —— 那时候再问已经晚了。
+
+    所以检查点放在**模型刚写完计划的第一个工具间隙**,不是收尾。
+    """
+    path = plan_path(session_id)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    inf = parse_plan_inferences(text)
+    return inf or None
 
 
 def _digest(text) -> str:
@@ -331,6 +416,10 @@ class TurnContext:
             del self.runs[0]
 
     # ---------------------- 计划与判据(Phase 4 Step 1) ----------------------
+    def plan_gate_pending(self) -> list[str] | None:
+        """本会话计划里待确认的「推断」条目;没有则 None。见模块级同名函数。"""
+        return plan_gate_pending(self.session_id)
+
     def plan_state(self) -> dict | None:
         """读模型开工时写的计划,结构化返回;没写计划返回 None。
 
@@ -374,9 +463,18 @@ class TurnContext:
         lines = ["[计划对照]"]
         lines.append(f"你开工时写的计划({state.get('filename') or PLAN_FILE_LEGACY}):")
         if state.get("premises"):
-            lines.append("  前提(你当时认定的事实):")
-            for p in state["premises"]:
-                lines.append(f"    - {p}")
+            read = [p for p in state["premises"] if p.startswith("[读到]")]
+            infer = [p for p in state["premises"] if p.startswith("[推断]")]
+            if read:
+                lines.append("  读到的(有出处的):")
+                for p in read:
+                    lines.append(f"    - {p[len('[读到] '):]}")
+            if infer:
+                # 推断单独起一段并加提示 —— 事故里正是这些没被核实的东西
+                # 被当成事实,一路做到交付物。
+                lines.append("  推断(没核实,错了会连带返工):")
+                for p in infer:
+                    lines.append(f"    - {p[len('[推断] '):]}")
         if state["steps"]:
             lines.append("  步骤:")
             for i, s in enumerate(state["steps"], 1):

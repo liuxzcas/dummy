@@ -323,6 +323,16 @@ class ToolRegistry:
             return []
         req = (tool.schema.get("function", {})
                .get("parameters", {}).get("required", []))
+        # ============ read_file(plan=true) 不要 path(2026-12-02) ============
+        # read_file 的 schema 把 path 报成必填(否则模型普通读文件会漏),
+        # 但 plan=true 是"读本会话计划",路径由 turn_context 决定,
+        # 模型给不给 path 都无所谓。不特判的话,模型调
+        # read_file(plan=true) 会被这里拦成"缺少必填参数: path"。
+        #
+        # 这是工具专属规则,不够优雅 —— 但比把 path 从 required 里拿掉好:
+        # 那样普通读文件的漏参数要到 handler 里才报错,arg_guard 兜不住。
+        if tool_name == "read_file" and arguments.get("plan"):
+            req = [p for p in req if p != "path"]
         # 内部注入的参数(如 _confirm)不算模型该给的
         return [p for p in req
                 if p not in arguments or arguments[p] in (None, "")]

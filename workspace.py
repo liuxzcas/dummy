@@ -77,10 +77,20 @@ def resolve(path: str) -> str:
         return path
     if os.path.isabs(path):
         return os.path.abspath(path)
-    if os.path.normcase(os.path.normpath(path)) == os.path.normcase(PLAN_SHARED):
+    # ============ 计划文件重定向(2026-12-01 起,2026-12-02 放宽) ============
+    # 模型写的计划可能带子目录(实测日志 conversation_20261202_211215.json #80
+    # 写的是 `cw/_plan.md`,因为它把模板副本放在 garage/cw 下,计划也跟着放)。
+    # 原来只认恰好等于 "_plan.md" 的路径 —— 于是那次计划落到了共享名,
+    # 没有按会话隔离,检查点也读不到。
+    #
+    # 现在:只要**文件名部分**是 _plan.md,无论放在哪个子目录,都重定向到
+    # 会话专属文件(仍留在原目录下,不打乱模型的目录结构)。
+    head, tail = os.path.split(os.path.normpath(path))
+    if os.path.normcase(tail) == os.path.normcase(PLAN_SHARED):
         sid = _plan_session_id()
         if sid:
-            return os.path.join(ensure(), f"{PLAN_PREFIX}{str(sid)[:8]}.md")
+            name = f"{PLAN_PREFIX}{str(sid)[:8]}.md"
+            return os.path.join(ensure(), head, name) if head else os.path.join(ensure(), name)
     return os.path.join(ensure(), path)
 
 

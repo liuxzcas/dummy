@@ -123,9 +123,13 @@ x
 
 
 def test_premises_accept_legacy_heading():
-    """模型可能写「## 输入事实」(实测就是这么写的),也要认。"""
+    """模型可能写「## 输入事实」(实测就是这么写的),也要认。
+
+    2026-12-02 起这类旧格式一律按「推断」返回 —— 分不清它是读到的
+    还是推出来的,就当没核实(保守方向)。
+    """
     text = "## 输入事实\n- 每周 4 课时\n\n## 步骤\n1. 干活\n"
-    assert tc.parse_plan_premises(text) == ["每周 4 课时"]
+    assert tc.parse_plan_premises(text) == ["[推断] 每周 4 课时"]
 
 
 def test_no_premises_returns_empty():
@@ -345,3 +349,78 @@ def test_context_shows_actual_filename(monkeypatch, tmp_path):
         "## 步骤\n1. [判据: 命令: x] 干活\n")
     ctx = tc.TurnContext(session_id="f00d1234").build_plan_context()
     assert ctx and "_plan_f00d1234.md" in ctx, ctx[:200]
+
+
+# ---------------------------------------------------------------
+# 读到的 / 推断 分家(2026-12-02)
+# ---------------------------------------------------------------
+SPLIT_PLAN = """## 目标
+给教案加教学反思栏
+
+## 读到的
+- 模板有 4 个表（来源：tpl_struct.txt）
+- 教学环节表 2 行 x 2 列
+
+## 推断
+- 模板里没有教学反思栏（只看了前几段）
+- 应加独立 2 列表格
+
+## 步骤
+1. [判据: 命令: v.py 退出码 0] 改生成器
+"""
+
+
+def _write(monkeypatch, tmp_path, text, sid="test0001"):
+    monkeypatch.setattr(tc.workspace, "ensure", lambda: str(tmp_path))
+    open(tc.plan_path(sid), "w", encoding="utf-8").write(text)
+    return sid
+
+
+def test_read_and_infer_are_separated(monkeypatch, tmp_path):
+    """**核心**:「读到的」和「推断」必须能区分开返回。
+
+    事故现场:模型把"模板里没有这一栏"(只看了前几段)当成事实写进计划,
+    再基于它做改造。分开之后回显能把推断单独摆出来。
+    """
+    prem = tc.parse_plan_premises(SPLIT_PLAN)
+    read = [p for p in prem if p.startswith("[读到]")]
+    infer = [p for p in prem if p.startswith("[推断]")]
+    assert len(read) == 2, prem
+    assert len(infer) == 2, prem
+    assert "模板有 4 个表" in read[0]
+    assert "没有教学反思栏" in infer[0]
+
+
+def test_parse_inferences_only_returns_inferred(monkeypatch, tmp_path):
+    inf = tc.parse_plan_inferences(SPLIT_PLAN)
+    assert len(inf) == 2
+    assert all("读到的" not in x for x in inf)
+    assert any("没有教学反思栏" in x for x in inf)
+
+
+def test_legacy_premise_counts_as_inferred(monkeypatch, tmp_path):
+    """旧「## 前提」段:分不清读到还是推断 → 一律按推断(保守,没核实)。"""
+    legacy = "## 前提\n- 每周 4 课时\n## 步骤\n1. [判据: 命令: x] 干活\n"
+    prem = tc.parse_plan_premises(legacy)
+    assert prem == ["[推断] 每周 4 课时"], prem
+    assert tc.parse_plan_inferences(legacy) == ["每周 4 课时"]
+
+
+def test_context_highlights_inferences(monkeypatch, tmp_path):
+    """回显里「推断」要单独成段并带警示 —— 这是给人看的机会。"""
+    sid = _write(monkeypatch, tmp_path, SPLIT_PLAN)
+    ctx = tc.TurnContext(session_id=sid).build_plan_context()
+    assert "读到的" in ctx, ctx
+    assert "推断" in ctx
+    assert "没核实" in ctx, "要明确标出推断没经过核实"
+    assert "没有教学反思栏" in ctx
+    # 顺序:读到的在前,推断在后
+    assert ctx.index("读到的") < ctx.index("推断(")
+
+
+def test_numbers_in_premise_sections_not_counted_as_steps(monkeypatch, tmp_path):
+    """读到/推断段里的编号不能被当成步骤。"""
+    plan = ("## 读到的\n1. 表0 有 4 行\n2. 表1 有 9 行\n"
+            "## 推断\n1. 应该拆成两页\n"
+            "## 步骤\n1. [判据: 命令: x] 真步骤\n")
+    assert len(tc.parse_plan_steps(plan)) == 1, tc.parse_plan_steps(plan)

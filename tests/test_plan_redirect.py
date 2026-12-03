@@ -90,3 +90,33 @@ def test_session_id_shorter_than_8():
     """极短 id 不能崩,只用现有字符。"""
     workspace.set_plan_session("ab")
     assert os.path.basename(workspace.resolve("_plan.md")) == "_plan_ab.md"
+
+
+# ---------------------------------------------------------------
+# 子目录里的 _plan.md 也要重定向(2026-12-02 实测踩到)
+# ---------------------------------------------------------------
+def test_plan_in_subdir_redirected():
+    """**核心**:`cw/_plan.md` 也必须按会话隔离。
+
+    实测(conversation_20261202_211215.json #80):模型把模板副本放在
+    garage/cw 下,计划也跟着写成 `cw/_plan.md`。原来只认恰好等于
+    "_plan.md" 的路径 —— 于是那次计划落到共享名,没隔离,检查点也读不到。
+    """
+    workspace.set_plan_session("c7a766cf2f0d")
+    got = workspace.resolve("cw/_plan.md")
+    assert got.endswith(os.path.join("cw", "_plan_c7a766cf.md")), got
+
+
+def test_plan_subdir_keeps_directory():
+    """重定向只改文件名,不打乱模型自己建的目录结构。"""
+    workspace.set_plan_session("abcd1234")
+    got = workspace.resolve("a/b/c/_plan.md")
+    assert got.endswith(os.path.join("a", "b", "c", "_plan_abcd1234.md")), got
+
+
+@pytest.mark.parametrize("p", ["cw/render.py", "sub/_plan.md.bak", "sub/my_plan.md",
+                               "sub/_plan_abc.md", "_plan.md.bak"])
+def test_non_plan_files_in_subdir_untouched(tmp_path, p):
+    """只有文件名恰好是 _plan.md 才动 —— 其余一律原样。"""
+    workspace.set_plan_session("abcd1234")
+    assert workspace.resolve(p) == os.path.join(str(tmp_path), p), p

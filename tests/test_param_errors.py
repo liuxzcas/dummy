@@ -85,8 +85,9 @@ class TestRequiredAccuracy:
         for d in reg.get_tool_definitions():
             if d["function"]["name"] == "write_file":
                 props = d["function"]["parameters"]["properties"]
+                # plan 是 2026-12-02 加的写计划开关,自然也要在 properties 里
                 assert set(props) == {"path", "content", "mode",
-                                      "line", "line_end"}
+                                      "line", "line_end", "plan"}
                 break
 
 
