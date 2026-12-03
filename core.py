@@ -2078,11 +2078,39 @@ class DummyAgent:
             ui.raw(f"  {paint('继续执行', SLATE)}(A 模式;错了可以 /p 打断)")
             return
 
-        # B 模式:停下来问一句。走注入给工具的同一个确认函数(已含 /p 拦截)。
-        ans = self._make_confirm()(
-            "  这些推断对吗?(Enter 继续 / 输入说明让我改 / 输入 n 先别动): ")
-        if ans.strip().lower() == "n":
+        # B 模式:停下来问一句。
+        #
+        # ============ 为什么不用 _make_confirm()(2026-12-03 修 bug) ============
+        # 原来这里调 self._make_confirm()(...),想着"复用它已含的 /p 拦截"。
+        # 但 _make_confirm 在 autopilot 下**无条件返回 "y"** —— 那是为工具
+        # 确认设计的("沙箱里全自动跑完,不等人敲 y")。复用的后果:
+        # B 模式在 autopilot 下等于没生效,推断提示一闪而过,用户根本没机会答。
+        #
+        # 两者的语义本来就不同,不能共用:
+        #   · 工具确认 —— "要不要执行这个工具"。autopilot = 全都批准,合理。
+        #   · 推断确认 —— "我这些推断对不对"。**只有人能答**,没有"自动批准"
+        #     这回事,程序替自己批准等于把检查点架空。
+        #
+        # 所以这里直接走输入层,不受 autopilot 影响。
+        ui.raw("  这些推断对吗?(Enter 继续 / 输入说明让我改 / 输入 n 先别动): ")
+        ans = read_plain(
+            "     或输入 /p(或 、p)打断,随后输入提示词: ", self).strip()
+        if is_interrupt(ans):
             raise InterruptSignal()
+        if ans.strip().lower() == "n":
+            # 用户说"先别动"。
+            #
+            # 不抛 InterruptSignal:检查点是在工具**执行完之后**调的,此时
+            # 结果已经拿到,走打断收尾(补占位 + 合成轮次)会把一条正常完成
+            # 的调用描述成"被打断",与用户看到的对不上。
+            #
+            # 改成把用户的话如实记进历史,让模型自己读到"先别动"就停 ——
+            # 停不停本来该归模型判断(与 prompt 的原则一致)。
+            self._append_user_turn(
+                "[用户回复] 先别动。上面这些推断还没核实,停下来等我确认。",
+                synthetic="plan_gate")
+            ui.raw("  已告知模型停下。")
+            return
         if ans.strip():
             self._append_user_turn(
                 "[用户对推断的说明] " + ans.strip(), synthetic="plan_gate")
