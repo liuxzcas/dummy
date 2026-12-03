@@ -3,6 +3,16 @@
 > 本目录按**开发阶段**分文件夹，顺序即时间先后。
 > 想知道"我们怎么一步步走到现在"，先读 **[开发演进史](./00-overview/development-history.md)**。
 
+> **术语约定（2026-12-03）**
+> - **作者** = 本项目作者本人。文档里凡"作者提出 / 作者决策 / 作者判断 / 作者原话"，
+>   都指作者本人的决定和原话。
+> - **用户** = dummy 的运行时使用者（运行时角色）。如"等用户确认""用户输入""用户打断"，
+>   指 dummy 在跑的时候跟人交互的那一方。
+> - **例外**：引用第三方材料（论文、别人的 issue）时，"作者"指那篇论文/该 issue 的作者，
+>   在上下文里会写明出处（如 `90-research/` 里"作者原话"指论文作者）。
+> - **不改**：代码字面量与功能名（`[用户打断,工具未执行]`、记忆标签「用户明说」/`user_said`）——
+>   这些要和代码保持一致。
+
 ---
 
 ## 按时间（文件夹顺序）
@@ -13,8 +23,9 @@
 | [`02-phase2-memory/`](#02-phase2-memory) | Phase 2 | 07-28 ~ 08-13 | 会话持久化 / Context 压缩 / FTS 搜索 / 跨 session 记忆 | 7 |
 | [`03-phase3-learning/`](#03-phase3-learning) | Phase 3 | 08-13 ~ 08-25 | 技能系统 / 错误学习 / 自我改进闭环 | 4 |
 | [`04-hardening/`](#04-hardening) | **架构反转期** ★ | 09-03 ~ 09-16 | 判断权还给模型、历史层选型、冲突审计 | 5 |
-| [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 10-14 | 输出层 / 环境探测 / terminal 超时 / 并发打断调研 | 3 |
-| [`06-multimodal/`](#06-multimodal) | **多模态期** | 11-02 ~ | 读图 / 截图（调研完成，未实施） | 1 |
+| [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 10-14 | 输出层 / 环境探测 / terminal 超时 / 并发打断调研 | 7 |
+| [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
+| [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-03 | 计划与判据 / 推断检查点 / 交互模式 | 2 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、工具结果调研 | 7 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、验证记录 | 3 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估 | 4 |
@@ -43,6 +54,8 @@
 | 工具并发 / 打断各家怎么做 | `05-cross-platform/agent-concurrency-interrupt-survey.md` |
 | **读图 / 截图（设计调研）** | `06-multimodal/vision-and-screenshot-design.md` |
 | 打断语义改进（**已实施**） | `04-hardening/interrupt-semantics-plan.md` |
+| **Phase 4 计划机制怎么做的** ★ | `07-phase4-proactive/phase4-implementation-report.md`（实现报告） |
+| **面向 dummy 用户的新功能说明** | 仓库根目录 `WHATS-NEW-DEC3.md` |
 | 记忆系统外部调研 | `90-research/memory-research.md`、`agent-memory-report.html` |
 | 工具结果该怎么结构化 | `90-research/tool-result-*.md`、`research-structured-tool-results.md` |
 
@@ -96,6 +109,12 @@
 **看什么**：让模型"看"图片的能力（读图 / 截屏）。
 
 - `vision-and-screenshot-design.md` —— **设计调研**：多模态实测、四家同类工具的做法对比（Hermes / Claude Code / OpenCode / DeepSeek Harness）、dummy 的改造方案与待决问题
+
+### 07-phase4-proactive ★
+**看什么**：Phase 4「计划机制」的完整落地——从设计到实现、从问题到验证。
+
+- `phase4-step1-plan-criteria-design.md` —— 设计草案 v0.2：开工前写计划与判据、收尾回显
+- `phase4-implementation-report.md` —— **阶段技术报告（11-18 ~ 12-03）**：15 个提交、5531 行改动背后的完整脉络。三起真实事故的诊断、五项机制的落地、三个真 bug 的修复，以及"判决 vs 测量"这条判据的由来
 
 ### 90-research
 **看什么**：外部调研（不是 dummy 自己的设计，而是"别人怎么做的"）。

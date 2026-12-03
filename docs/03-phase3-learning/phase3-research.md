@@ -65,7 +65,7 @@ Claude 犯错 → 用户说"更新 CLAUDE.md,添加规则防止再犯"
 **数据驱动飞轮**(GHA 实践):定期对 agent 运行日志做元分析,找常见错误
 模式(bash 错误/权限请求/工程实践不一致)→ 改进 CLAUDE.md / 工具描述。
 
-→ **对 dummy 的映射**:这正是用户举的 terminal 返工例子的形态——错误
+→ **对 dummy 的映射**:这正是作者举的 terminal 返工例子的形态——错误
 发生后生成"教训条目"(规则),按任务相关性注入。教训是**独立 lessons
 库**(表或文件),**按需检索注入**,不常驻 system prompt(详见 2.3)。
 
@@ -286,7 +286,7 @@ Step 5  Curator + 综合验证
 
 ## 6. 编排与多 Agent 前瞻(架构决策,2026-08-17)
 
-> 用户提出:Sub-agent、多 agent 合作、以及按任务自主选择执行模式
+> 作者提出:Sub-agent、多 agent 合作、以及按任务自主选择执行模式
 > (ReAct / Plan-and-Execute / Reflection)。本节记录架构决策——
 > **只定边界,不在 Phase 3 实施**。
 
@@ -334,7 +334,7 @@ Step 5  Curator + 综合验证
 
 ## 7. workspace 与环境上下文(2026-08-21 定稿)
 
-> 讨论源起:用户提出"运行时让用户选择 workspace 路径和环境";
+> 讨论源起:作者提出"运行时让用户选择 workspace 路径和环境";
 > 真机暴露 read_file/write_file 相对路径基准对 LLM 是黑盒
 > (LLM cd 了 terminal 就以为文件系统基准变了,导致技能路径失效)。
 

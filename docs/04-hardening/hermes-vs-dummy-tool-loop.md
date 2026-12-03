@@ -424,7 +424,7 @@ resume `_repair_history`、循环内双保险丝、空提示词分支 + `/histor
    但残缺的 `assistant(tool_calls)` 会永久留在历史里（模型每轮都会看到一次"结果缺失"）。
    Hermes 对"零回复"这种**确定已废弃**的尾巴选择删掉，不在上下文里留噪音。
    → 可考虑：**零回复**走删除，**部分回复**走补占位。
-2. **`tool → user` 角色交替**未处理。用户那条坏记录里正是 `tool` 紧跟 `user`（seq 111→112），
+2. **`tool → user` 角色交替**未处理。作者那条坏记录里正是 `tool` 紧跟 `user`（seq 111→112），
    只是 DeepSeek 容忍、没报错。若日后换 Gemini/Claude 会踩同一个坑。
    → 可考虑移植 `close_interrupted_tool_sequence` 的等价逻辑。
 
