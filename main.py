@@ -208,6 +208,38 @@ def _release_current_session_lock(agent):
             sid, getattr(agent, "_session_owner", ""))
 
 
+def _handle_mode_command(raw: str):
+    """/mode [a|b|status] —— 推断型前提的处理方式。
+
+    ============ 为什么允许对话中改(2026-12-01 用户要求) ============
+    用户原话:"保留对话中(更清楚点,模型上一轮结束、等待用户回答的状态下)
+    修改的能力。"
+
+    这个时机是刻意的:模型一轮跑完、回到输入提示符时,用户手上才有
+    "刚才那一轮它到底在干什么"的完整印象,这时改模式才有的放矢。
+    工具循环进行中改也能生效(下一个检查点读到的就是新值),但用户
+    通常不会在刷屏时敲命令。
+    """
+    import interaction_mode
+
+    arg = raw[len("/mode"):].strip().lower()
+    if not arg or arg == "status":
+        ui.raw(f"  当前模式: {interaction_mode.describe()}")
+        for m in interaction_mode.MODES:
+            ui.raw(f"    {interaction_mode.label(m)}")
+        return
+    # 先判合法性再谈"变没变" —— set() 在值相同时返回 False(那是"没变化",
+    # 不是"无效"),两者混淆会导致 /mode a 在已是 a 时报"无效模式"。
+    if interaction_mode.normalise(arg) is None:
+        ui.raw(f"  {paint('⚠️ 无效模式', YELLOW)}: {arg} —— 可用 a / b / status")
+        return
+    changed = interaction_mode.set(arg, source="slash")
+    if changed:
+        ui.raw(f"  {paint('✅ 模式已切换', GREEN)}: {interaction_mode.describe()}")
+    else:
+        ui.raw(f"  已经是 {interaction_mode.describe()},未变化")
+
+
 def print_help():
     """打印帮助信息。"""
     ui.raw("""
@@ -226,6 +258,7 @@ def print_help():
       /search <关键词>  全文搜索历史对话与折叠原文（Phase 2.3b）
       /memories         查看跨会话记忆
       /memories del <id> 删除指定记忆（不可恢复）
+      /mode [a|b]       推断型前提的处理方式：a=标注不阻塞，b=标注并等待
       /skills           列出可用技能
       /skills show <name>  显示技能全文
       /skills del <name>   删除技能（git 可回退）
@@ -259,6 +292,21 @@ def main():
                       /p 打断仍然有效；危险命令黑名单仍然硬拦截。
     """
     autopilot = "--autopilot" in sys.argv
+    # ============ --mode=A|B:推断型前提的处理方式(2026-12-01) ============
+    # 用户要求:先做成启动参数,但**必须**同时留两个口子 ——
+    #   1. GUI 将来能随时改(见 interaction_mode.subscribe / set)
+    #   2. 对话中能改(/mode 命令,模型上一轮结束后、等输入的空档)
+    # 所以模式状态放在 interaction_mode 模块里,而不是在 main 里存个局部变量。
+    import interaction_mode
+    for _arg in sys.argv[1:]:
+        if _arg.startswith("--mode="):
+            # 同样先判合法性:set() 返回 False 只表示"值没变",不是"无效"
+            if interaction_mode.normalise(_arg) is None:
+                ui.raw(f"  {paint('⚠️ 未知模式', YELLOW)}: {_arg}"
+                       " —— 可用 --mode=A(标注不阻塞) / --mode=B(标注并等待)")
+            else:
+                interaction_mode.set(_arg, source="startup")
+            break
     # ============ --trace:输出诊断开关(2026-11-12) ============
     # 用户要复现"清屏"给我看日志,但设环境变量容易漏
     # (第一次给的日志里只有我自己测试那一行,变量根本没传进去)。
@@ -350,6 +398,10 @@ def main():
         ui.raw(f"{paint('🤖 autopilot 模式', YELLOW)}:"
                "工具确认自动批准(危险命令仍会被拒绝)")
         ui.raw("   /p 打断仍然有效\n")
+    # 启动即显示当前模式 —— 用户要知道"模型推断"会被怎么对待,
+    # 否则模式生效与否只能靠猜。对话中可用 /mode 改。
+    ui.raw(f"{paint('🧭 交互模式', CYAN)}: {interaction_mode.describe()}"
+           f"  (随时可 /mode a|b 切换)")
 
     # ===========================================================
     # Step 3: 交互循环
@@ -393,6 +445,10 @@ def main():
 
             if user_input.lower() == "/help":
                 print_help()
+                continue
+
+            if user_input.lower() == "/mode" or user_input.lower().startswith("/mode "):
+                _handle_mode_command(user_input)
                 continue
 
             if user_input.lower() == "/reset":
