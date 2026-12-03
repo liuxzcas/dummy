@@ -376,10 +376,24 @@ class SessionStore:
                 confidence REAL NOT NULL DEFAULT 0.8,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
-                hits INTEGER NOT NULL DEFAULT 0
+                hits INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'unknown'
             )
             """
         )
+        # ============ 老库补 source 列(2026-12-01) ============
+        # 为什么要有 source:记忆原来只分 category(偏好/项目/技术/其他),
+        # 不区分"谁说的"。实测后果 —— 模型自己脑补的排版规格
+        # ("独立表格 + 20 行留白 + 强制另起一页")被存成 [偏好] conf=0.95,
+        # 下次会话注入时和用户明说的要求长得一模一样,于是模型把它当成
+        # 用户偏好继续照做,加戏被固化。
+        #
+        # 取值:
+        #   user_said      用户在这轮对话里明确说过的
+        #   model_inferred 模型自己推断/主张的(不能当验收标准)
+        #   unknown        老数据(迁移前的条目,来源不可考)
+        self._add_column_if_missing(conn, "memories", "source",
+                                    "TEXT NOT NULL DEFAULT 'unknown'")
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_memories_category
@@ -1086,11 +1100,16 @@ class SessionStore:
     def add_memory(
         self, session_id: str, fact: str, category: str = "general",
         confidence: float = 0.8, replace_id: int | None = None,
+        source: str = "unknown",
     ) -> int:
         """写入一条记忆。
 
         replace_id 非空时覆盖旧条目(保留 id 与 hits,更新事实与置信度),
         返回记忆 id;否则新增并返回新 id。
+
+        source 记录"谁说的"(user_said / model_inferred / unknown)——
+        见 _ensure_schema 里补列的说明:模型自己脑补的东西如果能被当成
+        "用户偏好",下次会话就会把它当验收标准照做。
         """
         now = self._now_iso()
         conn = sqlite3.connect(self.db_path)
@@ -1100,10 +1119,10 @@ class SessionStore:
                 conn.execute(
                     """
                     UPDATE memories SET fact = ?, category = ?, confidence = ?,
-                        session_id = ?, updated_at = ?
+                        session_id = ?, updated_at = ?, source = ?
                     WHERE id = ?
                     """,
-                    (fact, category, confidence, session_id, now, replace_id),
+                    (fact, category, confidence, session_id, now, source, replace_id),
                 )
                 conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
                 self.mark_index_dirty()   # 行数没变但内容变了,必须显式标脏
@@ -1111,10 +1130,10 @@ class SessionStore:
             cur = conn.execute(
                 """
                 INSERT INTO memories (session_id, fact, category, confidence,
-                                      created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                                      created_at, updated_at, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (session_id, fact, category, confidence, now, now),
+                (session_id, fact, category, confidence, now, now, source),
             )
             conn.commit()
             return cur.lastrowid
@@ -1130,7 +1149,7 @@ class SessionStore:
         rows = conn.execute(
             """
             SELECT id, session_id, fact, category, confidence,
-                   created_at, updated_at, hits
+                   created_at, updated_at, hits, source
             FROM memories ORDER BY id DESC
             """
         ).fetchall()
@@ -1138,7 +1157,7 @@ class SessionStore:
         return [
             {"id": r[0], "session_id": r[1], "fact": r[2], "category": r[3],
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
-             "hits": r[7]}
+             "hits": r[7], "source": r[8]}
             for r in rows
         ]
 

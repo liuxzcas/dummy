@@ -141,6 +141,22 @@ from compressor import (
 # 类是最自然的方式。后续可以加数据库持久化。=================
 
 
+# 记忆来源的显示名(注入时用)。见 session_store._ensure_schema 里 source 列的说明。
+SOURCE_LABEL = {
+    "user_said": "用户明说",
+    "model_inferred": "模型推断",
+    "unknown": "来源不明",
+}
+
+# 注入时贴在记忆块前面的说明。抽成常量是为了测试能引用同一份文案 ——
+# 否则测试里自己拼一份,生产改了文案测试照旧绿,等于没锁住。
+SOURCE_HINT = (
+    "  (标签里的来源:用户明说 = 用户亲口提过,可当要求;"
+    "模型推断 = 你自己之前主张的,不是用户要求,不能当验收标准;"
+    "来源不明 = 2026-12-01 之前的老数据,未标注来源)"
+)
+
+
 def _env_int(name: str, default: int) -> int:
     """读环境变量整数;未设置/非法/<1 时返回默认值。"""
     raw = os.environ.get(name)
@@ -1382,11 +1398,16 @@ class DummyAgent:
             return
         # 排序:confidence 降序,同置信度新条目优先(重要事实先注入)
         mems.sort(key=lambda m: (-m["confidence"], -m["id"]))
-        block_lines = ["", "已知事实(记忆):"]
+        block_lines = ["", "已知事实(记忆):", SOURCE_HINT]
         total = 0
         ids = []
         for m in mems:
-            line = f"- [{m['category']}] {m['fact']}"
+            # ============ 注入时标明来源(2026-12-01) ============
+            # 实测事故:模型把自己脑补的排版规格存成 [偏好] conf=0.95,
+            # 下次会话注入后它当成用户要求照做,同一个错误被固化一整天。
+            # 光在库里记 source 不够 —— 注入时看不见就等于没标。
+            tag = f"{m['category']}·{SOURCE_LABEL.get(m.get('source'), '来源不明')}"
+            line = f"- [{tag}] {m['fact']}"
             if total + len(line) > 400:  # 记忆段容量上限
                 break
             block_lines.append(line)

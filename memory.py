@@ -47,7 +47,7 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 {existing}
 
 输出格式,每条一个对象:
-{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "confidence": 0.0~1.0, "replace_id": 数字或 null}}
+{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "confidence": 0.0~1.0, "replace_id": 数字或 null}}
 
 规则(写入时蒸馏,重要):
 - fact 要精炼、信息密集;同类信息合并成一条
@@ -58,7 +58,31 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 - 新信息与已有条目同主题时,replace_id 填那条 id,并用合并后的精炼
   表述替换旧条目——不并存
 - 只输出值得长期记住的事实,忽略临时信息(问候、单次任务细节)
-- confidence 表示你对该事实可信度的把握"""
+
+============ source:必须分清"谁说的"(2026-12-01) ============
+对话里有两种声音,`用户:` 开头的是用户说的,`模型:` 开头的是你
+(模型)说的。**这两者的可信度完全不同**,必须如实标注:
+
+- source = "user_said":这条信息的依据是**用户在对话里明确说过的话**。
+  用户的要求、偏好、纠正、给的事实,都属于这一类。
+- source = "model_inferred":这条信息是**模型自己推断、主张、或设计出来
+  的东西** —— 你自己提出的方案、你认为"应该这样"的规格、你做的取舍。
+  哪怕它最后被做进了交付物,**只要用户没亲口确认过**,就是 model_inferred。
+
+硬性要求:
+- 标成 user_said 的条目,**必须能在 `用户:` 开头的句子里找到依据**。
+  找不到就标 model_inferred —— 宁可标错成模型推断,也不能谎称用户说过。
+- 凡是描述"规格/标准/应该长什么样"的条目,尤其要核对:
+  这是用户要求的,还是你自己定下来的?
+- category=偏好 只用于 user_said。模型自己主张的偏好不是偏好。
+
+为什么这条这么重要:实测出现过模型把自己脑补的排版规格("独立表格 +
+20 行空白 + 强制另起一页")存成 [偏好] conf=0.95,下次会话注入后模型
+把它当成用户偏好照做,同一个错误被固化了一整天。
+
+- confidence 表示**证据强度**,不是"你觉得有多对":
+  用户明确说过 → 0.9~0.95;用户含糊提过 → 0.7~0.85;
+  你从行为/上下文推断 → 0.5~0.7。不要给推断出来的东西打 0.95。"""
 
 
 def parse_facts_response(text: str) -> list[dict[str, Any]]:
@@ -87,11 +111,29 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
             {
                 "fact": str(item["fact"]).strip()[:500],
                 "category": str(item.get("category") or "其他")[:20],
+                "source": _norm_source(item.get("source"), item.get("category")),
                 "confidence": float(item.get("confidence") or 0.8),
                 "replace_id": item.get("replace_id"),
             }
         )
     return facts
+
+
+# ============ source 的兜底与硬约束(2026-12-01) ============
+# 提示词已经要求模型如实标注,但模型不一定照做(可能漏字段、可能全标
+# user_said)。代码这边只做**形状上的兜底**,不判断内容对错:
+#   · 没给 source 或给了不认识的值 → 一律按 model_inferred(保守:
+#     宁可把用户的话降级成推断,也不能把推断升级成用户要求)
+#   · category=偏好 → 强制 user_said。"偏好"这个词的全部意义就是
+#     "用户说的",模型自己主张的喜好不叫偏好。
+_VALID_SOURCES = ("user_said", "model_inferred", "unknown")
+
+
+def _norm_source(raw: Any, category: Any) -> str:
+    s = str(raw or "").strip()
+    if str(category or "").strip() == "偏好":
+        return "user_said"
+    return s if s in _VALID_SOURCES else "model_inferred"
 
 
 class MemoryExtractor:
@@ -140,7 +182,7 @@ class MemoryExtractor:
             f"{m['id']}. [{m['category']}] {m['fact']}" for m in existing
         ) or "(无)"
         conv = "\n".join(
-            f"{m['role']}: {str(m.get('content'))[:500]}"
+            f"{'用户' if m['role'] == 'user' else '模型'}: {str(m.get('content'))[:500]}"
             for m in history
             if m.get("content") and m["role"] in ("user", "assistant")
         )
@@ -173,7 +215,8 @@ class MemoryExtractor:
             if rid is not None:
                 conflicts += 1
             self.store.add_memory(
-                session_id, f["fact"], f["category"], f["confidence"], rid
+                session_id, f["fact"], f["category"], f["confidence"], rid,
+                source=f["source"],
             )
         self._log_event(
             {"event": "extract", "session": session_id,
