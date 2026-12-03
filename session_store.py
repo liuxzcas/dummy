@@ -180,20 +180,48 @@ def repair_tool_pairing(history: list[dict[str, Any]]) -> tuple[list[dict[str, A
                 })
                 stats["backfilled"] += 1
 
-    # ---------- 第二遍:清理孤儿 tool 消息 ----------
-    owned: set[str] = set()
-    for msg in out:
-        if msg.get("role") == "assistant":
-            for tc in (msg.get("tool_calls") or []):
-                if tc.get("id"):
-                    owned.add(tc["id"])
-
+    # ---------- 第二遍:清理孤儿 / 位置非法的 tool 消息 ----------
+    # ============ 为什么不能只按 id 判(2026-12-02 实测 400) ============
+    # 原先这里用 owned 集合判"这个 id 有没有被声明过",声明过的就留下。
+    # 但 API 约束不只是"有归属",而是**紧跟在声明它的 assistant 之后**。
+    #
+    # 实测故障(user 报 400 "Messages with role 'tool' must be a response to a
+    # preceding message with 'tool_calls'"):
+    #     assistant(tool_calls=[c1,c2]) → tool(c1) → user("插一句") → tool(c2)
+    # 第一遍给 c2 补了占位,产出:
+    #     assistant(c1,c2) → tool(c1) → tool(c2占位) → user → tool(c2真实)
+    # c2 在 owned 里,所以第二遍把**最后那条真实的 c2** 也留下了 ——
+    # 但它前面紧邻的是 user,API 照样 400。
+    #
+    # 改法:顺序扫,只认紧跟在 assistant 之后的连续 tool 块。
+    # 一个块里每个 id 只收一次(重复的丢),块外的 tool 一律丢。
     cleaned: list[dict[str, Any]] = []
-    for msg in out:
-        if msg.get("role") == "tool" and msg.get("tool_call_id") not in owned:
-            stats["dropped_orphans"] += 1
+    i = 0
+    m_total = len(out)
+    while i < m_total:
+        msg = out[i]
+        if msg.get("role") != "assistant" or not msg.get("tool_calls"):
+            if msg.get("role") == "tool":
+                stats["dropped_orphans"] += 1     # 不在任何 assistant 之后
+            else:
+                cleaned.append(msg)
+            i += 1
             continue
+
+        # 进入一个 assistant(tool_calls) 块:收它紧跟着的连续 tool 消息
         cleaned.append(msg)
+        declared = {tc.get("id") for tc in msg["tool_calls"] if tc.get("id")}
+        answered: set[str] = set()
+        i += 1
+        while i < m_total and out[i].get("role") == "tool":
+            tid = out[i].get("tool_call_id")
+            if tid in declared and tid not in answered:
+                cleaned.append(out[i])
+                answered.add(tid)
+            else:
+                # id 无主,或同一 id 重复回复(第一遍已补过占位)
+                stats["dropped_orphans"] += 1
+            i += 1
 
     stats["total"] = (
         stats["dropped_dangling"] + stats["backfilled"]

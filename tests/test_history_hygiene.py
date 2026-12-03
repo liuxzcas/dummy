@@ -226,3 +226,139 @@ def test_e2e_new_turn_after_trailing_tool_has_no_adjacency_violation(tmp_path, m
 
     assert _bad_adjacency(agent.history) == []
     assert any(m.get("content") == INTERRUPT_CLOSE_TEXT for m in agent.history)
+
+
+# ---------------------------------------------------------------
+# 位置合法:tool 必须"紧跟"声明它的 assistant(2026-12-02 实测 400)
+# ---------------------------------------------------------------
+def _strictly_legal(history):
+    """按 OpenAI 的真实语义检查 tool 配对。
+
+    API 的约束是**位置 + 归属**两条:
+      · assistant(tool_calls) 之后**紧跟**的那一串 tool 消息,
+        必须一条不漏地覆盖它声明的所有 id;
+      · 块外不能有 tool 消息。
+    但**不要求顺序一致** —— 配对靠 tool_call_id,不靠位置
+    (实测:回复顺序颠倒时 API 不报错,内容也不串)。
+    """
+    i = 0
+    while i < len(history):
+        msg = history[i]
+        tcs = msg.get("tool_calls") or []
+        if tcs:
+            need = [t.get("id") for t in tcs if t.get("id")]
+            i += 1
+            got = []
+            while i < len(history) and history[i].get("role") == "tool":
+                got.append(history[i].get("tool_call_id"))
+                i += 1
+            if sorted(got) != sorted(need):
+                return False
+            continue
+        if msg.get("role") == "tool":
+            return False          # 块外出现 tool
+        i += 1
+    return True
+
+
+def test_tool_after_interjection_is_dropped():
+    """**回归锁**:两个 tool_call 之间被插了 user 消息,不能产出非法结构。
+
+    实测故障(user 报 400 "Messages with role 'tool' must be a response to a
+    preceding message with 'tool_calls'"):
+        assistant(c1,c2) → tool(c1) → user("插一句") → tool(c2)
+
+    旧实现的错:第一遍给 c2 补了占位,第二遍按 id 判孤儿 —— c2 被声明过,
+    所以最后那条**位置非法**的真实 c2 也留下了。API 照样 400。
+    """
+    h = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "开始"},
+        _asst(["c1", "c2"]),
+        _tool("c1"),
+        {"role": "user", "content": "插一句"},
+        _tool("c2"),
+    ]
+    fixed, stats = repair_tool_pairing(h)
+
+    assert _strictly_legal(fixed), [m.get("role") for m in fixed]
+    assert stats["backfilled"] >= 1, "c2 的占位要补上"
+    assert stats["dropped_orphans"] >= 1, "位置非法的 c2 要丢掉"
+
+
+def test_tool_before_its_assistant_is_dropped():
+    """tool 排在自己的 assistant 前面 → 丢弃,不能留成孤立消息。"""
+    h = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "开始"},
+        _tool("c1"),
+        _asst(["c1"]),
+    ]
+    fixed, _ = repair_tool_pairing(h)
+    assert _strictly_legal(fixed)
+    assert not any(m.get("role") == "tool" for m in fixed)
+
+
+def test_duplicate_reply_in_block_kept_once():
+    """同一个 id 在块内回复两次 → 只留一条。"""
+    h = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "开始"},
+        _asst(["c1"]),
+        _tool("c1", "第一次"),
+        _tool("c1", "第二次"),
+    ]
+    fixed, _ = repair_tool_pairing(h)
+    assert _strictly_legal(fixed)
+    tools = [m for m in fixed if m.get("role") == "tool"]
+    assert len(tools) == 1
+    assert tools[0]["content"] == "第一次", "保留第一条"
+
+
+def test_legal_history_untouched_by_strict_rewrite():
+    """合法历史不能被这轮改写动到。"""
+    h = _legal()
+    fixed, stats = repair_tool_pairing(h)
+    assert fixed == h
+    assert stats["total"] == 0
+    assert _strictly_legal(fixed)
+
+
+def test_same_call_id_declared_by_two_assistants():
+    """同一批次重复声明同一个 id:块内只收一条,不留重复。
+
+    ============ 为什么用这个形状(2026-12-02 变异测试逼出来) ============
+    不是尾部悬空(那种会被第零遍整块删掉,是正确行为),而是两个批次
+    中间夹了别的消息,让第二个批次不落尾。
+    """
+    h = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "开始"},
+        _asst(["c1"]),
+        _tool("c1", "第一次"),
+        _asst(["c1"]),                       # 又声明同一个 id
+        {"role": "user", "content": "继续"},   # 撑住,别让上一条落尾
+    ]
+    fixed, _ = repair_tool_pairing(h)
+    assert _strictly_legal(fixed), [m.get("role") for m in fixed]
+    ids = [m.get("tool_call_id") for m in fixed if m.get("role") == "tool"]
+    # 第一批一条真实回复,第二批补一条占位 —— 两块各自成对,结构合法
+    assert ids == ["c1", "c1"], f"每块各一条;实际 {ids}"
+
+
+def test_reply_order_differing_from_declaration_stays_legal():
+    """回复顺序和声明顺序不同时,结构仍要合法。
+
+    OpenAI 按 tool_call_id 配对,不按位置 —— 所以顺序颠倒不会错位,
+    也不会 400。这条只是守住"别因为它顺序乱就误删"。
+    """
+    h = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "开始"},
+        _asst(["c1", "c2"]),
+        _tool("c2", "先回第二个"),
+        _tool("c1", "后回第一个"),
+    ]
+    fixed, stats = repair_tool_pairing(h)
+    assert _strictly_legal(fixed), [m.get("role") for m in fixed]
+    assert stats["total"] == 0, "合法历史不该被改"
