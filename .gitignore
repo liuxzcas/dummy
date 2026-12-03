@@ -58,3 +58,21 @@ skills/anatomy/
 # 自建技能不进仓库(2026-11-24 用户明确要求)。anatomy 已在上面单独排除。
 skills/courseware-ppt-generator/
 skills/lesson-plan-generator/
+
+# 技能打包产物与 Windows 快捷方式:都是本机生成物,不是源码。
+# 2026-12-03 用户明确:"gitignore 不让上传的都不传仓库"
+skills/*.zip
+skills/*.lnk
+
+# 技能草稿与生成的报告页:本地实验产物,不进仓库(2026-12-03)
+docs/skills-drafts/
+docs/90-research/*.mobile.html
+
+# 本机工作产物目录:课件输出、在做的技能草稿。
+# 2026-12-03 用户明确:"gitignore 不让上传的都不传仓库"。
+# 注意:目录级规则对**目录内容**生效,这里逐个列出,免得只匹配到目录名而
+# 目录里的文件仍被 git 视为未跟踪(实测踩到:git check-ignore 对目录报
+# "已忽略",但 git status 仍显示 ??,因为里面的文件不匹配任何规则)。
+output/
+skills/course-plan-page/
+skills/lecture-script-web/
