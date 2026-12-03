@@ -1,8 +1,8 @@
 # Dummy Agent
 
-一个带持久记忆与自主学习能力的 LLM Agent:工具调用循环 + 上下文压缩 + 全文搜索 + 跨会话记忆 + 技能系统 + 错误学习 + 自我改进。
+一个带持久记忆与自主学习能力的 LLM Agent:工具调用循环 + 上下文压缩 + 全文搜索 + 跨会话记忆 + 技能系统 + 错误学习 + 计划与判据 + 自我改进。
 
-> EN: [README.md](./README.md)  |  更新记录: [WHATS-NEW.md](./WHATS-NEW.md)
+> EN: [README.md](./README.md)  |  最新变化: [WHATS-NEW-DEC3.md](./WHATS-NEW-DEC3.md)
 
 ## 快速开始
 
@@ -57,6 +57,14 @@ python3 -m pip install -r requirements.txt
 | Linux / macOS | `bash start.sh`(或 `./start.sh`) |
 | 通用 | `python main.py` / `python3 main.py` |
 
+可选启动参数:
+
+| 参数 | 作用 |
+|------|------|
+| `--autopilot` | 工具确认全部自动批准(危险命令仍拦截,`/p` 仍有效) |
+| `--mode=A` / `--mode=B` | 计划里「推断」的处理方式。**A**(默认):摆出来,继续干。**B**:摆出来,等你回一句 |
+| `--trace` | 输出诊断 —— 每一行是谁打的、什么时候打的 |
+
 `start.sh` 会先进入项目目录、探测可用的 Python(`python3` → `python`)、
 检查依赖,再启动 —— 保证运行产物都落在项目内。
 
@@ -73,6 +81,8 @@ python3 -m pip install -r requirements.txt
 | `/skills` | 列出技能;`/skills show <name>` 看全文;`/skills del <name>` 删除 |
 | `/lessons` | 列出学到的教训;`confirm <id>` 验证;`del <id>` 删除;`retire <id>` / `restore <id>` 退役/恢复(Phase 3 Step 5);`-a` 含已退役 |
 | `/improve <工具名>` | 自我改进:分析该工具错误,提案修复(需批准,改坏自动回退) |
+| `/mode [a\|b\|status]` | 切换「推断」的处理方式(A=标注后继续,B=停下来等) |
+| `/workspace` | 查看 garage 工作区;`/workspace clean` 清空 |
 | `/history` / `/history del <序号>` | 查看当前会话记录 / 删除某条 |
 | `/sessions` / `/sessions del <id>` | 列出会话 / 删除会话(级联清理其数据) |
 | `/resume` | 恢复最近一次会话 |
@@ -87,18 +97,45 @@ python3 -m pip install -r requirements.txt
 ```
 /memories
 🧠 记忆 (3 条):
-  [3] [偏好] 用户偏好中文交流 (conf=0.9, hits=4, 来自 a1b2c3d4)
-  [2] [项目] 测试框架为 pytest (conf=0.8, hits=2, 来自 9f8e7d6c)
-  [1] [技术] 部署环境为 Linux (conf=0.7, hits=0, 来自 9f8e7d6c)
+  [3] [偏好·用户明说] 用户偏好中文交流 (conf=0.9, hits=4, 来自 a1b2c3d4)
+  [2] [项目·模型推断] 测试框架为 pytest (conf=0.8, hits=2, 来自 9f8e7d6c)
+  [1] [技术·用户明说] 部署环境为 Linux (conf=0.7, hits=0, 来自 9f8e7d6c)
 ```
 
 | 字段 | 含义 |
 |------|------|
 | `[id]` | 记忆编号,删除时使用 |
 | `[category]` | 分类:偏好 / 项目 / 技术 / 其他 |
+| `· 来源` | **谁说的** —— `用户明说` / `模型推断` / `来源不明`(2026-12-02 之前的老数据) |
 | `conf` | 置信度(0~1) |
 | `hits` | 被注入使用的次数 |
 | `来自` | 来源会话 id(前 8 位) |
+
+**为什么区分来源**:模型做错了一件事之后,会把自己错的做法**记成"你的偏好"**
+存起来 —— 下次新对话读到,当成你的要求照做,错一次错一辈子。
+
+实测(2026-12-01):模型自己编了一套排版规格,存成 `[偏好] conf=0.95`。
+现在抽取时必须标来源,代码兜底把没标的降级为 `模型推断`,「偏好」强制来自用户。
+
+## 计划与判据
+
+复杂任务开工前先写计划,交活前再自查:
+
+```
+## 目标       一句话说清交付什么
+## 读到的     亲眼看到的事实,附出处(哪个文件、哪一行)
+## 推断       自己推出来的结论、没核实过的假设
+## 步骤       每步带判据:命令: / 量: / 计数:
+```
+
+- **读写有专用模式** —— `write_file(path="_plan.md", plan=True, ...)` 和
+  `read_file(plan=True)`。路径和文件名由工具决定(按会话隔离),模型不用猜。
+- **「读到的」和「推断」必须分开** —— 只读了半截的事实和自己编的结论混在一起,
+  看起来一模一样。分开写,没核实的前提在造成 45 轮返工之前就能看见。
+- **推断检查点** —— 计划里有推断时,在第一个工具间隙摆出来。A 模式标注后继续,
+  B 模式停下来等你回。检查点**从不判断推断对不对** —— 那归你和模型。
+- **预算提醒** —— 工具调用预算过半时,告诉它已经用了几次。实测(2026-12-03):
+  没有这个提醒,它做完 3 份交付物全留在工作目录里没交出去。
 
 ## 技能系统(/skills)
 
@@ -134,38 +171,48 @@ python3 -m pip install -r requirements.txt
 
 - 确认类工具(terminal / read_file / write_file)执行前会请求确认:按 Enter 允许,输入 `n` 拒绝;write_file 支持 `d` 查看完整 diff(旧内容红、新内容绿)
 - **任何时刻**输入 `/p` 可打断 Agent(工具运行中、等待响应、确认提示时均可):打断后输入提示词,Agent 会按提示词重新规划;直接回车 = 取消打断
+- **中文输入法下** `/` 常常打不出来(候选是顿号)——`、p`、`／p`(全角)、`。p` 都认。
+  判定统一收口在一处(`input_source.is_interrupt`);以前散在 5 个地方各写一遍。
+- `--autopilot` 下工具确认自动批准,但 **`/p` 仍能打断**,危险命令仍被拦
 - 实时监听输入无回显
 
 ## 项目结构
 
 ```
 main.py           入口(CLI)
-core.py           Agent 编排(对话循环 + 注入 + 学习 + 自我改进)
+core.py           Agent 编排(对话循环 + 注入 + 学习 + 检查点)
 llm.py            LLM 客户端(OpenAI 兼容)
-tools/            内置工具(terminal/read_file/write_file/web_search/web_extract)
+interaction_mode.py  A/B 模式开关(推断检查点怎么处理)
+stale_locks.py    启动时清理持有进程已退出的会话锁
+tools/            内置工具(terminal/read_file/write_file/web_search/web_extract/read_image)
+turn_context.py   计划解析 + 每轮事实(判据/前提/预算)
+arg_guard.py      工具参数被截断时的证据保全与提示
 session_store.py  SQLite 存储 + FTS5 全文搜索(消息/归档/记忆/教训)
-memory.py         记忆抽取(写入时蒸馏)
+memory.py         记忆抽取(写入时蒸馏 + 来源标注)
 lessons.py        教训生成(错误学习)
 skills_manager.py 技能管理(SKILL.md 解析/校验/索引)
 self_improve.py   自我改进(检测/提案/验证门/回退)
 compressor.py     上下文压缩(L1 折叠 + L2 增量摘要)
-skills/           技能库(5 个预置技能)
-tests/            pytest 测试套件(300+ 项,全 mock 零成本)
-docs/             设计文档与验证报告
+retention.py      会话归档与体积治理
+skills/           技能库
+tests/            pytest 测试套件(~900 项,全 mock 零成本)
+docs/             设计文档与报告
 ```
 
 ## 文档导航
 
 **从这里开始:[`docs/README.md`](./docs/README.md)** —— 完整导航,按开发阶段组织(文件夹顺序 = 时间先后)。
 
+- **最新变化**(白话,不涉代码):[`WHATS-NEW-DEC3.md`](./WHATS-NEW-DEC3.md)
 - **开发演进史**(为什么是现在这样):`docs/00-overview/development-history.md`
+- **Phase 4 实现报告**(计划机制 / 推断检查点 / 记忆来源,以及催生它们的事故):
+  `docs/07-phase4-proactive/phase4-implementation-report.md`
 - **总体设计**(含 §2「判断的归属:哪些给代码,哪些给模型」):
   `docs/00-overview/design-zh.html` / `design.html`
-- 设计研究:`docs/03-phase3-learning/phase3-research.md`(技能/错误学习/自我改进/安全保障/量化评估/workspace/三库边界)
-- 记忆系统设计:`docs/02-phase2-memory/memory-system.md`(双通道注入)
-- 全文搜索设计:`docs/02-phase2-memory/fts-search.md`(双表方案)
-- 更新记录:`WHATS-NEW.md`
-- 回归测试:`python -m pytest tests/`(300+ 项,全 mock 零成本)
+- 设计研究:`docs/03-phase3-learning/phase3-research.md`
+- 记忆系统设计:`docs/02-phase2-memory/memory-system.md`
+- 全文搜索设计:`docs/02-phase2-memory/fts-search.md`
+- 回归测试:`python -m pytest tests/ --ignore=tests/manual`(全 mock 零成本)
 
 ## 常见问题
 

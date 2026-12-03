@@ -2,9 +2,10 @@
 
 A persistent-memory LLM agent with self-learning capabilities: tool-calling
 loop, context compression, full-text search, cross-session memory, skill
-system, error learning, and user-supervised self-improvement.
+system, error learning, plan-and-criteria tracking, and user-supervised
+self-improvement.
 
-> 中文版: [README_CN.md](./README_CN.md)  |  Changelog: [WHATS-NEW.md](./WHATS-NEW.md)
+> 中文版: [README_CN.md](./README_CN.md)  |  What's new: [WHATS-NEW-DEC3.md](./WHATS-NEW-DEC3.md)
 
 ## Quick Start
 
@@ -62,6 +63,14 @@ python3 -m pip install -r requirements.txt
 | Linux / macOS | `bash start.sh` (or `./start.sh`) |
 | any | `python main.py` / `python3 main.py` |
 
+Optional flags:
+
+| Flag | Effect |
+|---|---|
+| `--autopilot` | Auto-approve every tool confirmation (dangerous commands still blocked, `/p` still works) |
+| `--mode=A` / `--mode=B` | How to handle unverified inferences in a plan. **A** (default): show them, keep going. **B**: show them and wait for your reply |
+| `--trace` | Diagnostic output trace — who printed each line and when |
+
 `start.sh` enters the project directory, probes for a usable Python
 (`python3` → `python`), and checks dependencies before launching — so
 runtime artifacts always land inside the project.
@@ -82,6 +91,8 @@ cache hit rate / cost / window usage.
 | `/skills` | List skills; `/skills show <name>` full content; `/skills del <name>` remove |
 | `/lessons` | List learned lessons; `confirm <id>` verify; `del <id>` remove; `retire <id>` / `restore <id>` (Phase 3 Step 5); `-a` include retired |
 | `/improve <tool>` | Self-improvement: analyze a tool's errors and propose a fix (needs approval; auto-rollback on failure) |
+| `/mode [a\|b\|status]` | Switch how unverified plan inferences are handled (A = note and proceed, B = wait for you) |
+| `/workspace` | Show the garage working area; `/workspace clean` wipes it |
 | `/history` / `/history del <n>` | View current session history / delete a record |
 | `/sessions` / `/sessions del <id>` | List sessions / delete a session (cascades its data) |
 | `/resume` | Resume the most recent session |
@@ -99,17 +110,53 @@ conflict overwrite) and injected into future sessions on demand.
 ```
 /memories
 🧠 记忆 (3 条):
-  [3] [偏好] 用户偏好中文交流 (conf=0.9, hits=4, 来自 a1b2c3d4)
-  [2] [项目] 测试框架为 pytest (conf=0.8, hits=2, 来自 9f8e7d6c)
+  [3] [偏好·用户明说] 用户偏好中文交流 (conf=0.9, hits=4, 来自 a1b2c3d4)
+  [2] [项目·模型推断] 测试框架为 pytest (conf=0.8, hits=2, 来自 9f8e7d6c)
 ```
 
 | Field | Meaning |
 |-------|---------|
 | `[id]` | Memory ID, used for deletion |
 | `[category]` | Category: preference / project / tech / other |
+| `· 来源` | **Who said it** — `用户明说` (user stated it) / `模型推断` (model inferred it) / `来源不明` (pre-2026-12-02 data) |
 | `conf` | Confidence (0~1) |
 | `hits` | Times injected into context |
 | `来自` | Source session id (first 8 chars) |
+
+**Why the source label matters**: a model that gets something wrong can
+write its own guess into memory, where it later reads back as "the user
+wants this". Measured once (2026-12-01): the model invented a layout spec,
+stored it as `[偏好] conf=0.95`, and would have followed it every session
+after. Now extraction must mark provenance, code downgrades anything
+unmarked to `模型推断`, and `偏好` is forced to come from the user.
+
+## Plan & Criteria
+
+For complex tasks the agent writes a plan before acting and checks it
+before delivering:
+
+```
+## 目标       one-line deliverable
+## 读到的     facts seen directly, with source (file / line)
+## 推断       conclusions it derived, assumptions not verified
+## 步骤       each step carries a criterion: 命令: / 量: / 计数:
+```
+
+- **Write / read via dedicated modes** — `write_file(path="_plan.md",
+  plan=True, ...)` and `read_file(plan=True)`. Path and filename are
+  decided by the tool (per-session isolation), so the model never has to
+  guess where the plan lives.
+- **The 读到的 / 推断 split matters** — a fact the model only half-read
+  and a conclusion it invented look identical once mixed together. Kept
+  apart, an unverified premise becomes visible before it costs 45 rounds
+  of rework.
+- **Inference checkpoint** — when a plan contains 推断 items, they are
+  surfaced at the first tool gap. Mode A shows them and continues; mode B
+  waits for your reply. The checkpoint never judges whether an inference is
+  right — that stays with you and the model.
+- **Budget reminder** — at the halfway mark of the tool-call budget, the
+  agent is told how many calls it has used. Measured (2026-12-03): without
+  this it finished 3 deliverables that never left the working directory.
 
 ## Skill System (/skills)
 
@@ -171,24 +218,34 @@ failing):
   running, while waiting for a response, or at a confirm prompt. After
   interrupting, enter your instruction and the agent re-plans; plain
   Enter cancels the interrupt
+- **Under a Chinese IME** `/` often comes out as `、` — `、p`, `／p`
+  (fullwidth) and `。p` all work. The check is centralised in one place
+  (`input_source.is_interrupt`); it used to be duplicated in five.
+- With `--autopilot`, tool confirmations are auto-approved but **`/p` still
+  interrupts** and dangerous commands are still blocked
 - Live-listener input has no echo
 
 ## Project Structure
 
 ```
 main.py           Entry point (CLI)
-core.py           Agent orchestration (loop + injections + learning + self-improve)
+core.py           Agent orchestration (loop + injections + learning + checkpoints)
 llm.py            LLM client (OpenAI-compatible)
-tools/            Built-in tools (terminal/read_file/write_file/web_search/web_extract)
+interaction_mode.py  A/B switch for unverified-inference handling
+stale_locks.py    Startup cleanup of session locks held by dead processes
+tools/            Built-in tools (terminal/read_file/write_file/web_search/web_extract/read_image)
+turn_context.py   Plan parsing + per-turn facts (criteria / premises / budget)
+arg_guard.py      Truncated tool-argument evidence & guidance
 session_store.py  SQLite storage + FTS5 search (messages/archive/memories/lessons)
-memory.py         Memory extraction (write-time distillation)
+memory.py         Memory extraction (write-time distillation + provenance)
 lessons.py        Lesson generation (error learning)
 skills_manager.py Skill management (SKILL.md parse/validate/index)
 self_improve.py   Self-improvement (detect/propose/verify/rollback)
 compressor.py     Context compression (L1 folding + L2 incremental summary)
-skills/           Skill library (5 built-in skills)
-tests/            pytest suite (fully mocked, 300+ tests)
-docs/             Design docs & verification reports
+retention.py      Session archiving / size governance
+skills/           Skill library
+tests/            pytest suite (~900 tests, fully mocked)
+docs/             Design docs & reports
 ```
 
 ## Documentation
@@ -196,17 +253,20 @@ docs/             Design docs & verification reports
 **Start here: [`docs/README.md`](./docs/README.md)** — full navigation, organised by
 development phase (folder order = chronological).
 
+- **What changed recently** (plain language, no code):
+  [`WHATS-NEW-DEC3.md`](./WHATS-NEW-DEC3.md)
 - **Development history** (why things are the way they are):
   `docs/00-overview/development-history.md`
+- **Phase 4 implementation report** (plan mechanism, inference checkpoint,
+  memory provenance, and the incidents behind them):
+  `docs/07-phase4-proactive/phase4-implementation-report.md`
 - **Overall design** (incl. §2 "who decides what — code vs model"):
   `docs/00-overview/design.html` / `design-zh.html`
-- Phase 3 research & design: `docs/03-phase3-learning/phase3-research.md` (skills / error
-  learning / self-improvement / safety / metrics / workspace / 3-store boundary)
-- Memory system design: `docs/02-phase2-memory/memory-system.md` (dual-channel injection)
-- Full-text search design: `docs/02-phase2-memory/fts-search.md` (dual-table scheme)
-- Changelog: `WHATS-NEW.md`
-- Regression tests: `python -m pytest tests/` (fully mocked, zero API cost)
-- Docs: `docs/README.md`
+- Phase 3 research & design: `docs/03-phase3-learning/phase3-research.md`
+- Memory system design: `docs/02-phase2-memory/memory-system.md`
+- Full-text search design: `docs/02-phase2-memory/fts-search.md`
+- Regression tests: `python -m pytest tests/ --ignore=tests/manual` (fully
+  mocked, zero API cost)
 
 ## FAQ
 
