@@ -481,6 +481,7 @@ class DummyAgent:
         tool_registry: ToolRegistry,
         system_prompt: Optional[str] = None,
         session_store: Optional["SessionStore"] = None,
+        log_dir: Optional[str] = None,
     ):
         """
         初始化 Agent。
@@ -489,6 +490,8 @@ class DummyAgent:
         - llm_client: 配置好的 LLM 客户端实例
         - tool_registry: 注册好工具的注册表实例
         - system_prompt: 可选的 system prompt 覆盖
+        - log_dir: 对话日志目录。默认 <项目>/logs；测试传 tmp_path，
+                   避免假 LLM 的对话混进用户真实日志(2026-12-02)。
 
         === 为什么需要外部传入这些，而不是内部创建？===
         依赖注入（Dependency Injection）模式。
@@ -500,6 +503,8 @@ class DummyAgent:
         """
         self.llm = llm_client
         self.tools = tool_registry
+        self.log_dir = log_dir or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "logs")
         # 可注入:测试传临时库,避免依赖生产 session.db。
         # 不传时行为不变(内部建默认库)。
         # 为什么重要(2026-11-23):测试用生产库时,每轮 chat 会触发
@@ -603,6 +608,11 @@ class DummyAgent:
         #   · 危险操作黑名单 → 命中即拒绝(不等人,直接报错给模型)
         #   · 会话锁冲突 → 放弃恢复(保守:不抢别人的会话)
         self.autopilot = False
+        # 计划里的「推断」只提示/询问一次 —— 否则模型每改一次计划就打断一次。
+        # 每次 chat() 开头重置(新的一轮用户可以重新决定要不要看)。
+        self._plan_gate_done = False
+        # 预算提醒同样每轮只给一次(2026-12-03)
+        self._budget_warned = False
         # autopilot 下每轮开始时的 garage 文件快照(轮末做差集报告用)
         self._garage_snapshot: dict[str, int] | None = None
 
@@ -763,6 +773,10 @@ class DummyAgent:
         self.guardrails.reset_for_turn()
         # P1b:验证账本同样按轮清零(本轮没改代码就不该被上轮的证据/计数影响)
         self.turn_context.reset_for_turn()
+        # 计划「推断」只提示一次/轮 —— 新的一轮重新给用户看一眼的机会
+        self._plan_gate_done = False
+        # 预算提醒同理:新的一轮重新算
+        self._budget_warned = False
         context_delivered = False   # 情况说明每轮只给一次
         # Phase 3 Step 4:自动检测(I1-A 报警灯)——错误率超阈值提示一次
         issue = detect_tool_issue(self.tools.get_tool_stats())
@@ -941,6 +955,33 @@ class DummyAgent:
                     # (旁路 LLM,每轮限 1 次;检查点 A 之前,不打断主流程)
                     self._learn_from_tool_error(tool_name, result)
 
+                    # ---------------------------------------------------
+                    # 检查点 P:计划写完后,按模式处理「推断」
+                    # ---------------------------------------------------
+                    # 用户要求(2026-12-01):A = 标注不阻塞;B = 标注并等待。
+                    # 触发条件很窄:模型刚写完/改完计划,且计划里有「推断」条目。
+                    # 一个会话只触发一次 —— 否则每改一次计划就打断一次。
+                    self._gate_on_inferences()
+
+                    # ---------------------------------------------------
+                    # 检查点 Q:预算提醒(2026-12-03)
+                    # ---------------------------------------------------
+                    # 实测:模型做完 3 份课件全躺在 garage 里没交付,轮次用尽时
+                    # 用户手上是空的(logs/conversation_20261203_175033.json)。
+                    # prompt 里写了"最多 100 轮",但它不知道**已经用了几轮** ——
+                    # 不给数字,要它自己估预算是不可能的。
+                    #
+                    # 只在过半时提醒一次:说少了是噪音,说晚了没用。
+                    # (放在工具循环内侧,同一 turn 的多个调用会被 _budget_warned 拦住)
+                    if turn == self.max_tool_turns // 2 and not self._budget_warned:
+                        self._budget_warned = True
+                        self._append_user_turn(
+                            f"[预算] 已用 {turn + 1}/{self.max_tool_turns} 轮,还剩 "
+                            f"{self.max_tool_turns - turn - 1}。\n"
+                            "如果已经做出了能用的东西,现在就把它们放进目标目录；"
+                            "剩下的预算优先保证'已完成的都交付、都校验过',"
+                            "而不是'再多做一点'。没把握做完的部分,明确告诉用户还差什么。",
+                            synthetic="budget")
                     # ---------------------------------------------------
                     # 检查点 A:工具执行后,检查监听线程累积的 /p 触发
                     # (工具运行中用户敲 /p,执行完立即消费)
@@ -1885,9 +1926,17 @@ class DummyAgent:
 
         文件名格式: logs/conversation_YYYYMMDD_HHMMSS.json
         包含完整的 role/content/tool_calls 历史，用于 debug。
+
+        ============ 目录改成可注入(2026-12-02) ============
+        原来直接拼 __file__/logs —— 测试跑 chat() 时会把**假 LLM 的对话**
+        写进真实 logs/,和用户的真实会话混在一起。实测:一次全量测试在
+        logs/ 里留下二十多份 conversation_*.json,内容是"测试""第一轮",
+        分析真实日志时真假难辨。
+
+        改成读 self.log_dir(构造时可传),测试用 tmp_path 覆盖。
         """
         import json, os
-        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+        log_dir = self.log_dir
         os.makedirs(log_dir, exist_ok=True)
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1986,6 +2035,58 @@ class DummyAgent:
     # ---------------------------------------------------------------
     # 统一确认与随时打断(core 只做输入收集与 /p 拦截,语义在 handler)
     # ---------------------------------------------------------------
+    def _gate_on_inferences(self) -> None:
+        """计划里出现「推断」时,按交互模式决定:只提示(A) 还是停下来等(B)。
+
+        ============ 解决什么问题(2026-12-01 用户提出) ============
+        用户原话:「自己都问出了拿不准的、需要和用户确认的问题了,结果不知道
+        出于什么理由没有选择停工具轮,而是直接跑下一轮工具了,导致自己臆想的
+        东西被当作确证。」
+
+        实测(conversation_20261201_194600.json):模型把"模板里没有教学反思栏"
+        (只看了前几段就下的结论)写进计划当成事实,基于它做了 45 轮改造。
+        它不是没问 —— 它问了"我的方案行不行"。问题在于**推断和事实混在一起**,
+        用户看不出哪一条是没核实的。
+
+        ============ 为什么触发放这里 ============
+        时机:模型刚写完计划的第一个工具间隙。学术数据(arXiv 2605.07937)
+        表明 goal 类信息过了执行 10% 再澄清就不如不问 —— 等收尾才提示没用。
+
+        ============ 边界:判断权仍归模型 ============
+        这里**不判断推断对不对**,只做两件事:
+          ① 把模型自己写的「推断」照原样摆出来
+          ② B 模式下停下来问一句"这些可以吗"
+        "该不该有推断"、"推断错没错"都由模型和人判断。
+        """
+        design = self.turn_context.plan_state()
+        if not design or self._plan_gate_done:
+            return
+        try:
+            pending = self.turn_context.plan_gate_pending()
+        except Exception:
+            return
+        if not pending:
+            return
+        self._plan_gate_done = True
+
+        import interaction_mode
+        ui.raw(f"\n  {paint('🧭 这条计划里有你没核实的推断', YELLOW)}:")
+        for x in pending:
+            ui.raw(f"     · {x}")
+
+        if not interaction_mode.is_blocking():
+            ui.raw(f"  {paint('继续执行', SLATE)}(A 模式;错了可以 /p 打断)")
+            return
+
+        # B 模式:停下来问一句。走注入给工具的同一个确认函数(已含 /p 拦截)。
+        ans = self._make_confirm()(
+            "  这些推断对吗?(Enter 继续 / 输入说明让我改 / 输入 n 先别动): ")
+        if ans.strip().lower() == "n":
+            raise InterruptSignal()
+        if ans.strip():
+            self._append_user_turn(
+                "[用户对推断的说明] " + ans.strip(), synthetic="plan_gate")
+
     def _make_confirm(self):
         """创建注入给 handler 的确认函数(dispatch 时注入 _confirm 参数)。
 

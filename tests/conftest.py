@@ -171,6 +171,34 @@ def _isolate_plan_file(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_conversation_log(monkeypatch, tmp_path):
+    """所有测试自动把对话日志写进临时目录,绝不污染项目 logs/。
+
+    ============ 为什么必须隔离(2026-12-02 实测踩到) ============
+    用户让我分析"最新一份日志",我打开 logs/ 最新那个文件,内容是:
+        user: "测试"  →  fake LLM →  "(fake) 结束。"
+    那不是用户的会话,是一次 pytest 跑出来的。
+
+    根因:_save_conversation_log 用 __file__/logs 定位,而 chat() 在测试里
+    会被调用 10 处以上。一次全量测试在真实 logs/ 里留下二十多份
+    conversation_*.json,把用户真实会话淹掉 —— 分析日志时真假难辨,
+    这件事本身就浪费了一轮排查。
+
+    做法:给 DummyAgent 传 log_dir(构造参数),这里 autouse 改成 tmp_path。
+    不改 _save_conversation_log 的默认行为,生产调用零影响。
+    """
+    log_tmp = tmp_path / "_test_logs"
+    log_tmp.mkdir(exist_ok=True)
+    real_init = core.DummyAgent.__init__
+
+    def _patched(self, *a, **kw):
+        kw.setdefault("log_dir", str(log_tmp))
+        return real_init(self, *a, **kw)
+
+    monkeypatch.setattr(core.DummyAgent, "__init__", _patched)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_session_store(monkeypatch):
     """所有测试自动指向临时会话库,绝不碰生产 session.db。
 
