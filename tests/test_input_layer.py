@@ -59,7 +59,7 @@ class TestCommandWhitelist:
     @pytest.mark.parametrize("cmd", [
         "/help", "/quit", "/exit", "/q", "/reset", "/resume",
         "/sessions", "/history", "/search", "/memories", "/skills",
-        "/lessons", "/improve", "/tools",
+        "/lessons", "/improve", "/tools", "/mode", "/workspace",
     ])
     def test_known_commands_not_treated_as_path(self, cmd):
         assert is_known_command(cmd)

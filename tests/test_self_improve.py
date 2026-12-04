@@ -210,3 +210,27 @@ def test_improve_log_format(tmp_path, monkeypatch):
         lines = [json.loads(l) for l in f if l.strip()]
     assert len(lines) == 2
     assert lines[0]["status"] == "ok"
+
+
+def test_generate_new_content_includes_original(tmp_path):
+    """_generate_new_content 必须把原文件内容放进 prompt。"""
+    sample = tmp_path / "sample.py"
+    sample.write_text("def unique_marker_func():\n    return 42\n", encoding="utf-8")
+
+    seen = []
+
+    class _CapturingLLM:
+        def chat(self, messages, **kwargs):
+            seen.append(messages[0]["content"])
+            return R("```python\ndef unique_marker_func():\n    return 43\n```")
+
+    out = si._generate_new_content(_CapturingLLM(), str(sample), "把 42 改成 43")
+    assert seen and "unique_marker_func" in seen[0]
+    assert "return 42" in seen[0]
+    assert "return 43" in out and not out.startswith("```")
+
+
+def test_verify_change_subpackage_module():
+    """子包路径(如 tools/terminal.py)应导入 tools.terminal,不能只 import terminal。"""
+    failures = si.verify_change("tools/terminal.py", run_pytest=False)
+    assert failures == [], failures

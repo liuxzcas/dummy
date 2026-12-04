@@ -144,6 +144,7 @@ def _generate_new_content(llm, file_path: str, description: str) -> str:
         "你是 Dummy Agent 的自我改进模块。根据修改说明改写文件。\n\n"
         f"文件: {file_path}\n"
         f"修改说明: {description}\n\n"
+        f"当前文件内容:\n```python\n{original}\n```\n\n"
         "要求:\n"
         "- 只做说明要求的改动,保持其余代码原样(不要重构、不要加功能)\n"
         "- 保持中文注释风格与缩进风格\n"
@@ -181,8 +182,16 @@ def verify_change(file_path: str, run_pytest: bool = True) -> list[str]:
     )
     if r.returncode != 0:
         return [f"语法门失败: {(r.stderr or r.stdout)[:200]}"]
-    # ④ 导入门(项目根 cwd)
-    module = os.path.splitext(os.path.basename(abs_path))[0]
+    # ④ 导入门(项目根 cwd;支持子包路径如 tools/terminal.py → tools.terminal)
+    rel_path = os.path.relpath(abs_path, PROJECT_ROOT)
+    if not rel_path.startswith(".."):
+        rel_no_ext = os.path.splitext(rel_path)[0]
+        parts = [p for p in rel_no_ext.replace("\\", "/").split("/") if p]
+        if parts and parts[-1] == "__init__":
+            parts = parts[:-1]
+        module = ".".join(parts)
+    else:
+        module = os.path.splitext(os.path.basename(abs_path))[0]
     r = subprocess.run(
         [sys.executable, "-c", f"import {module}"],
         capture_output=True, text=True, cwd=PROJECT_ROOT,

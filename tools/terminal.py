@@ -31,6 +31,7 @@ Windows 中文版默认编码是 GBK，而 git-bash 输出可能是 UTF-8。
 不返回给 handler）。_confirm 为 None（直接调用/测试）时跳过确认。
 """
 
+import atexit
 import os
 import re
 import shutil
@@ -396,7 +397,23 @@ def _decode_and_clean(raw: bytes | None) -> str:
 #    下次 Popen(cwd=不存在) 会 FileNotFoundError,整个工具报废。
 #    (Hermes 的 issue #17558 就是这个,它用 _resolve_safe_cwd 逐级上溯。)
 _session_cwd: str | None = None
-_CWD_FILE = os.path.join(tempfile.gettempdir(), "dummy-terminal-cwd.txt")
+_CWD_FILE = os.path.join(tempfile.gettempdir(), f"dummy-terminal-cwd-{os.getpid()}.txt")
+
+
+def _cleanup_cwd_file() -> None:
+    try:
+        os.remove(_CWD_FILE)
+    except OSError:
+        pass
+
+
+atexit.register(_cleanup_cwd_file)
+
+
+def reset_session_cwd() -> None:
+    """重置终端跨调用保留的工作目录（切换/重置会话时调用）。"""
+    global _session_cwd
+    _session_cwd = None
 
 
 def _msys_to_native(path: str) -> str:
@@ -489,7 +506,7 @@ def _marked_command(command: str, shell_name: str) -> str:
 
     修法:先存 $?,跑完 pwd 再 `exit $__rc` 还原。
     """
-    if shell_name == "git-bash":
+    if shell_name in ("git-bash", "sh"):
         return (
             f"{command}\n"
             f"__dummy_rc=$?\n"
@@ -597,7 +614,8 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 这样模型只需在换目录时 cd 一次,后续命令自动在正确目录跑。
         global _session_cwd
         cwd = _safe_cwd(_session_cwd or workspace.ensure())
-        marked = _marked_command(command, "git-bash" if _find_bash() else "cmd")
+        shell_kind = "git-bash" if _find_bash() else ("cmd" if os.name == "nt" else "sh")
+        marked = _marked_command(command, shell_kind)
         on_poll = on_poll or _default_on_poll
         stdout_b, stderr_b, rc, shell_name, timed_out, interrupted = _run_shell(
             marked, secs, task, cwd=cwd, on_poll=on_poll)

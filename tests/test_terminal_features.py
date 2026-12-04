@@ -582,3 +582,23 @@ class TestMsysToNativeRobustness:
         """
         import tools.terminal as T
         assert T._msys_to_native("/cygdrive/e/foo") == r"E:\foo"
+
+
+def test_cwd_file_is_pid_scoped():
+    import tools.terminal as T
+    assert "dummy-terminal-cwd" in T._CWD_FILE
+    assert str(os.getpid()) in T._CWD_FILE
+
+
+def test_reset_session_cwd(monkeypatch):
+    import tools.terminal as T
+    monkeypatch.setattr(T, "_session_cwd", "/tmp")
+    T.reset_session_cwd()
+    assert T._session_cwd is None
+
+
+def test_marked_command_sh_fallback():
+    import tools.terminal as T
+    cmd = T._marked_command("ls", "sh")
+    assert "pwd -P" in cmd
+    assert "__dummy_rc=$?" in cmd

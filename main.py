@@ -82,7 +82,7 @@ from input_layer import (
     read_input_with_drop, format_drop_message, set_model_name,
 )
 import workspace
-from core import DummyAgent
+from core import DummyAgent, SOURCE_LABEL
 
 
 def format_local_time(iso_str: str) -> str:
@@ -729,8 +729,9 @@ def handle_memories_command(user_input: str, store) -> list[str]:
         return [f"{paint('🧠 (暂无记忆)', PURPLE)}", ""]
     lines = [f"{paint('🧠 记忆', PURPLE)} ({len(mems)} 条):"]
     for m in mems:
+        src = SOURCE_LABEL.get(m.get("source"), "来源不明")
         lines.append(
-            f"  [{m['id']}] [{m['category']}] {m['fact']} "
+            f"  [{m['id']}] [{m['category']}·{src}] {m['fact']} "
             f"(conf={m['confidence']:.1f}, hits={m['hits']}, "
             f"来自 {m['session_id'][:8]})"
         )
