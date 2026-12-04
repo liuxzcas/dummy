@@ -97,17 +97,34 @@ def test_asks_model_to_self_check():
     assert "对照上面的记录核对" in ctx
 
 
-def test_self_check_should_be_brief():
-    """自查结论要简短 —— 2026-09-16 实测:模型把核对表当成给用户的答复了。
+def test_self_check_should_not_leak_into_conclusion():
+    """自查是给模型自己看的，不该出现在给用户的结论里。
 
-    实测(conversation_20260916_203636)最后一条回复是"核对完毕...逐条对照记录",
-    用户看不到任务结论。所以要求它一句话带过。
+    ============ 两个版本的坑(都在这条测试里) ============
+    09-16(conversation_20260916_203636):最后一条回复是"核对完毕…逐条对照记录",
+        用户看不到任务结论 → 当时加了"一句话带过"。
+    12-04(conversation_20261204_173935):"一句话带过" + "不要重复已说过的" 叠加,
+        模型输出的是「核对结论:…没有夸大 / ## 结论:补验后没有需要更改的结论」——
+        连带把真正的结论(前5名→技师)也省了,用户连问两次"结论是什么"。
+
+    教训:"不要说核对过程" 和 "结论要说全" 必须分开写,只做前者会让结论一起缩水。
     """
     tc = _tc()
     tc.note_tool_result("write_file", {"path": "a.py"}, "写入成功")
     ctx = tc.build_stop_context()
-    assert "一句话带过" in ctx
-    assert "不必逐条复述" in ctx
+    assert "给你自己确认用的" in ctx, "必须说清核对段不给用户看"
+    assert "不要写「没有需要更改的」" in ctx, "必须禁掉自查结果冒充结论"
+    assert "照样要写全" in ctx, "必须要求结论实质内容不许省"
+
+
+def test_conclusion_must_stand_alone():
+    """结论段要能独立看懂 —— 假设用户只读这一段。"""
+    tc = _tc()
+    tc.note_tool_result("write_file", {"path": "a.py"}, "写入成功")
+    ctx = tc.build_stop_context()
+    assert "能独立看懂" in ctx
+    assert "假设用户只读这一段" in ctx
+    assert "一条都别省" in ctx
 
 
 def test_requires_separate_conclusion_section():
@@ -119,25 +136,31 @@ def test_requires_separate_conclusion_section():
     tc.note_tool_result("write_file", {"path": "a.py"}, "写入成功")
     ctx = tc.build_stop_context()
     assert "## 结论" in ctx
-    assert "做完了什么" in ctx
+    assert "独立看懂" in ctx
     assert "哪些没验证" in ctx
 
 
-def test_conclusion_must_not_repeat():
-    """结论段必须**不重复**前面的回答。
+def test_conclusion_skips_process_but_keeps_substance():
+    """禁重复的是**过程**，不是**结论**。
 
-    实测(conversation_20260916_212258):模型在收尾前已经写了一份完整说明
-    (含验证情况),收到"另起一段给结论"的要求后又写了一遍 —— 同一个启动器
-    被说明了两遍,用户看到两条几乎等价的回复。
+    ============ 两个方向都踩过(2026-09-16 / 12-04) ============
+    09-16(conversation_20260916_212258):模型收尾前已写完整说明,收到"另起
+        一段给结论"后又写一遍,用户看到两条几乎等价的回复。
+        → 当时加了"不要重复已经说过的" + "说清了就写短一点"。
 
-    修法:明确要求"只写用户需要知道的,不要重复已经说过的" + 给一个
-    "如果已经说清了就写短一点"的出口。
+    12-04(conversation_20261204_173935):上面这条让模型把**结论本身**也省了,
+        输出「## 结论:补验后没有需要更改的结论」,用户连问两次"结论是什么"。
+
+    真正的分界:过程叙述(查了哪些资料、改了几次)该省;
+    结论实质(前5名→技师这种事实)必须写全。
     """
     tc = _tc()
     tc.note_tool_result("write_file", {"path": "a.py"}, "写入成功")
     ctx = tc.build_stop_context()
-    assert "不要重复你上面已经说过的内容" in ctx
-    assert "写短一点" in ctx, "应给出「已经说清了就简短」的出口"
+    assert "过程不用重写" in ctx, "过程叙述该省"
+    assert "查了哪些资料" in ctx, "要点明「过程」指什么"
+    assert "不要只留「见上」" in ctx, "结论实质不许省"
+    assert "写短一点" not in ctx, "「写短一点」这个出口会让结论一起缩水"
 
 
 def test_asks_to_admit_unverified():
