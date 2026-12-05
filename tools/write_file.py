@@ -35,6 +35,7 @@ from colors import paint, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui
 import workspace
 import turn_context
+from .read_file import _try_decode
 
 
 # ===========================================================
@@ -228,19 +229,43 @@ def _detect_line_ending(path: str) -> str:
     return "无换行"
 
 
-def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, plan: bool = False, _confirm=None) -> str:
+def _read_existing_text(path: str) -> tuple[str, str, str | None]:
+    """按二进制读取已有文件并自适应解码，返回 (归一化文本, 写回编码, 写回换行符)。
+
+    复用 read_file._try_decode 处理 UTF-8/BOM/GBK/UTF-16，
+    并将文本行尾统一为 \\n 以便 diff、行编辑与 patch 匹配；
+    同时保留原始编码和纯 CRLF/LF 行尾特征供写回时还原。
+    """
+    with open(path, "rb") as f:
+        raw = f.read()
+    text, enc, _ = _try_decode(raw)
+    write_enc = "utf-8" if enc.startswith("utf-8(") else enc
+    crlf = text.count("\r\n")
+    lf_only = text.replace("\r\n", "").count("\n")
+    if crlf and not lf_only:
+        write_newline: str | None = "\r\n"
+    elif lf_only and not crlf:
+        write_newline = "\n"
+    else:
+        write_newline = None
+    return text.replace("\r\n", "\n"), write_enc, write_newline
+
+
+def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, plan: bool = False, old_text: str | None = None, _confirm=None) -> str:
     """写入内容到文件。自动创建父目录，路径安全受控。
 
     参数：
     - path: 文件路径
     - content: 要写入的内容
     - mode: "overwrite" — 覆盖写入（默认）；"append" — 追加到文件末尾；
-            "line" — 替换指定行或行范围的内容（需传 line，可选 line_end）
+            "line" — 替换指定行或行范围的内容（需传 line，可选 line_end）；
+            "patch" — 局部文本替换（需传唯一匹配的 old_text，content 为新文本）
     - verify: 是否验证文件内容。对 .py 文件自动做语法检查。
               分多次写入时，最后一次设 True，之前设 False。
     - line: 仅 mode="line" 时有效。指定要替换的起始行号（从 1 开始）。
     - line_end: 仅 mode="line" 时有效。指定要替换的结束行号（含两端，默认等于 line）。
     - plan: **写计划专用模式**(2026-12-02 用户定)。见下方说明。
+    - old_text: 仅 mode="patch" 时有效。要在原文件中被替换的原文本片段（必须唯一匹配）。
     - _confirm: core 注入的确认函数(diff/行级/路径外确认用);None 时跳过确认
 
     ============ plan=True:把"写计划"从自由创作变成协议动作 ============
@@ -307,23 +332,25 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             action = "追加"
         elif mode == "line":
             action = "修改行"
+        elif mode == "patch":
+            action = "局部替换"
         else:
-            return f"[错误] 不支持的 mode 参数: {mode}（可选: overwrite, append, line）"
+            return f"[错误] 不支持的 mode 参数: {mode}（可选: overwrite, append, line, patch）"
+
+        write_enc = "utf-8"
+        write_newline: str | None = None
 
         # ---- Diff 预览（覆盖已有文件时；确认输入由 _confirm 收集） ----
         if mode == "overwrite" and os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_content = f.read()
-            if _confirm is None:
-                if old_content == content:
-                    return "[跳过] 文件内容无变化"
-            elif not _show_diff(old_content, content, path, _confirm):
+            old_content, _, _ = _read_existing_text(full_path)
+            if old_content == content:
                 return "[跳过] 文件内容无变化"
+            if _confirm is not None and not _show_diff(old_content, content, path, _confirm):
+                return "[用户拒绝] 覆盖已取消"
 
         # ---- 追加模式：合并原内容 ----
         if mode == "append" and os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_content = f.read()
+            old_content, write_enc, write_newline = _read_existing_text(full_path)
             # 追加确认(零副作用:确认通过才合并;非 y/n 输入重新等待)
             if _confirm is not None:
                 ui.raw(f"  {paint('write_file 追加模式', NEUTRAL)}: 将追加 {len(content)} 字符到 {path}")
@@ -334,7 +361,7 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                     choice = _confirm("  输入 y 确认追加 / n 拒绝: ").strip().lower()
                 if choice != "y":
                     return "[用户拒绝] 追加已取消"
-            content = old_content + content
+            content = old_content + content.replace("\r\n", "\n")
 
         # ---- 行替换模式：替换指定行或行范围 ----
         if mode == "line":
@@ -343,8 +370,8 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                         "  若要覆盖整个文件,用 mode='overwrite'(或不传 mode)。")
             if not os.path.exists(full_path):
                 return f"[错误] 文件不存在，无法修改行: {path}"
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_lines = f.readlines()
+            old_content, write_enc, write_newline = _read_existing_text(full_path)
+            old_lines = old_content.splitlines(keepends=True)
             # ============ 为什么单独提示 line<1(2026-10-30 实测) ============
             # 742 次调用统计里,"行号越界: 起始行 0" 出现 16 次 ——
             # 模型传了 0,说明它按 0-based 思维填的。
@@ -363,14 +390,11 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             if end < line or end > len(old_lines):
                 return (f"[参数错误] line_end={end} 超出范围 —— 该文件共 "
                         f"{len(old_lines)} 行,且必须 >= line({line})。")
-            old_content = "".join(old_lines)
             # 将新内容按行分割
-            new_lines = content.splitlines(keepends=True)
-            if not new_lines or not new_lines[-1].endswith("\n"):
+            new_lines = content.replace("\r\n", "\n").splitlines(keepends=True)
+            if new_lines and not new_lines[-1].endswith("\n"):
                 new_lines[-1] = new_lines[-1] + "\n"
             old_range = old_lines[line - 1:end]
-            old_text = "".join(old_range)
-            new_text = "".join(new_lines)
             # ---- 行级确认（替换前，零副作用；非 y/n 输入重新等待） ----
             if _confirm is not None:
                 ui.raw(f"  {paint('write_file line 模式', NEUTRAL)}: 修改第{line}~{end}行 ({len(old_range)}行 → {len(new_lines)}行)")
@@ -396,10 +420,47 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             if len(old_range) != len(new_lines):
                 ui.raw(f"  (共替换 {len(old_range)} 行 → {len(new_lines)} 行)")
 
+        # ---- 局部替换模式：按唯一文本片段替换 ----
+        if mode == "patch":
+            if not old_text:
+                return ("[参数错误] mode='patch' 时必须指定非空的 old_text（要被替换的原片段）。\n"
+                        "  若要覆盖整个文件,用 mode='overwrite'。")
+            if not os.path.exists(full_path):
+                return f"[错误] 文件不存在，无法局部替换: {path}"
+            old_content, write_enc, write_newline = _read_existing_text(full_path)
+            old_norm = old_text.replace("\r\n", "\n")
+            new_norm = content.replace("\r\n", "\n")
+            count = old_content.count(old_norm)
+            if count == 0:
+                return (f"[错误] 未在 {path} 中找到 old_text 指定的片段"
+                        "（请核对空白、缩进或先用 read_file 确认原文）。")
+            if count > 1:
+                line_nums = []
+                pos = 0
+                while len(line_nums) < 10:
+                    idx = old_content.find(old_norm, pos)
+                    if idx < 0:
+                        break
+                    line_nums.append(old_content.count("\n", 0, idx) + 1)
+                    pos = idx + len(old_norm)
+                loc = ", ".join(str(n) for n in line_nums)
+                more = " 等" if count > 10 else ""
+                return (f"[错误] old_text 在 {path} 中匹配到 {count} 处（第 {loc}{more} 行），"
+                        "无法确定替换哪一处。请多包含前后 1-2 行上下文使 old_text 唯一。")
+            new_content = old_content.replace(old_norm, new_norm, 1)
+            if new_content == old_content:
+                return "[跳过] 文件内容无变化"
+            if _confirm is not None and not _show_diff(old_content, new_content, path, _confirm):
+                return "[用户拒绝] 局部替换已取消"
+            content = new_content
+
         # ---- 原子写入 ----
         # 先写临时文件，再 rename，确保不会留下半截文件
         tmp_path = full_path + ".hermes-tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        open_kwargs = {"encoding": write_enc}
+        if write_newline is not None:
+            open_kwargs["newline"] = write_newline
+        with open(tmp_path, "w", **open_kwargs) as f:
             f.write(content)
         os.replace(tmp_path, full_path)
 
@@ -419,6 +480,8 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                     result += f"\n⚠️  语法检查未通过:\n{v_msg}"
         return result
 
+    except UnicodeError as e:
+        return f"[错误] 编码失败: {type(e).__name__}: {e}"
     except PermissionError:
         return f"[错误] 无权限写入: {path}"
     except IsADirectoryError:
