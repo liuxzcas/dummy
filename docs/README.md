@@ -26,7 +26,7 @@
 | [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 10-14 | 输出层 / 环境探测 / terminal 超时 / 并发打断调研 | 7 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-03 | 计划与判据 / 推断检查点 / 交互模式 | 2 |
-| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、工具结果调研 | 7 |
+| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研 | 9 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、验证记录 | 3 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估 | 4 |
 
@@ -120,7 +120,9 @@
 **看什么**：外部调研（不是 dummy 自己的设计，而是"别人怎么做的"）。
 
 - `memory-research.md` —— Agent 记忆系统调研（多层架构 + 论文）
+- `memory-retrieval-benchmark.md` —— **记忆检索方案对比实验（2026-12-07）**：四方案实测（trigram / 滑窗 / jieba / 向量），LoCoMo 698 条中文查询 + dummy 真实 34 条记忆。结论：中文检索失效的根因是 trigram 的 2 字词盲区，jieba 分词修好后命中率 0% → 100%
 - `agent-memory-report.html` —— 深度报告网页版（15 项工作逐一拆解）
+- `knowledge-graph-memory-survey.md` —— 知识图谱式记忆系统调研（Zep/Cognee/Mem0/Letta + ACL 2026 受控实验）
 - `knowledge-graph.html` —— 知识图谱
 - `tool-result-success-failure-survey.md` —— 工具结果"成功/失败"判定调研
 - `tool-result-structuring-design.md` —— 结构化设计
