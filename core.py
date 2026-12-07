@@ -106,6 +106,8 @@ from tool_guardrails import (
     append_guidance,
 )
 from turn_context import TurnContext
+import confidence as confidence_mod
+import memory_select
 from input_source import is_interrupt
 from colors import paint, GRAY, BLUE, SLATE, PURPLE, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui, KIND_THINKING, KIND_TOOL_CALL, KIND_TOOL_RESULT
@@ -155,6 +157,16 @@ SOURCE_HINT = (
     "模型推断 = 你自己之前主张的,不是用户要求,不能当验收标准;"
     "来源不明 = 2026-12-01 之前的老数据,未标注来源)"
 )
+
+# ============ 记忆注入的容量与召回(2026-12-07) ============
+# 记忆段的字符预算 —— **上限,不是配额**。
+# Per MemCredit(arXiv:2611.15600):预算是 ceiling,没有合格候选就停,
+# 不要把预算填满。三道闸门筛完通常到不了这个数。
+MEMORY_BLOCK_BUDGET = 400
+
+# 先按相关性召回多少条进闸门。取 10 是为了让"近似重复"和"低相关"
+# 有足够的候选可筛 —— 只召回 3 条的话,闸门会先把候选筛空。
+MEMORY_RECALL_LIMIT = 10
 
 
 def _env_int(name: str, default: int) -> int:
@@ -1453,53 +1465,121 @@ class DummyAgent:
     # ---------------------------------------------------------------
     # Phase 2.4: 跨 Session 记忆(注入 + 抽取)
     # ---------------------------------------------------------------
-    def _inject_memories(self, user_input: str) -> None:
-        """Hermes 方式(分支 hermes-memory-v3):全量常驻注入 + 历史 FTS 兜底。
+    def _strip_memory_block(self) -> None:
+        """剥掉 system prompt 里上一轮的记忆段与历史段。
 
-        主通道:记忆条目全量注入(蒸馏层,写入时合并)。
-        兜底通道:问句提炼词搜完整对话历史(messages 源,无损层)——抽取
-        波动丢实体时,由历史原始片段救回(2026-08-12 实测三轮 26/26/24
-        波动即抽取随机性,历史是唯一永不丢的信息源)。
-        user_input 保留签名兼容,用于提炼词。
+        ============ 为什么要单独抽出来(2026-12-07) ============
+        注入是**幂等替换**,不是追加:每轮先把旧的剥掉,再贴新的。
+        原来这段代码写在 _inject_memories 后半段,而前半段有多处 return
+        (无记忆库 / 检索零命中 / 装填为空),任何一处都会跳过清理,
+        于是上一轮的记忆留在 system 里,下一轮继续被当成"已知事实"。
+
+        抽成独立方法 + 提到函数最前面调用,保证:无论走哪条返回路径,
+        system 里都不会留上一轮的残余。
+
+        两个 marker 一起剥:历史兜底段跟着记忆段共生,单独留一个没有意义。
         """
-        mems = self.session_store.list_memories()
-        if not mems:
+        if not self.history:
             return
-        # 排序:confidence 降序,同置信度新条目优先(重要事实先注入)
-        mems.sort(key=lambda m: (-m["confidence"], -m["id"]))
-        block_lines = ["", "已知事实(记忆):", SOURCE_HINT]
-        total = 0
-        ids = []
-        for m in mems:
-            # ============ 注入时标明来源(2026-12-01) ============
-            # 实测事故:模型把自己脑补的排版规格存成 [偏好] conf=0.95,
-            # 下次会话注入后它当成用户要求照做,同一个错误被固化一整天。
-            # 光在库里记 source 不够 —— 注入时看不见就等于没标。
-            tag = f"{m['category']}·{SOURCE_LABEL.get(m.get('source'), '来源不明')}"
-            line = f"- [{tag}] {m['fact']}"
-            if total + len(line) > 400:  # 记忆段容量上限
-                break
-            block_lines.append(line)
-            total += len(line)
-            ids.append(m["id"])
-        if not ids:
-            return
-
-        # 兜底通道:问句提炼词 → FTS 搜完整历史 → 附加注入(≤200 字符)
-        hist_lines = self._retrieve_history_evidence(user_input)
-
-        content = self.history[0]["content"]
+        content = self.history[0].get("content") or ""
+        cut = len(content)
         for marker in ("已知事实(记忆):", "相关历史记录:"):
             idx = content.find(marker)
             if idx >= 0:
-                content = content[:idx].rstrip()
-        new_content = content + "\n" + "\n".join(block_lines)
+                cut = min(cut, idx)
+        if cut < len(content):
+            self.history[0] = {
+                "role": "system",
+                "content": content[:cut].rstrip(),
+            }
+
+    def _inject_memories(self, user_input: str) -> None:
+        """三道闸门选记忆并注入(2026-12-07 重构)。
+
+        ============ 原实现的问题 ============
+        全量拉取 → confidence 降序 → 塞到 400 字符停。实测(34 条记忆):
+          · 装什么跟用户问什么**完全无关**
+          · 一条 355 字的长记忆独占 400 预算的 89%,每轮只注入 1 条(3%)
+          · confidence 是模型自评,47% 扎堆 0.9+,而 user_said 只有 2 条
+
+        ============ 现在 ============
+        ① 按问句 FTS 召回(memories 源)
+        ② 闸门:相关性 / 置信度 / 近似重复
+        ③ 按 (相关性 × 置信度) 降序装填,**预算作上限而非配额**
+           —— 正常情况到不了 400,因为闸门已经筛掉大部分
+
+        confidence 用结构规则算(见 confidence.py),不再信模型自评。
+
+        user_input: 用于 FTS 召回。
+        """
+        # 先剥掉上一轮的记忆段。原来清理写在函数后半段,而前半段有多处
+        # return(无记忆库 / 检索零命中 / 装填为空),任何一处都会跳过清理,
+        # 于是上一轮的记忆留在 system prompt 里继续被当成"已知事实"。
+        self._strip_memory_block()
+
+        mems = self.session_store.list_memories()
+        if not mems:
+            return
+        by_id = {m["id"]: m for m in mems}
+
+        # ---------- ① 召回 ----------
+        cands: list[memory_select.Candidate] = []
+        try:
+            for hit in self.session_store.search(user_input, source="memory",
+                                                 limit=MEMORY_RECALL_LIMIT):
+                m = by_id.get(hit.get("seq"))
+                if m is None:
+                    continue
+                cands.append(memory_select.Candidate(
+                    id=m["id"],
+                    fact=m["fact"],
+                    category=m.get("category") or "",
+                    source=m.get("source") or "unknown",
+                    confidence=confidence_mod.blend(
+                        m.get("source"), m.get("confidence"),
+                        m.get("hits") or 0, m.get("updated_at")),
+                    raw_score=hit.get("score"),
+                ))
+        except Exception:
+            return      # 检索失败不阻塞对话;本轮不注入记忆
+
+        # ---------- ②③ 闸门 + 装填 ----------
+        sel = memory_select.select(cands, budget=MEMORY_BLOCK_BUDGET,
+                                   corpus_size=len(mems))
+
+        block_lines: list[str] = []
+        ids = []
+        if sel.picked:                       # 没有命中就整段不出,不留空标题
+            block_lines = ["", "已知事实(记忆):", SOURCE_HINT]
+            for c in sel.picked:
+                tag = f"{c.category}·{SOURCE_LABEL.get(c.source, '来源不明')}"
+                block_lines.append(c.line(tag))
+                ids.append(c.id)
+
+        # ============ 兜底通道独立于记忆命中(2026-12-07) ============
+        # 历史兜底走的是消息表(messages 源),和记忆库是两条通道。
+        # 记忆一条都没命中的时候,历史里仍可能有答案 —— 尤其"抽取器漏掉了
+        # 某个实体"这种场景,正是兜底通道存在的意义。
+        #
+        # 所以不能在 sel.picked 为空时提前 return,否则兜底也一起失效。
+        hist_lines = self._retrieve_history_evidence(user_input)
+        if not block_lines and not hist_lines:
+            return          # 两条通道都空 → 本轮不注入
+
+        content = self.history[0]["content"]
+        new_content = content
+        if block_lines:
+            new_content += "\n" + "\n".join(block_lines)
         if hist_lines:
             new_content += "\n\n相关历史记录:\n" + "\n".join(hist_lines)
         self.history[0] = {"role": "system", "content": new_content}
         self.session_store.increment_memory_hits(ids)
-        # 可见性:注入条数 + 历史兜底条数
-        ui.raw(f"\n  {paint('🧠 注入记忆', PURPLE)} ({len(ids)}/{len(mems)} 条, ~{total} chars"
+        # 可见性:注入条数 + 字符数 + 丢弃原因(便于观察闸门是否过严)
+        drops = sel.reason_summary()
+        drop_note = ("  (丢弃: " + ", ".join(f"{k}{v}" for k, v in drops.items()) + ")"
+                     if drops else "")
+        ui.raw(f"\n  {paint('🧠 注入记忆', PURPLE)} ({len(ids)}/{len(mems)} 条,"
+              f" ~{sel.total_chars} chars{drop_note}"
               f"{f' + 历史 {len(hist_lines)} 条' if hist_lines else ''}):")
         for line in block_lines[2:]:
             ui.raw(f"    {line}")

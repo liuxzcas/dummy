@@ -150,7 +150,8 @@ def test_injection_explains_labels(store):
     常量还在,只是没被用上。要断言**注入结果**里有没有这句。
     """
     sid = store.create_session()
-    store.add_memory(sid, "随便一条", "项目", 0.9, source="user_said")
+    # 记忆内容要能被 _inject 的查询("反思栏规格")命中 —— 2026-12-07 起注入是相关性驱动的
+    store.add_memory(sid, "反思栏规格见模板末段", "项目", 0.9, source="user_said")
     text = _inject(store)
     assert "不能当验收标准" in text, f"说明没注入: {text}"
     assert "模型推断" in text
@@ -204,5 +205,7 @@ def _inject(store) -> str:
     agent.history = [{"role": "system", "content": "你是测试用 agent。"}]
     # 历史兜底通道返回空(它要 FTS 搜库,与本用例无关)
     agent._retrieve_history_evidence = lambda q: []
-    core.DummyAgent._inject_memories(agent, "测试提问")
+    # 查询必须能命中记忆内容 —— 2026-12-07 起注入是相关性驱动的,
+    # 与记忆无关的问句(如旧版的"测试提问")一条都不会注入。
+    core.DummyAgent._inject_memories(agent, "反思栏规格")
     return agent.history[0]["content"]

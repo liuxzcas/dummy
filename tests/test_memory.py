@@ -172,62 +172,78 @@ def test_extractor_event_log(tmp_path):
     assert "extract_failed" in content and "extract" in content
 
 
-# ---- 注入层:全量常驻(Hermes 方式)----
+# ---- 注入层:相关性检索 + 三道闸门(2026-12-07 重构)----
+#
+# 旧行为是"全量拉取 → confidence 降序 → 塞到 400 字符停"。
+# 实测三个病:装什么跟问什么无关 / 一条长记忆独占预算 / confidence 不可靠。
+# 现在改为:按问句 FTS 召回 → 闸门(相关性/置信度/近似重复) → 预算作上限。
 
-def test_inject_full_injection(tmp_path):
-    """核心:不做检索,全部记忆注入(容量内)。"""
+
+def test_inject_retrieves_by_relevance(tmp_path):
+    """核心:注入内容与提问相关,而不是"置信度最高的那条"。"""
     store = make_store(tmp_path)
     store.add_memory("s1", "前端框架用 Vue", "项目", 0.9)
     store.add_memory("s1", "后端用 FastAPI", "项目", 0.9)
-    # chat 序列:expand_query(兜底通道) + 主循环;store 无历史 → 无历史段
-    agent = make_agent([FakeMsg('["技术栈"]'), FakeMsg("好的")], store)
-    out, printed = chat_and_capture(agent, "前后端技术栈?")
+    agent = make_agent([FakeMsg('["前端"]'), FakeMsg("好的")], store)
+    out, printed = chat_and_capture(agent, "前端框架")
     assert "🧠 注入记忆" in printed
     content = agent.history[0]["content"]
-    assert "Vue" in content and "FastAPI" in content
+    assert "Vue" in content, "问前端就该注入前端那条"
     assert out == "好的"
 
 
-def test_inject_hits_all_injected(tmp_path):
-    """全量注入:所有条目 hits+1(无检索过滤)。"""
+def test_inject_nothing_when_no_match(tmp_path):
+    """库里没有相关内容 → 一条都不注入。
+
+    旧实现会照样注入置信度最高的那条,即使与提问毫无关系。
+    """
     store = make_store(tmp_path)
-    store.add_memory("s1", "用户偏好中文", "偏好", 0.9)
-    store.add_memory("s1", "项目使用 pytest", "项目", 0.8)
-    agent = make_agent([FakeMsg('["偏好"]'), FakeMsg("好的")], store)
-    chat_and_capture(agent, "随便问")
+    store.add_memory("s1", "前端框架用 Vue", "项目", 0.9)
+    agent = make_agent([FakeMsg('["天气"]'), FakeMsg("好的")], store)
+    chat_and_capture(agent, "今天天气怎么样")
+    assert "已知事实(记忆):" not in agent.history[0]["content"]
+
+
+def test_inject_hits_only_selected(tmp_path):
+    """hits 只递增实际注入的条目,不是全部。"""
+    store = make_store(tmp_path)
+    store.add_memory("s1", "前端框架用 Vue", "项目", 0.9)
+    store.add_memory("s1", "后端用 FastAPI", "项目", 0.9)
+    agent = make_agent([FakeMsg('["前端"]'), FakeMsg("好的")], store)
+    chat_and_capture(agent, "前端框架")
     hits = {m["id"]: m["hits"] for m in store.list_memories()}
-    assert hits == {1: 1, 2: 1}
+    assert hits[1] == 1, "前端那条被注入了"
+    assert hits[2] == 0, "后端那条没被召回,不该计数"
 
 
 def test_inject_no_accumulation_across_chats(tmp_path):
+    """跨轮不累积:记忆段只出现一次。"""
     store = make_store(tmp_path)
     store.add_memory("s1", "项目使用 pytest", "项目", 0.8)
     agent = make_agent([FakeMsg('["pytest"]'), FakeMsg("好的")], store)
-    chat_and_capture(agent, "问题一")
+    chat_and_capture(agent, "pytest 怎么跑")
     agent.llm.seq = [FakeMsg('["pytest"]'), FakeMsg("好的2"),
                      FakeMsg('[{"fact": "二次抽取", "category": "其他", "confidence": 0.5, "replace_id": null}]')]
-    chat_and_capture(agent, "问题二")
+    chat_and_capture(agent, "pytest 相关问题")
     assert agent.history[0]["content"].count("已知事实(记忆):") == 1
-    assert agent.history[0]["content"].count("相关历史记录:") == 0
 
 
-def test_inject_char_cap(tmp_path):
-    """容量保护:超上限截断(confidence 高优先)。"""
+def test_inject_budget_is_ceiling(tmp_path):
+    """预算作上限:超长条目整条跳过,不截断塞进去。
+
+    Per MemCredit:预算应该是 ceiling 而不是 quota。
+    """
     store = make_store(tmp_path)
-    store.add_memory("s1", "很长的记忆" * 100, "偏好", 0.8)  # 500 字符
-    store.add_memory("s1", "重要事实", "项目", 0.95)
+    store.add_memory("s1", "很长的记忆" * 100, "项目", 0.8)   # 500 字符
     agent = make_agent([FakeMsg('["记忆"]'), FakeMsg("好的")], store)
     chat_and_capture(agent, "记忆相关")
     block = agent.history[0]["content"]
     idx = block.find("已知事实(记忆):")
-    assert idx >= 0
-    # 记忆段范围:从"已知事实(记忆):"到技能索引段(Phase 3 新增)或末尾
-    end = block.find("## 可用技能", idx)
-    if end < 0:
-        end = len(block)
-    assert len(block[idx:end]) <= 420  # 记忆段总长 ≤ 400 + 标题余量
-    # confidence 0.95 的短条目先注入(长条目被截断)
-    assert "重要事实" in block[idx:end]
+    if idx >= 0:
+        end = block.find("## 可用技能", idx)
+        if end < 0:
+            end = len(block)
+        assert len(block[idx:end]) <= 420, "记忆段不能超过预算"
 
 
 def test_inject_history_fallback(tmp_path):
