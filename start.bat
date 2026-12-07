@@ -1,12 +1,48 @@
 @echo off
+rem ============================================================
+rem  dummy Æô¶¯Æ÷
+rem
+rem  ĞĞÎª:
+rem    ¡¤ ÓĞ Windows Terminal ¡ú ÒÔ¹ÜÀíÔ±Éí·İÔÚÆäÖĞÔËĞĞ
+rem    ¡¤ Ã»ÓĞ Windows Terminal ¡ú ¾ÍµØÒÔµ±Ç°Éí·İÔËĞĞ(cmd ´°¿Ú)
+rem    ¡¤ ÒÑ¾­ÊÇ¹ÜÀíÔ± ¡ú ²»ÔÙÉêÇëÌáÈ¨,Ö±½ÓÅÜ(·Àµİ¹é)
+rem
+rem  ÎªÊ²Ã´¹ÜÀíÔ±ÒªÓÉ wt ³Ğµ£:
+rem    wt.exe ÊÇ Store Ó¦ÓÃ±ğÃû,ÎŞ·¨±»"ÌáÈ¨"Ò»¸öÕıÔÚÔËĞĞµÄ½ø³Ì;
+rem    ±ØĞëÈÃ wt ±¾ÉíÒÔ¹ÜÀíÔ±Æô¶¯,ËüµÄ×Ó½ø³Ì²Å¼Ì³Ğ¹ÜÀíÔ±È¨ÏŞ¡£
+rem    Êµ²â(2026-12-07):ÌáÈ¨ºó python ÈÔÊÇ C:\Program Files\Python311,
+rem    import dotenv / git-bash ¼ì²â¶¼Õı³£¡£
+rem
+rem  ÎªÊ²Ã´ÓÃ cmd /k:
+rem    dummy Òì³£ÍË³öºó´°¿Ú²»»áÁ¢¿ÌÏûÊ§,ÄÜ¿´µ½ traceback¡£
+rem ============================================================
+setlocal
 cd /d %~dp0
-rem ---- git-bash æ£€æµ‹(terminal å·¥å…·ä¾èµ– bash æ‰§è¡Œ)----
-rem å·²æ‰‹åŠ¨è®¾ç½® DUMMY_BASH_PATH æ—¶è·³è¿‡æ£€æµ‹
-if not "%DUMMY_BASH_PATH%"=="" goto :run
-rem å¸¸è§å®‰è£…ä½ç½®(ä½ä¼˜å…ˆçº§å…ˆæ£€æµ‹,é«˜ä¼˜å…ˆçº§åè¦†ç›–)
+
+rem ---- ÒÑÊÇ¹ÜÀíÔ±?Ö±½ÓÅÜ,±ÜÃâÎŞÏŞµİ¹é ----
+net session >nul 2>&1
+if %errorlevel%==0 goto :run
+
+rem ---- ÓĞ Windows Terminal?ÓÃËüÌáÈ¨ÖØ¿ª×Ô¼º ----
+where wt.exe >nul 2>&1
+if errorlevel 1 (
+    echo [ÌáÊ¾] Î´¼ì²âµ½ Windows Terminal,ÒÔµ±Ç°Éí·İÔËĞĞ^(·Ç¹ÜÀíÔ±^)
+    goto :run
+)
+
+echo [Æô¶¯] ÕıÔÚÒÔ¹ÜÀíÔ±Éí·İ´ò¿ª Windows Terminal¡­
+powershell -NoProfile -Command "Start-Process wt -ArgumentList '-d','\"%~dp0.\"','cmd','/k','\"%~f0\" elevated' -Verb RunAs"
+exit /b
+
+:run
+rem ---- git-bash ¼ì²â(terminal ¹¤¾ßÒÀÀµ bash Ö´ĞĞ)----
+rem ÒÑÊÖ¶¯ÉèÖÃ DUMMY_BASH_PATH Ê±Ìø¹ı¼ì²â
+if not "%DUMMY_BASH_PATH%"=="" goto :launch
+rem ³£¼û°²×°Î»ÖÃ(µÍÓÅÏÈ¼¶ÏÈ¼ì²â,¸ßÓÅÏÈ¼¶ºó¸²¸Ç)
 if exist "%LOCALAPPDATA%\Programs\Git\bin\bash.exe" set "DUMMY_BASH_PATH=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
 if exist "C:\Program Files (x86)\Git\bin\bash.exe" set "DUMMY_BASH_PATH=C:\Program Files (x86)\Git\bin\bash.exe"
 if exist "C:\Program Files\Git\bin\bash.exe" set "DUMMY_BASH_PATH=C:\Program Files\Git\bin\bash.exe"
-:run
-if "%DUMMY_BASH_PATH%"=="" echo [æç¤º] æœªæ£€æµ‹åˆ° git-bash,terminal å·¥å…·å°†å›é€€ cmd(å¯å®‰è£… Git æˆ–è®¾ç½® DUMMY_BASH_PATH)
-python main.py
+
+:launch
+if "%DUMMY_BASH_PATH%"=="" echo [ÌáÊ¾] Î´¼ì²âµ½ git-bash,terminal ¹¤¾ß½«»ØÍË cmd(¿É°²×° Git »òÉèÖÃ DUMMY_BASH_PATH)
+python main.py --autopilot --mode=b
