@@ -87,7 +87,7 @@ class TestRequiredAccuracy:
                 props = d["function"]["parameters"]["properties"]
                 # plan 是 2026-12-02 加的写计划开关,自然也要在 properties 里
                 assert set(props) == {"path", "content", "mode",
-                                      "line", "line_end", "plan"}
+                                      "line", "line_end", "old_text", "plan"}
                 break
 
 

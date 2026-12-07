@@ -971,33 +971,6 @@ class DummyAgent:
                     self._learn_from_tool_error(tool_name, result)
 
                     # ---------------------------------------------------
-                    # 检查点 P:计划写完后,按模式处理「推断」
-                    # ---------------------------------------------------
-                    # 用户要求(2026-12-01):A = 标注不阻塞;B = 标注并等待。
-                    # 触发条件很窄:模型刚写完/改完计划,且计划里有「推断」条目。
-                    # 一个会话只触发一次 —— 否则每改一次计划就打断一次。
-                    self._gate_on_inferences()
-
-                    # ---------------------------------------------------
-                    # 检查点 Q:预算提醒(2026-12-03)
-                    # ---------------------------------------------------
-                    # 实测:模型做完 3 份课件全躺在 garage 里没交付,轮次用尽时
-                    # 用户手上是空的(logs/conversation_20261203_175033.json)。
-                    # prompt 里写了"最多 100 轮",但它不知道**已经用了几轮** ——
-                    # 不给数字,要它自己估预算是不可能的。
-                    #
-                    # 只在过半时提醒一次:说少了是噪音,说晚了没用。
-                    # (放在工具循环内侧,同一 turn 的多个调用会被 _budget_warned 拦住)
-                    if turn == self.max_tool_turns // 2 and not self._budget_warned:
-                        self._budget_warned = True
-                        self._append_user_turn(
-                            f"[预算] 已用 {turn + 1}/{self.max_tool_turns} 轮,还剩 "
-                            f"{self.max_tool_turns - turn - 1}。\n"
-                            "如果已经做出了能用的东西,现在就把它们放进目标目录；"
-                            "剩下的预算优先保证'已完成的都交付、都校验过',"
-                            "而不是'再多做一点'。没把握做完的部分,明确告诉用户还差什么。",
-                            synthetic="budget")
-                    # ---------------------------------------------------
                     # 检查点 A:工具执行后,检查监听线程累积的 /p 触发
                     # (工具运行中用户敲 /p,执行完立即消费)
                     #
@@ -1046,6 +1019,24 @@ class DummyAgent:
                 triggered_now = self._drain_interrupt()
                 if triggered_now:
                     interrupt_triggered = True
+
+                # -------------------------------------------------------
+                # 检查点 P:整批 tool_calls 全部回注完后,按模式处理「推断」
+                # -------------------------------------------------------
+                # 放在工具批次之后(而非循环内部)原因有二:
+                #   1. 若用户在 B 模式输入说明或 n,此时本批所有 role="tool"
+                #      已入历史,不会插在 assistant(tool_calls) 与 tool 之间;
+                #   2. 捕获 B 模式用户输入的 /p (InterruptSignal),转入下方
+                #      检查点 B 统一做打断收尾与补位,避免未捕获异常崩溃。
+                if not interrupt_triggered:
+                    before_len = len(self.history)
+                    try:
+                        self._gate_on_inferences()
+                    except InterruptSignal:
+                        interrupt_triggered = True
+                    else:
+                        if len(self.history) != before_len:
+                            self._persist_history()
 
                 if interrupt_triggered:
                     # ============ 打断 = 真的停下来(2026-11-25 用户定) ============
@@ -1102,6 +1093,22 @@ class DummyAgent:
                     ui.raw(f"  {paint('⏹ 本轮已中止', SLATE)}")
                     self._save_conversation_log()
                     return INTERRUPTED_TEXT
+
+                # -------------------------------------------------------
+                # 检查点 Q:预算提醒(2026-12-03)
+                # -------------------------------------------------------
+                # 放在工具批次全部完成后再追加 user 提醒,避免插在
+                # assistant(tool_calls) 与 tool 之间破坏配对。
+                if turn == self.max_tool_turns // 2 and not self._budget_warned:
+                    self._budget_warned = True
+                    self._append_user_turn(
+                        f"[预算] 已用 {turn + 1}/{self.max_tool_turns} 轮,还剩 "
+                        f"{self.max_tool_turns - turn - 1}。\n"
+                        "如果已经做出了能用的东西,现在就把它们放进目标目录；"
+                        "剩下的预算优先保证'已完成的都交付、都校验过',"
+                        "而不是'再多做一点'。没把握做完的部分,明确告诉用户还差什么。",
+                        synthetic="budget")
+                    self._persist_history()
 
                 # 工具执行完后，回到循环顶部，再次调 LLM
                 # 这次 LLM 能看到工具的执行结果，可以决定下一步
@@ -2027,6 +2034,9 @@ class DummyAgent:
 
         # 恢复会话累计用量(/resume 后统计延续)
         self.session_usage = self.session_store.get_session_usage(session_id)
+        # 切换会话时重置终端跨调用 cwd,避免沿用上一个会话的目录
+        from tools import terminal as _terminal_mod
+        _terminal_mod.reset_session_cwd()
         return True
 
     def _save_conversation_log(self):
@@ -2368,3 +2378,6 @@ class DummyAgent:
         self._persist_history()
         # 新会话用量归零
         self.session_usage = {"prompt": 0, "completion": 0, "cached": 0}
+        # 重置会话时同步清零终端跨调用 cwd
+        from tools import terminal as _terminal_mod
+        _terminal_mod.reset_session_cwd()

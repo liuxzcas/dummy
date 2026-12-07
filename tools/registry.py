@@ -333,9 +333,14 @@ class ToolRegistry:
         # 那样普通读文件的漏参数要到 handler 里才报错,arg_guard 兜不住。
         if tool_name == "read_file" and arguments.get("plan"):
             req = [p for p in req if p != "path"]
+        empty_ok = {"content"} if (tool_name == "write_file" and arguments.get("mode") == "patch") else set()
         # 内部注入的参数(如 _confirm)不算模型该给的
-        return [p for p in req
-                if p not in arguments or arguments[p] in (None, "")]
+        return [
+            p for p in req
+            if p not in arguments
+            or arguments[p] is None
+            or (arguments[p] == "" and p not in empty_ok)
+        ]
 
     def _format_missing_params(self, tool_name: str, missing: list[str],
                                arguments: dict) -> str:

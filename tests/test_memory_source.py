@@ -209,3 +209,18 @@ def _inject(store) -> str:
     # 与记忆无关的问句(如旧版的"测试提问")一条都不会注入。
     core.DummyAgent._inject_memories(agent, "反思栏规格")
     return agent.history[0]["content"]
+
+
+def test_memories_cli_shows_source_labels(store):
+    """/memories 输出必须展示来源标签(用户明说 / 模型推断 / 来源不明)。"""
+    import main as mm
+
+    sid = store.create_session()
+    store.add_memory(sid, "偏好简洁输出", "偏好", 0.9, source="user_said")
+    store.add_memory(sid, "猜测需要表格", "项目", 0.7, source="model_inferred")
+    store.add_memory(sid, "历史旧记忆", "技术", 0.8)  # source=None -> unknown
+
+    text = "\n".join(mm.handle_memories_command("/memories", store))
+    assert "偏好·用户明说" in text, text
+    assert "项目·模型推断" in text, text
+    assert "技术·来源不明" in text, text

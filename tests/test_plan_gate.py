@@ -305,3 +305,61 @@ def test_autopilot_gate_answer_n_tells_model_to_stop(monkeypatch):
     _run(a)
     last = a.history[-1]["content"]
     assert "先别动" in last, last
+
+
+# ---------------------------------------------------------------
+# chat() 端到端:B 模式 /p 不崩溃,工具配对不被破坏
+# ---------------------------------------------------------------
+def test_mode_b_interrupt_inside_chat_does_not_crash(tmp_path, monkeypatch):
+    """B 模式提示时输入 /p 应走标准打断收尾并返回 INTERRUPTED_TEXT,不能崩溃。"""
+    from conftest import ScriptedLLM
+    from session_store import SessionStore, INTERRUPTED_TEXT, repair_tool_pairing
+    from tools import create_default_registry
+
+    real_store = SessionStore
+    monkeypatch.setattr(
+        core, "SessionStore",
+        lambda *a, **k: real_store(db_path=str(tmp_path / "gate_int.db")))
+    monkeypatch.setattr(core, "read_plain", lambda p, src=None: "/p")
+    M.set("b", source="test")
+
+    llm = ScriptedLLM([
+        ("write_file", {"path": "_plan.md", "plan": True, "content": PLAN_WITH_INFER}),
+        ("terminal", {"command": "echo should_not_run"}),
+    ])
+    agent = core.DummyAgent(llm, create_default_registry())
+    agent.autopilot = True
+    out = agent.chat("开始")
+    assert out == INTERRUPTED_TEXT
+    assert llm.main_calls == 1, "打断后不应继续调第二轮 LLM"
+    _, stats = repair_tool_pairing(agent.history)
+    assert stats["total"] == 0, stats
+
+
+def test_mode_b_explanation_and_budget_keep_tool_pairing_intact(tmp_path, monkeypatch):
+    """B 模式说明与预算提醒都落在整批 tool 回复之后,不产生孤儿 tool 消息。"""
+    from conftest import ScriptedLLM
+    from session_store import SessionStore, repair_tool_pairing
+    from tools import create_default_registry
+
+    real_store = SessionStore
+    monkeypatch.setattr(
+        core, "SessionStore",
+        lambda *a, **k: real_store(db_path=str(tmp_path / "gate_pair.db")))
+    monkeypatch.setattr(core, "read_plain", lambda p, src=None: "模板里本来就有")
+    M.set("b", source="test")
+
+    llm = ScriptedLLM([
+        ("write_file", {"path": "_plan.md", "plan": True, "content": PLAN_WITH_INFER}),
+        ("terminal", {"command": "echo step2"}),
+    ])
+    agent = core.DummyAgent(llm, create_default_registry())
+    agent.autopilot = True
+    agent.max_tool_turns = 2
+    agent.chat("开始")
+
+    _, stats = repair_tool_pairing(agent.history)
+    assert stats["total"] == 0, stats
+    joined = "\n".join(str(m.get("content", "")) for m in agent.history)
+    assert "模板里本来就有" in joined
+    assert "[预算]" in joined

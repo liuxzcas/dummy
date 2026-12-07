@@ -54,7 +54,7 @@ from colors import paint, GRAY_DIM, YELLOW   # noqa: E402
 KNOWN_COMMANDS = frozenset({
     "/quit", "/exit", "/q", "/help", "/reset", "/resume", "/sessions",
     "/history", "/search", "/memories", "/skills", "/lessons", "/improve",
-    "/tools",
+    "/tools", "/mode", "/workspace",
 })
 
 
