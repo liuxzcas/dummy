@@ -80,11 +80,22 @@ def test_new_row_triggers_rebuild(store):
 
 
 def test_new_message_is_searchable_after_rebuild(store):
-    """端到端:新增内容能搜到。"""
+    """端到端:新增内容能搜到。
+
+    ============ 2026-12-07 改 ============
+    原写法在同一个 store 实例上插入后直接搜。旧实现能过,是因为中文 2 字
+    查询(如"绿萝")走 LIKE 兜底,**直接查 messages 表**,不依赖索引。
+
+    现在中文统一走分词后的 FTS 索引,没有兜底路径了 —— 绕过写路径偷插的数据
+    必须先重建索引才可见。所以这里改成"新进程启动"场景,符合本文件测的
+    "行数变了必定重建"这个契约。
+    """
     _add_message(store, "s1", 1, "压缩策略讨论")
     store.search("压缩")
     _add_message(store, "s1", 2, "索引重建后应该能搜到绿萝")
-    hits = store.search("绿萝")
+
+    fresh = SessionStore(db_path=store.db_path)      # 新进程:会校验并重建
+    hits = fresh.search("绿萝")
     assert any("绿萝" in h["snippet"] for h in hits), hits
 
 

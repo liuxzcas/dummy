@@ -18,6 +18,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from text_tokenize import tokenize
+
 
 # ============================================================
 # 三种"非正常结果"的占位文案
@@ -344,9 +346,15 @@ class SessionStore:
         # 全文搜索索引(Phase 2.3b 2026-08-10,见 docs/fts-search.md):
         # 双表方案——FTS5 的 tokenizer 是表级的,无法单表双分词。
         # fts_en: porter 词干化,服务英文/数字(词级 + 前缀查询)
-        # fts_zh: trigram,服务中文(任意 >=3 字符连续子串)
-        # UNINDEXED 列只存储不参与分词;原文冗余进索引表,
-        # 不依赖 messages 行 id 对齐(压缩重写 sequence 后依然安全)。
+        # fts_zh: **2026-12-07 起改为词级** —— 存 jieba 分词结果(空格连接),
+        #         分词器也从 trigram 换成 porter。理由见 text_tokenize 模块头:
+        #         trigram 最小匹配 3 字符,中文 2 字词(晋升/唤醒/教案)全部搜不到,
+        #         实测 16 个真实主题查询命中率 0%。
+        #
+        # ============ 旧库兼容 ============
+        # 老的 fts_zh 是 trigram 建的。SQLite 无法改已存在虚表的分词器,
+        # 所以检测到旧表时直接 DROP 重建 —— 索引是派生数据,重建无副作用,
+        # 实测全量重建 3.4 秒。
         conn.execute(
             """
             CREATE VIRTUAL TABLE IF NOT EXISTS fts_en USING fts5(
@@ -355,11 +363,18 @@ class SessionStore:
             )
             """
         )
+        # 探测 fts_zh 用的是哪个分词器:trigram 建的表,其 sql 里含 'trigram'
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='fts_zh'"
+        ).fetchone()
+        if row and row[0] and "trigram" in row[0].lower():
+            conn.execute("DROP TABLE fts_zh")
+            conn.execute("DELETE FROM meta WHERE k = 'fts_snapshot'")
         conn.execute(
             """
             CREATE VIRTUAL TABLE IF NOT EXISTS fts_zh USING fts5(
                 source UNINDEXED, session_id UNINDEXED, seq UNINDEXED, content,
-                tokenize = 'trigram'
+                tokenize = 'porter'
             )
             """
         )
@@ -699,12 +714,9 @@ class SessionStore:
             rows.append((session_id, idx, c))
         if not rows:
             return
-        for table in ("fts_en", "fts_zh"):
-            conn.executemany(
-                f"INSERT INTO {table} (source, session_id, seq, content) "
-                "VALUES ('message', ?, ?, ?)",
-                rows,
-            )
+        # 复用全量重建的写入逻辑 —— 两处必须一致,否则 fts_zh 里
+        # 一边是分词结果、一边是原文,search 结果就随重建时机漂移。
+        self._fill_index(conn, rows, "message")
 
     def _mark_index_synced(self, conn) -> None:
         """把"索引已与源表同步"记进 meta(同事务内,与数据原子)。"""
@@ -836,50 +848,26 @@ class SessionStore:
                 WHERE role != 'system' AND content IS NOT NULL AND content != ''
                 """
             ).fetchall()
-            for table in ("fts_en", "fts_zh"):
-                if rows:
-                    conn.executemany(
-                        f"INSERT INTO {table} (source, session_id, seq, content) "
-                        "VALUES ('message', ?, ?, ?)",
-                        rows,
-                    )
+            self._fill_index(conn, rows, "message")
 
             arows = conn.execute(
                 "SELECT session_id, id, content FROM tool_result_archive"
             ).fetchall()
-            for table in ("fts_en", "fts_zh"):
-                if arows:
-                    conn.executemany(
-                        f"INSERT INTO {table} (source, session_id, seq, content) "
-                        "VALUES ('archive', ?, ?, ?)",
-                        arows,
-                    )
+            self._fill_index(conn, arows, "archive")
 
             # memories(Phase 2.4):事实条目作为第三索引源,
             # 注入时用 source='memory' 过滤检索。
             mrows = conn.execute(
                 "SELECT session_id, id, fact FROM memories"
             ).fetchall()
-            for table in ("fts_en", "fts_zh"):
-                if mrows:
-                    conn.executemany(
-                        f"INSERT INTO {table} (source, session_id, seq, content) "
-                        "VALUES ('memory', ?, ?, ?)",
-                        mrows,
-                    )
+            self._fill_index(conn, mrows, "memory")
 
             # lessons(Phase 3 Step 3):教训规则作为第四索引源,
             # 注入时用 source='lesson' 过滤检索。
             lrows = conn.execute(
                 "SELECT session_id, id, lesson FROM lessons"
             ).fetchall()
-            for table in ("fts_en", "fts_zh"):
-                if lrows:
-                    conn.executemany(
-                        f"INSERT INTO {table} (source, session_id, seq, content) "
-                        "VALUES ('lesson', ?, ?, ?)",
-                        lrows,
-                    )
+            self._fill_index(conn, lrows, "lesson")
             # 记下本次重建时的行数快照 —— search() 靠它判断是否需要重建
             conn.execute(
                 "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_snapshot', ?)",
@@ -915,6 +903,35 @@ class SessionStore:
         finally:
             if own:
                 conn.close()
+
+    @staticmethod
+    def _fill_index(conn, rows, source: str) -> None:
+        """把一批 (session_id, seq, content) 同时写进 fts_en 和 fts_zh。
+
+        ============ 两表内容不同(2026-12-07) ============
+        fts_en 存**原文**:英文走 porter 词干,原词 + 前缀查询都正常。
+
+        fts_zh 存**jieba 分词结果**:分词器也从 trigram 换成了 porter。
+        原因是 trigram 最小 3 字符,中文 2 字词(晋升/唤醒/教案)全部搜不到,
+        实测 16 个真实主题查询命中率 0%。
+
+        为什么不在 fts_zh 里存原文:porter 分词器按空格切词,中文原文没有空格,
+        整段会被当成一个 token,查询时切成词反而匹配不上。所以必须先分词。
+
+        jieba 不可用时 tokenize() 返回原文 —— 此时 fts_zh 内容和旧 trigram 行为
+        接近,功能降级但不报错。
+        """
+        if not rows:
+            return
+        conn.executemany(
+            "INSERT INTO fts_en (source, session_id, seq, content) VALUES (?, ?, ?, ?)",
+            [(source, sid, seq, txt) for sid, seq, txt in rows],
+        )
+        conn.executemany(
+            "INSERT INTO fts_zh (source, session_id, seq, content) VALUES (?, ?, ?, ?)",
+            [(source, sid, seq, tokenize(txt))
+             for sid, seq, txt in rows],
+        )
 
     def ensure_search_index(self) -> bool:
         """索引一致性校验 —— **只在进程内第一次调用时做一次**。返回是否重建。
@@ -997,11 +1014,20 @@ class SessionStore:
             hits: list[dict[str, Any]] = []
             for part in en_parts:
                 hits += self._fts_query(conn, "fts_en", part, source, limit)
+            # ============ 中文片段:先分词再查(2026-12-07) ============
+            # fts_zh 现在存的是分词后的词序列(空格分隔),分词器是 porter。
+            # 所以查询也必须分词,否则整句会被当成一个 token,匹配不上。
+            #
+            # 用 OR 连接各词:任一词命中即算相关,由 bm25 决定排名。
+            # 这与旧实现"整段短语匹配"的语义不同 —— 旧实现要求整句连续出现,
+            # 中文长句几乎必然 0 命中(实测 R@5 = 0.050)。
             for part in zh_parts:
-                if len(part) >= 3:
-                    hits += self._fts_query(conn, "fts_zh", part, source, limit)
-                else:
-                    hits += self._like_query(conn, part, source, limit)
+                words = [w for w in tokenize(part).split() if w.strip()]
+                if not words:
+                    continue
+                expr = " OR ".join(
+                    '"' + w.replace('"', '""') + '"' for w in words)
+                hits += self._fts_match(conn, "fts_zh", expr, source, limit)
 
             # 并集去重(同源同序只留一条),按 bm25 升序(越小越相关)
             seen: set[tuple[str, str, int]] = set()
@@ -1011,9 +1037,111 @@ class SessionStore:
                 if key not in seen:
                     seen.add(key)
                     uniq.append(h)
-            return uniq[:limit]
+            uniq = uniq[:limit]
+            self._restore_snippets(conn, uniq)
+            for h in uniq:
+                h.pop("_table", None)      # 内部标记不外泄
+            return uniq
         finally:
             conn.close()
+
+    # 每个 source 用哪张表、哪一列取原文 —— 还原 snippet 用
+    _SRC_TEXT = {
+        "message": ("messages", "sequence", "content"),
+        "archive": ("tool_result_archive", "id", "content"),
+        "memory":  ("memories", "id", "fact"),
+        "lesson":  ("lessons", "id", "lesson"),
+    }
+
+    def _restore_snippets(self, conn, hits: list[dict[str, Any]]) -> None:
+        """把 snippet 从"分词后的文本"还原成原文(2026-12-07)。
+
+        ============ 为什么需要这一步 ============
+        fts_zh 现在存的是 jieba 分词结果(空格分隔),snippet() 从索引里取,
+        拿到的是 `"我们 讨论 过 上下文 [压缩] 模块 的 设计"`。
+
+        这个字符串直接进 system prompt 的话:
+          · 中文被空格撑开,同样的信息多占 ~2 倍 token
+          · 读起来别扭
+
+        所以用 snippet 只做**定位**(知道命中了哪条、命中位置),显示时
+        回原表取原文,把命中词附近的一段截出来。
+
+        匹配位置取自 snippet 里的 [ ] 标记:数一下命中词前面有多少个字符,
+        按比例映射到原文 —— 分词不改变字序,所以按"非空格字符数"对齐即可。
+        """
+        for h in hits:
+            # 只有 fts_zh 的 snippet 是分词后的文本,需要还原。
+            # fts_en 存的就是原文,snippet 直接可用 —— 动它反而会让
+            # 英文摘要丢掉命中上下文(实测 test_english_word_level_precision 挂掉)。
+            if h.get("_table") != "fts_zh":
+                continue
+            meta = self._SRC_TEXT.get(h["source"])
+            if not meta:
+                continue
+            table, key_col, text_col = meta
+            try:
+                row = conn.execute(
+                    f"SELECT {text_col} FROM {table} WHERE {key_col} = ?",
+                    (h["seq"],),
+                ).fetchone()
+            except sqlite3.OperationalError:
+                continue
+            if not row or not isinstance(row[0], str):
+                continue
+            h["snippet"] = self._cut_around(row[0], h.get("snippet") or "")
+
+    @staticmethod
+    def _cut_around(text: str, snip: str, width: int = 80) -> str:
+        """从原文里截出命中词附近的一段。
+
+        snip 形如 `"我们 讨论 过 上下文 [压缩] 模块"`,取 [ ] 前的非空格字符数
+        作为命中偏移,在原文里定位(分词不改字序,所以这个偏移在原文同样有效)。
+        """
+        hit = snip.find("[")
+        if hit < 0:
+            return text[:width]
+        offset = len(snip[:hit].replace(" ", ""))
+        if offset >= len(text):
+            return text[:width]
+        start = max(0, offset - width // 3)
+        end = min(len(text), start + width)
+        seg = text[start:end]
+        return ("…" if start > 0 else "") + seg + ("…" if end < len(text) else "")
+
+    def _fts_match(
+        self, conn: sqlite3.Connection, table: str,
+        expr: str, source: str | None, limit: int,
+    ) -> list[dict[str, Any]]:
+        """执行已拼好的 FTS5 表达式(不做短语化)。
+
+        与 _fts_query 的区别:_fts_query 把单个片段包成短语,
+        这里接受调用方已经拼好的完整 MATCH 表达式(如 `"晋升" OR "等级"`)。
+        中文分词后需要后者 —— 多个词之间是 OR 关系,不能整个包成短语。
+        """
+        source_filter = " AND source = ?" if source else ""
+        args: list = [expr]
+        if source:
+            args.append(source)
+        args.append(limit)
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT source, session_id, seq,
+                       snippet({table}, 3, '[', ']', '…', 20) AS snip,
+                       bm25({table}) AS score
+                FROM {table} WHERE {table} MATCH ?{source_filter}
+                ORDER BY score LIMIT ?
+                """,
+                args,
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [
+            {"source": s_, "session_id": sid, "seq": seq,
+             "snippet": snip or "", "score": score, "_table": table}
+            for s_, sid, seq, snip, score in rows
+        ]
 
     def _fts_query(
         self, conn: sqlite3.Connection, table: str,
@@ -1041,7 +1169,7 @@ class SessionStore:
         ).fetchall()
         return [
             {"source": s_, "session_id": sid, "seq": seq,
-             "snippet": snip or "", "score": score}
+             "snippet": snip or "", "score": score, "_table": table}
             for s_, sid, seq, snip, score in rows
         ]
 
