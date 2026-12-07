@@ -778,6 +778,9 @@ class DummyAgent:
         # 预算提醒同理:新的一轮重新算
         self._budget_warned = False
         context_delivered = False   # 情况说明每轮只给一次
+        # 被情况说明扣住的那句回答(2026-12-05):正常情况下它会被下一轮的
+        # 完整答复取代;若下一轮预算耗尽,它就是用户唯一能拿到的东西。
+        pending_final = ""
         # Phase 3 Step 4:自动检测(I1-A 报警灯)——错误率超阈值提示一次
         issue = detect_tool_issue(self.tools.get_tool_stats())
         if issue and issue not in getattr(self, "_improve_hinted", set()):
@@ -1118,7 +1121,21 @@ class DummyAgent:
                 if parts:
                     context_delivered = True
                     ui.raw(f"  {paint('ℹ️ 本轮情况说明已附上', SLATE)}")
-                    self.history.append({"role": "assistant", "content": final_text})
+                    # ============ 这句回答先扣住(2026-12-05) ============
+                    # 原来这里把 final_text 原样当成 assistant 消息追加再追问,
+                    # 等于告诉模型"你已经跟用户说过这句了" —— 于是它下一轮
+                    # 只需补一句「核对结论:没有需要更改的」,用户就再也看不到
+                    # 真正的结论(12-04 实测:用户连问两次"结论是什么")。
+                    #
+                    # 注意 assistant 这一条**不能省**:上面是 tool 消息,后面
+                    # 紧跟 user 会违反角色交替,自愈逻辑会补一条
+                    # 「操作被中断。」——实测会污染历史(garage/probe_hold_answer.py)。
+                    # 所以保留这一条,但内容换成占位,明确告诉模型"刚才那版不算数"。
+                    pending_final = final_text
+                    self.history.append({
+                        "role": "assistant",
+                        "content": "(这一版还没交出去,继续按下面的要求作答)",
+                    })
                     self._append_user_turn("\n\n".join(parts), synthetic="turn_context")
                     self._persist_history()
                     continue
@@ -1137,6 +1154,17 @@ class DummyAgent:
         # 如果循环正常结束但没返回（即轮次用尽仍没得到文本回答）
         # 这通常意味着 agent 陷入了无限工具循环
         # -------------------------------------------------------
+        # 被情况说明扣住的那句还没机会重新说 —— 它比"轮次用尽"的提示有用,
+        # 先把它交出去(2026-12-05,同 Hermes conversation_loop 的
+        # _pending_verification_response 兜底)。
+        if pending_final:
+            ui.raw(f"  {paint('ℹ️ 轮次用尽,交回扣住的那份回答', SLATE)}")
+            self.history.append({"role": "assistant", "content": pending_final})
+            self._persist_history()
+            self._extract_memories()
+            self._save_conversation_log()
+            return pending_final
+
         return self._finalize_after_budget_exhausted()
 
     def _settle_history(self) -> None:
