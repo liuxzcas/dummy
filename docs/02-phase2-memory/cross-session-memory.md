@@ -66,9 +66,9 @@ fts_en(porter)/fts_zh(trigram)与片段拆分路由——中文子串检索、
 ## 4. 注入(决策点 2A:每次 chat + 决策点 3A:全量按置信度)
 
 - 时机:chat() 入口,用当前 user_input 作查询
-- **检索:实际未检索** —— 决策点 3A 原写"FTS 检索",但代码实现是全量拉取后
-  按 confidence 降序排队(见 `core.py:1469`)。2026-12-07 实测确认这个问题,
-  改进设计见 `07-phase4-proactive/phase4-step2-memory-injection-design.md`
+- **检索:2026-12-07 起已改为按问句 FTS 召回**。此前(2026-08-12 ~ 12-06)
+  的实现是全量拉取后按 confidence 降序排队,与用户提问无关 —— 实测 34 条记忆
+  每轮只注入 1 条。现行为见 `07-phase4-proactive/phase4-step2-memory-injection-design.md` §8
 - 组装:追加到 history[0](system)content 末尾:
 
 ```
@@ -78,9 +78,9 @@ fts_en(porter)/fts_zh(trigram)与片段拆分路由——中文子串检索、
 ```
 
   只改 system 消息 content,不新增消息(避免角色交替问题)
-- 上限:注入字符数 ≤400(≈500 token 的保守值);**装不下就 break,后面的全丢**
-- 实测问题(2026-12-07):34 条记忆每轮只注入 1 条(3%),因为一条 355 字的
-  长记忆独占 89% 预算
+- 上限:注入字符数 ≤400(≈500 token 的保守值)。2026-12-07 起**预算作上限而非
+  配额** —— 三道闸门(绝对质量/相关性/置信度)+ 近似重复过滤后装填,
+  没有合格候选就停,不硬凑(Per MemCredit arXiv:2611.15600)
 - 显示(可见性,决策:注入条数 + 每条全文):
 
 ```

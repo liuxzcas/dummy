@@ -2,9 +2,10 @@
 
 > 状态:定稿(2026-08-12,已合并入 main)
 > 演进:四轮实验后选定本方案,完整实验链见 §7。
-> **2026-12-07 注**:注入策略(§4 的 400 字符 + confidence 排序)已被判定不合理,
-> 改进方案见 `docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`。
-> 该设计**尚未实现**,本文 §4 描述的是当前代码的实际行为。
+> **2026-12-07 注**:§4 描述的"400 字符 + confidence 排序"是 2026-08-12 的旧行为,
+> 已于 12-07 重构(`08093fc`):confidence 改结构算分,注入改三道闸门 + 预算作上限。
+> 设计见 `docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`。
+> **§4 保留原样作为历史记录**,当前行为见该设计文档 §8。
 
 > EN TL;DR: Memory = dual-channel injection. Primary channel: ALL memory
 > entries injected into system prompt (distilled at write time, ≤400 chars).

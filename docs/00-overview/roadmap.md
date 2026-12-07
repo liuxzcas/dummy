@@ -84,7 +84,7 @@
 |--------|------|------|
 | **Step 1 计划与判据** | ✅ **已完成** | 开工前写 `garage/_plan_<sid8>.md`（目标/读到的/推断/步骤，每步带判据）；收尾把计划摆回模型眼前。`write_file(plan=True)` / `read_file(plan=True)` 专用模式，路径与文件名由工具决定 — [phase4-step1-plan-criteria-design.md](./phase4-step1-plan-criteria-design.md)、[实现报告](./phase4-implementation-report.md) |
 | **Step 1b 推断检查点** | ✅ **已完成** | 计划里出现「推断」时，在第一个工具间隙摆到用户眼前。A 模式（标注不阻塞）/ B 模式（标注并等待）可运行时切换：`--mode=b`、`/mode a\|b`、GUI `subscribe()` |
-| **Step 2 记忆注入** | 📐 **设计完成，未实现** | 检索层已修（中文 jieba 分词，命中率 0%→100%）；注入层仍是"confidence 排序 + 400 字符硬截断"，实测每轮只注入 1/34 条。设计改成三道闸门（相关性/置信度/边际价值）+ 预算作上限 — [设计文档](./phase4-step2-memory-injection-design.md) |
+| **Step 2 记忆注入** | ✅ **已完成** | 检索层：中文 jieba 分词（命中率 0%→100%）。注入层：三道闸门（绝对质量/相关性/置信度＋近似重复）+ 预算作上限，confidence 改结构算分（来源/命中/时效，模型自评只当弱先验）。实测 7/7 判定正确，无关提问注入 0 条 — [设计文档](./phase4-step2-memory-injection-design.md) |
 | 兜底提醒 | ⏸ 讨论未实现 | "该写没写计划"的事后提醒 |
 | Cron 调度 | 待做 | 定时任务，如"每天早上 9 点检查服务器状态" |
 | Gateway | 待做 | 接入 Telegram / Discord / 邮件等多消息平台 |

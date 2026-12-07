@@ -114,7 +114,7 @@
 **看什么**：Phase 4「计划机制」的完整落地——从设计到实现、从问题到验证。
 
 - `phase4-step1-plan-criteria-design.md` —— 设计草案 v0.2：开工前写计划与判据、收尾回显
-- `phase4-step2-memory-injection-design.md` —— **记忆注入的选择策略（设计完成，未实现）**：confidence 五种算分方案对比（结论：模型自评不可校准，改结构规则）、400 字符预算改阈值驱动（三道闸门 + 预算作上限）。引 MemCredit / Mem0 / AACL 2026 一手材料
+- `phase4-step2-memory-injection-design.md` —— **记忆注入的选择策略（已实现）**：confidence 五种算分方案对比（结论：模型自评不可校准，改结构规则）、400 字符预算改阈值驱动（三道闸门 + 预算作上限）。§8 记录了实现中踩出的三个设计缺陷。引 MemCredit / Mem0 / AACL 2026 一手材料
 - `phase4-implementation-report.md` —— **阶段技术报告（11-18 ~ 12-03）**：15 个提交、5531 行改动背后的完整脉络。三起真实事故的诊断、五项机制的落地、三个真 bug 的修复，以及"反馈里有没有缺口"这个分档的由来
 
 ### 90-research
