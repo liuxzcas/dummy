@@ -63,26 +63,30 @@ fts_en(porter)/fts_zh(trigram)与片段拆分路由——中文子串检索、
   - `{"event":"extract_failed","time":...,"session":...,"error_type":...,"ok":false}`
   - `{"event":"inject","time":...,"query":...,"hits":N,"total":M,"tokens":~K}`
 
-## 4. 注入(决策点 2A:每次 chat + 决策点 3A:FTS 检索)
+## 4. 注入(决策点 2A:每次 chat + 决策点 3A:全量按置信度)
 
 - 时机:chat() 入口,用当前 user_input 作查询
-- 检索:`store.search(user_input, source='memory', limit=3)`
+- **检索:实际未检索** —— 决策点 3A 原写"FTS 检索",但代码实现是全量拉取后
+  按 confidence 降序排队(见 `core.py:1469`)。2026-12-07 实测确认这个问题,
+  改进设计见 `07-phase4-proactive/phase4-step2-memory-injection-design.md`
 - 组装:追加到 history[0](system)content 末尾:
 
 ```
 已知事实(记忆):
-- [category] fact
-- [category] fact
+- [category·source] fact
+- [category·source] fact
 ```
 
   只改 system 消息 content,不新增消息(避免角色交替问题)
-- 上限:注入字符数 ≤400(≈500 token 的保守值);超出截断
+- 上限:注入字符数 ≤400(≈500 token 的保守值);**装不下就 break,后面的全丢**
+- 实测问题(2026-12-07):34 条记忆每轮只注入 1 条(3%),因为一条 355 字的
+  长记忆独占 89% 预算
 - 显示(可见性,决策:注入条数 + 每条全文):
 
 ```
-🧠 注入记忆 (2/15 条, 38 tokens):
-  - [偏好] 用户偏好中文交流
-  - [项目] dummy-agent 的测试用 pytest
+🧠 注入记忆 (2/15 条, ~38 chars):
+  - [偏好·用户明说] 用户偏好中文交流
+  - [项目·来源不明] dummy-agent 的测试用 pytest
 ```
 
 ## 5. CLI

@@ -361,5 +361,12 @@ de5ed9d feat(memory): 记忆条目长度上限 120 字 + 超长截断
   （embed 501 / generate 500，且会拖崩 llama-server）；真要跑需升级
   PyTorch ≥2.6，而 torch 被 7 个包依赖，风险大于收益。
 - **注入策略未改**：本轮只动检索层。注入仍按 confidence 排序，
-  400 字符预算没变。检索修好后，注入策略是否要跟着改，
-  需要重新测量再定。
+  400 字符预算没变。
+
+### 后续
+
+检索修好后的下一个问题是**注入**：检索准了，但注入时未必用得上
+（34 条记忆每轮只注入 1 条）。设计与调研见
+`docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`
+—— confidence 的算分方案、400 字符预算改阈值驱动、以及 MemCredit
+"预算作上限而非配额"的一手材料。

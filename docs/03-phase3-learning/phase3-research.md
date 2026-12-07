@@ -96,7 +96,8 @@ Claude 犯错 → 用户说"更新 CLAUDE.md,添加规则防止再犯"
 ```
 system prompt 固定层(每轮发送,保持精简):
   角色 + 工具说明 + 命令说明
-  + 记忆 ≤400 字符(现有)
+  + 记忆 ≤400 字符(现有;2026-12-07 判定该固定值不合理,
+    改进设计见 07-phase4-proactive/phase4-step2-memory-injection-design.md)
   + 技能索引 ≤750 tokens(10-15 上限)
 
 按需注入层(任务相关才注入,复用记忆的检索机制):

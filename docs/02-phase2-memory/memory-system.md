@@ -2,6 +2,9 @@
 
 > 状态:定稿(2026-08-12,已合并入 main)
 > 演进:四轮实验后选定本方案,完整实验链见 §7。
+> **2026-12-07 注**:注入策略(§4 的 400 字符 + confidence 排序)已被判定不合理,
+> 改进方案见 `docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`。
+> 该设计**尚未实现**,本文 §4 描述的是当前代码的实际行为。
 
 > EN TL;DR: Memory = dual-channel injection. Primary channel: ALL memory
 > entries injected into system prompt (distilled at write time, ≤400 chars).
@@ -74,6 +77,18 @@ chat(user_input)
 | 防累积 | 注入前剥离旧"已知事实(记忆):"与"相关历史记录:"段 |
 | 显示 | 🧠 注入记忆 (N/M 条, ~X chars + 历史 Y 条) + 每条全文 |
 | 命中统计 | hits 只递增实际注入的条目 |
+
+### 4.1 实测暴露的两个问题（2026-12-07）
+
+| 问题 | 数据 |
+|---|---|
+| **固定预算导致大量记忆永不出现** | 34 条记忆,每轮只注入 1 条(3%);30 条 `hits` 一直是 0 |
+| **confidence 排序不可靠** | 47% 条目 ≥0.9,而 `user_said` 只有 2 条(6%)——分数与依据脱节 |
+
+根因：一条 355 字的记忆独占 400 预算的 89%，且 confidence 是模型自评、扎堆高分区。
+
+**改进设计**（未实现）：`docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`
+—— 三道闸门（相关性 / 置信度 / 边际价值）+ 预算作上限而非配额。
 
 ## 5. 可观测性
 
