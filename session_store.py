@@ -718,6 +718,14 @@ class SessionStore:
         # 一边是分词结果、一边是原文,search 结果就随重建时机漂移。
         self._fill_index(conn, rows, "message")
 
+    def _delete_fts_entry(self, conn, source: str, seq: int) -> None:
+        """从两张 FTS 表删除单条增量记录(memory / lesson / archive 按主键 seq 唯一)。"""
+        for table in ("fts_en", "fts_zh"):
+            conn.execute(
+                f"DELETE FROM {table} WHERE source = ? AND seq = ?",
+                (source, seq),
+            )
+
     def _mark_index_synced(self, conn) -> None:
         """把"索引已与源表同步"记进 meta(同事务内,与数据原子)。"""
         try:
@@ -783,6 +791,15 @@ class SessionStore:
                     """,
                     (session_id, tool_call_id, now, len(content), content),
                 )
+                row = conn.execute(
+                    "SELECT id FROM tool_result_archive "
+                    "WHERE session_id = ? AND tool_call_id = ?",
+                    (session_id, tool_call_id),
+                ).fetchone()
+                if row:
+                    self._delete_fts_entry(conn, "archive", row[0])
+                    self._fill_index(conn, [(session_id, row[0], content)], "archive")
+            self._mark_index_synced(conn)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -973,6 +990,7 @@ class SessionStore:
     def mark_index_dirty(self) -> None:
         """显式标脏。行数快照已能兜底,这个入口留给"内容改了但行数没变"的场景
         (如 UPDATE memories SET fact=...)。"""
+        self._index_checked = False
         conn = sqlite3.connect(self.db_path)
         try:
             conn.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '1')")
@@ -1251,7 +1269,7 @@ class SessionStore:
         conn.execute("PRAGMA busy_timeout = 10000")
         try:
             if replace_id is not None:
-                conn.execute(
+                cur = conn.execute(
                     """
                     UPDATE memories SET fact = ?, category = ?, confidence = ?,
                         session_id = ?, updated_at = ?, source = ?
@@ -1259,8 +1277,11 @@ class SessionStore:
                     """,
                     (fact, category, confidence, session_id, now, source, replace_id),
                 )
+                if cur.rowcount > 0:
+                    self._delete_fts_entry(conn, "memory", replace_id)
+                    self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
+                    self._mark_index_synced(conn)
                 conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
-                self.mark_index_dirty()   # 行数没变但内容变了,必须显式标脏
                 return replace_id
             cur = conn.execute(
                 """
@@ -1270,8 +1291,11 @@ class SessionStore:
                 """,
                 (session_id, fact, category, confidence, now, now, source),
             )
+            mem_id = cur.lastrowid
+            self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
+            self._mark_index_synced(conn)
             conn.commit()
-            return cur.lastrowid
+            return mem_id
         except Exception:
             conn.rollback()
             raise
@@ -1299,10 +1323,17 @@ class SessionStore:
     def delete_memory(self, memory_id: int) -> bool:
         """删除一条记忆;不存在返回 False。"""
         conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA busy_timeout = 10000")
         try:
             cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+            if cur.rowcount > 0:
+                self._delete_fts_entry(conn, "memory", memory_id)
+                self._mark_index_synced(conn)
             conn.commit()
             return cur.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -1371,8 +1402,14 @@ class SessionStore:
                    VALUES (?, ?, ?, 'pending', ?, ?, 0, ?)""",
                 (session_id, lesson, category, now, now, applies_when),
             )
+            lesson_id = cur.lastrowid
+            self._fill_index(conn, [(session_id, lesson_id, lesson)], "lesson")
+            self._mark_index_synced(conn)
             conn.commit()
-            return cur.lastrowid
+            return lesson_id
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -1410,8 +1447,14 @@ class SessionStore:
         try:
             conn.execute("PRAGMA busy_timeout = 10000")
             cur = conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
+            if cur.rowcount > 0:
+                self._delete_fts_entry(conn, "lesson", lesson_id)
+                self._mark_index_synced(conn)
             conn.commit()
             return cur.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
