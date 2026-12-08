@@ -195,9 +195,13 @@ def test_incremental_equals_full_rebuild(store):
 
 
 def test_memory_crud_synced_in_same_process(store):
-    """同进程内 search() 之后再增/改/删记忆，立即检索必须一致。"""
+    """同进程内 search() 之后再增/改/删记忆，立即检索必须一致。
+
+    ensure_search_index() 在首次 search() 后会设 _index_checked=True 短路；
+    写路径若不同步 FTS，同进程内新增记忆搜不到、已删记忆仍会被召回。
+    """
     sid = store.create_session()
-    store.search("预热")  # 触发一次 ensure_search_index()，使 _index_checked=True
+    store.search("预热")  # 触发首次校验，锁定 _index_checked=True 状态
 
     mid = store.add_memory(sid, "用户习惯用 pytest 跑单元测试")
     hits = store.search("单元测试", source="memory")
@@ -232,7 +236,7 @@ def test_lesson_and_archive_synced_in_same_process(store):
 
 
 def test_all_sources_incremental_equals_full_rebuild(store):
-    """四类索引源（message/archive/memory/lesson）增量结果与全量重建完全一致。"""
+    """四类索引源（message / archive / memory / lesson）增量结果与全量重建必须一致。"""
     import sqlite3
     sid = store.create_session()
     store.save_history(sid, _hist("消息里的关键词：蓝莓"))

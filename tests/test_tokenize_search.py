@@ -125,7 +125,11 @@ def test_no_internal_field_leaks(store):
 
 
 def test_restore_snippets_isolated_by_session_id(store):
-    """不同会话相同 sequence 的中文消息回表还原 snippet 不能串文。"""
+    """不同会话相同 sequence 的中文消息回表还原 snippet 不能串文。
+
+    messages.sequence 在每个会话内独立从 1 计数；若回表漏传 session_id，
+    检索命中一会话时会被另一会话同序号的消息正文覆盖。
+    """
     sid_a = _seed(store, ["会话甲的专属内容：咖啡豆烘焙曲线"])
     sid_b = _seed(store, ["会话乙的专属内容：新能源汽车电池"])
 

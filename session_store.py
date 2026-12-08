@@ -719,7 +719,12 @@ class SessionStore:
         self._fill_index(conn, rows, "message")
 
     def _delete_fts_entry(self, conn, source: str, seq: int) -> None:
-        """从两张 FTS 表删除单条增量记录(memory / lesson / archive 按主键 seq 唯一)。"""
+        """按主键 seq 从两张 FTS 表删除单条增量记录（2026-12-08）。
+
+        只用于 memory / lesson / archive：这三张表以全局自增主键 id 作 seq；
+        message 的 seq 是会话内从 1 计数的 sequence，跨会话会重复，必须按
+        session_id 删除（见 _sync_fts_for_session）。
+        """
         for table in ("fts_en", "fts_zh"):
             conn.execute(
                 f"DELETE FROM {table} WHERE source = ? AND seq = ?",
@@ -797,6 +802,7 @@ class SessionStore:
                     (session_id, tool_call_id),
                 ).fetchone()
                 if row:
+                    # ensure_search_index() 同进程只校验一次，写归档必须同步 FTS 与快照，否则同进程搜不到。
                     self._delete_fts_entry(conn, "archive", row[0])
                     self._fill_index(conn, [(session_id, row[0], content)], "archive")
             self._mark_index_synced(conn)
@@ -990,6 +996,7 @@ class SessionStore:
     def mark_index_dirty(self) -> None:
         """显式标脏。行数快照已能兜底,这个入口留给"内容改了但行数没变"的场景
         (如 UPDATE memories SET fact=...)。"""
+        # 仅写 meta 表不足以触发同进程重建，必须同时清内存短路标记 _index_checked。
         self._index_checked = False
         conn = sqlite3.connect(self.db_path)
         try:
@@ -1099,6 +1106,9 @@ class SessionStore:
                 continue
             table, key_col, text_col = meta
             try:
+                # message 的 key_col 是会话内从 1 计数的 sequence，必须限定 session_id，
+                # 否则中文检索命中历史消息时会取到其他会话同 sequence 的正文（2026-12-08）；
+                # 其余三源（archive / memory / lesson）使用全局自增主键 id，不会碰撞。
                 if h["source"] == "message":
                     row = conn.execute(
                         f"SELECT {text_col} FROM {table} "
@@ -1172,7 +1182,12 @@ class SessionStore:
         self, conn: sqlite3.Connection, table: str,
         part: str, source: str | None, limit: int,
     ) -> list[dict[str, Any]]:
-        """单片段 FTS5 查询(短语化;显式 * 结尾保留前缀语法)。"""
+        """单片段 FTS5 查询（2026-12-08 改复用 _fts_match 兜底）。
+
+        纯符号或非法语法输入（如 "*"、"?"、"***"）会落入兜底分支进入 FTS5
+        MATCH，此前裸调 conn.execute 直接抛 sqlite3.OperationalError 崩溃；
+        复用 _fts_match 可统一捕获语法异常并返回空列表。
+        """
         if part.rstrip().endswith("*"):
             match_query = part.rstrip()
         else:
@@ -1259,6 +1274,8 @@ class SessionStore:
                     (fact, category, confidence, session_id, now, source, replace_id),
                 )
                 if cur.rowcount > 0:
+                    # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
+                    # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
                     self._delete_fts_entry(conn, "memory", replace_id)
                     self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
                     self._mark_index_synced(conn)
