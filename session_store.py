@@ -1081,10 +1081,17 @@ class SessionStore:
                 continue
             table, key_col, text_col = meta
             try:
-                row = conn.execute(
-                    f"SELECT {text_col} FROM {table} WHERE {key_col} = ?",
-                    (h["seq"],),
-                ).fetchone()
+                if h["source"] == "message":
+                    row = conn.execute(
+                        f"SELECT {text_col} FROM {table} "
+                        f"WHERE session_id = ? AND {key_col} = ?",
+                        (h["session_id"], h["seq"]),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        f"SELECT {text_col} FROM {table} WHERE {key_col} = ?",
+                        (h["seq"],),
+                    ).fetchone()
             except sqlite3.OperationalError:
                 continue
             if not row or not isinstance(row[0], str):
