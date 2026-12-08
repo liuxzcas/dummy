@@ -137,13 +137,19 @@ def _is_allowed_file(file_path: str) -> tuple[bool, str]:
 
 
 def _generate_new_content(llm, file_path: str, description: str) -> str:
-    """LLM 基于原文件 + 修改说明生成修改后的完整内容。"""
+    """LLM 基于原文件 + 修改说明生成修改后的完整内容（2026-12-08 补入原文件）。
+
+    此前只读了 original 却未放进 prompt，模型只能凭空重写整份文件，
+    导致 /improve 必然丢失原有代码。
+    """
     with open(file_path, encoding="utf-8") as f:
         original = f.read()
     prompt = (
         "你是 Dummy Agent 的自我改进模块。根据修改说明改写文件。\n\n"
         f"文件: {file_path}\n"
         f"修改说明: {description}\n\n"
+        "原文件内容:\n"
+        f"```python\n{original}\n```\n\n"
         "要求:\n"
         "- 只做说明要求的改动,保持其余代码原样(不要重构、不要加功能)\n"
         "- 保持中文注释风格与缩进风格\n"
@@ -181,18 +187,25 @@ def verify_change(file_path: str, run_pytest: bool = True) -> list[str]:
     )
     if r.returncode != 0:
         return [f"语法门失败: {(r.stderr or r.stdout)[:200]}"]
-    # ④ 导入门(项目根 cwd)
-    module = os.path.splitext(os.path.basename(abs_path))[0]
+    # ④ 导入门（项目根 cwd，2026-12-08 改按包路径导入）
+    # 此前用 basename 会把 tools/terminal.py 拼成 import terminal，子包模块必然失败。
+    rel = os.path.relpath(abs_path, PROJECT_ROOT)
+    if not rel.startswith(".."):
+        module = os.path.splitext(rel)[0].replace(os.sep, ".")
+        if module.endswith(".__init__"):
+            module = module[: -len(".__init__")]
+    else:
+        module = os.path.splitext(os.path.basename(abs_path))[0]
     r = subprocess.run(
         [sys.executable, "-c", f"import {module}"],
         capture_output=True, text=True, cwd=PROJECT_ROOT,
     )
     if r.returncode != 0:
         return [f"导入门失败: {(r.stderr or r.stdout)[:200]}"]
-    # ⑤ 验证门:pytest 全量
+    # ⑤ 验证门：pytest 全量（排除 tests/manual，避免交互/真机测试卡住或缺密钥失败）
     if run_pytest:
         r = subprocess.run(
-            [sys.executable, "-m", "pytest", "tests/", "-q"],
+            [sys.executable, "-m", "pytest", "tests/", "--ignore=tests/manual", "-q"],
             capture_output=True, text=True, cwd=PROJECT_ROOT,
         )
         if r.returncode != 0:

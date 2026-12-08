@@ -142,6 +142,43 @@ def test_verify_change_ok():
     assert failures == []
 
 
+def test_verify_change_subpackage_import_and_pytest_ignore(monkeypatch):
+    """子包文件按 tools.terminal 导入，且 pytest 门必须排除 tests/manual。"""
+    assert si.verify_change("tools/terminal.py", run_pytest=False) == []
+
+    seen_cmds = []
+    real_run = si.subprocess.run
+
+    def spy_run(cmd, *args, **kwargs):
+        seen_cmds.append(cmd)
+        if "pytest" in cmd:
+            return type("Res", (), {"returncode": 0, "stdout": "ok", "stderr": ""})()
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(si.subprocess, "run", spy_run)
+    assert si.verify_change("tools/terminal.py", run_pytest=True) == []
+    pytest_cmds = [c for c in seen_cmds if "pytest" in c]
+    assert pytest_cmds and "--ignore=tests/manual" in pytest_cmds[0]
+
+
+def test_generate_new_content_includes_original(tmp_path):
+    """传给模型的改写提示必须包含原文件内容，否则模型只能凭空重写。"""
+    target = tmp_path / "sample.py"
+    sentinel = "def existing_helper():\n    return 42\n"
+    target.write_text(sentinel, encoding="utf-8")
+
+    captured = {}
+
+    class SpyLLM:
+        def chat(self, **kwargs):
+            captured["messages"] = kwargs["messages"]
+            return R("```python\n" + sentinel + "```")
+
+    out = si._generate_new_content(SpyLLM(), str(target), "保留原函数")
+    assert sentinel.strip() in captured["messages"][0]["content"]
+    assert "return 42" in out
+
+
 def test_verify_change_syntax_error(tmp_path):
     f = tmp_path / "bad_mod.py"
     f.write_text("def broken(:\n", encoding="utf-8")
