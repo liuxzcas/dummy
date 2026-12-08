@@ -399,6 +399,27 @@ _session_cwd: str | None = None
 _CWD_FILE = os.path.join(tempfile.gettempdir(), "dummy-terminal-cwd.txt")
 
 
+def _find_cygpath() -> str:
+    """定位与 _find_bash() 同套 git-bash 下的 cygpath.exe（2026-12-08）。
+
+    _find_bash() 已通过绝对路径绕开 PATH，但 _msys_to_native() 此前裸调
+    "cygpath"，在 PATH 未包含 git-bash usr\\bin 的精简环境或沙箱里会找不到
+    导致 /tmp 等路径转换失效。优先从 _find_bash() 推导同级或 ../usr/bin 下
+    的 cygpath.exe，找不到再退回 PATH 里的 "cygpath"。
+    """
+    bash = _find_bash()
+    if bash:
+        bash_dir = os.path.dirname(bash)
+        git_root = os.path.dirname(bash_dir)
+        for cand in (
+            os.path.join(bash_dir, "cygpath.exe"),
+            os.path.join(git_root, "usr", "bin", "cygpath.exe"),
+        ):
+            if os.path.isfile(cand):
+                return cand
+    return "cygpath"
+
+
 def _msys_to_native(path: str) -> str:
     """把 git-bash 风格路径(/c/Users/x、/tmp/x)转成 Windows 原生路径。
 
@@ -426,7 +447,7 @@ def _msys_to_native(path: str) -> str:
     p = re.sub(r"^/cygdrive/(?=[a-zA-Z]/)", "/", path)
     # 权威转换:cygpath 知道所有映射(/tmp、/c、$HOME …)
     try:
-        r = subprocess.run(["cygpath", "-w", p], capture_output=True,
+        r = subprocess.run([_find_cygpath(), "-w", p], capture_output=True,
                            text=True, timeout=5)
         if r.returncode == 0 and r.stdout.strip():
             out = r.stdout.strip()

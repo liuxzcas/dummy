@@ -582,3 +582,12 @@ class TestMsysToNativeRobustness:
         """
         import tools.terminal as T
         assert T._msys_to_native("/cygdrive/e/foo") == r"E:\foo"
+
+    def test_tmp_maps_without_git_in_path(self, monkeypatch):
+        """PATH 中没有 git-bash 目录时，仍应通过 _find_bash() 找到 cygpath.exe。"""
+        if os.name != "nt":
+            return
+        import tools.terminal as T
+        monkeypatch.setenv("PATH", "")
+        got = T._msys_to_native("/tmp/x")
+        assert os.path.isabs(got) and got != "/tmp/x", got
