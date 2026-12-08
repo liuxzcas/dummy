@@ -159,11 +159,13 @@ def test_memory_two_char_like(tmp_path):
 
 
 def test_edge_cases(tmp_path):
-    """空查询 / 特殊字符 / 重建幂等 / 表存在。"""
+    """空查询 / 特殊字符 / 符号查询 / 重建幂等 / 表存在。"""
     store = make_store(tmp_path)
     seed(store)
     assert store.search("") == []
     assert isinstance(store.search('he said "hi" AND'), list)
+    for bad in ("*", "?", "***", "a *", "图"):
+        assert store.search(bad) == []
     store.rebuild_search_index()
     assert len(store.search("压缩")) > 0
     conn = sqlite3.connect(os.path.join(tmp_path, "fts.db"))

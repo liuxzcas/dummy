@@ -1177,26 +1177,7 @@ class SessionStore:
             match_query = part.rstrip()
         else:
             match_query = '"' + part.replace('"', '""') + '"'
-        source_filter = " AND source = ?" if source else ""
-        args: list = [match_query]
-        if source:
-            args.append(source)
-        args.append(limit)
-        rows = conn.execute(
-            f"""
-            SELECT source, session_id, seq,
-                   snippet({table}, 3, '[', ']', '…', 20) AS snip,
-                   bm25({table}) AS score
-            FROM {table} WHERE {table} MATCH ?{source_filter}
-            ORDER BY score LIMIT ?
-            """,
-            args,
-        ).fetchall()
-        return [
-            {"source": s_, "session_id": sid, "seq": seq,
-             "snippet": snip or "", "score": score, "_table": table}
-            for s_, sid, seq, snip, score in rows
-        ]
+        return self._fts_match(conn, table, match_query, source, limit)
 
     def _like_query(
         self, conn: sqlite3.Connection, part: str,
