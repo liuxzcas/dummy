@@ -191,8 +191,13 @@ def build_system_prompt(tool_names: list[str]) -> str:
 
     tool_descriptions = "\n".join(tool_lines)
 
-    # 环境信息:只放进程生命周期内不变的
-    os_info = f"{sys.platform} (Windows via git-bash)"
+    # 环境信息：按当前运行平台生成，进程生命周期内不变（避免在非 Windows 下误报 git-bash）。
+    if sys.platform == "win32":
+        os_info = f"{sys.platform} (Windows via git-bash)"
+    elif sys.platform == "darwin":
+        os_info = f"{sys.platform} (macOS)"
+    else:
+        os_info = f"{sys.platform} (POSIX)"
 
     return SYSTEM_PROMPT_TEMPLATE.format(
         tool_descriptions=tool_descriptions,

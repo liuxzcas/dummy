@@ -201,24 +201,33 @@ class ToolRegistry:
         return str(raw)
 
     def _run_with_timeout(self, tool: Tool, arguments: dict) -> str:
-        """在子线程中执行 handler，超时则中断。"""
+        """在子线程中执行 handler，超时则立即脱身（2026-12-08）。
+
+        不能用 with ThreadPoolExecutor(...) 上下文管理器：退出 with 块时会自动调
+        shutdown(wait=True)，即使 future.result(timeout=...) 已超时抛错，主线程仍会
+        死等卡住的工作线程。超时分支必须 wait=False 立即返回。
+        """
         import concurrent.futures
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(tool.handler, **arguments)
-            try:
-                return future.result(timeout=tool.timeout)
-            except concurrent.futures.TimeoutError:
-                raise TimeoutError(
-                    f"工具 '{tool.name}' 执行超时（{tool.timeout} 秒）"
-                )
-            except InterruptSignal:
-                # ============ /p 打断必须原样穿透(2026-11-11) ============
-                # future.result() 会把 handler 里抛的异常重新抛出。
-                # 如果不在这里显式放行，它会被下面 dispatch 的
-                # `except Exception` 兜成一条"执行异常"字符串 ——
-                # 打断就变成了"工具报错"，模型继续跑，loop 停不下来。
-                raise
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(tool.handler, **arguments)
+        timed_out = False
+        try:
+            return future.result(timeout=tool.timeout)
+        except concurrent.futures.TimeoutError:
+            timed_out = True
+            raise TimeoutError(
+                f"工具 '{tool.name}' 执行超时（{tool.timeout} 秒）"
+            )
+        except InterruptSignal:
+            # ============ /p 打断必须原样穿透(2026-11-11) ============
+            # future.result() 会把 handler 里抛的异常重新抛出。
+            # 如果不在这里显式放行，它会被下面 dispatch 的
+            # `except Exception` 兜成一条"执行异常"字符串 ——
+            # 打断就变成了"工具报错"，模型继续跑，loop 停不下来。
+            raise
+        finally:
+            executor.shutdown(wait=not timed_out, cancel_futures=timed_out)
 
     def dispatch(self, tool_name: str, arguments: dict) -> str:
         """根据工具名称和参数执行对应的 handler。
