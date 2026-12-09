@@ -399,13 +399,37 @@ _session_cwd: str | None = None
 _CWD_FILE = os.path.join(tempfile.gettempdir(), "dummy-terminal-cwd.txt")
 
 
-def _find_cygpath() -> str:
-    """定位与 _find_bash() 同套 git-bash 下的 cygpath.exe（2026-12-08）。
+def _find_cygpath() -> str | None:
+    """定位与 _find_bash() **同一套** git-bash 里的 cygpath.exe(2026-12-08)。
 
-    _find_bash() 已通过绝对路径绕开 PATH，但 _msys_to_native() 此前裸调
-    "cygpath"，在 PATH 未包含 git-bash usr\\bin 的精简环境或沙箱里会找不到
-    导致 /tmp 等路径转换失效。优先从 _find_bash() 推导同级或 ../usr/bin 下
-    的 cygpath.exe，找不到再退回 PATH 里的 "cygpath"。
+    ============ 为什么要跟 bash 配套,不能裸调 "cygpath" ============
+    _find_bash() 早就绕开 PATH 用绝对路径定位 git-bash 了(理由见那里的注释:
+    裸命令名会被 WSL 劫持),但 _msys_to_native() 还是直接调
+    `["cygpath", "-w", p]` —— 靠 PATH 解析。两个后果:
+
+    ① PATH 里没有 git-bash 时直接失败。精简环境/沙箱里 PATH 可能只有
+       System32,实测 subprocess.run(["cygpath", ...]) -> OSError WinError 2
+       → 退回只能认盘符的正则 → /tmp 这种非盘符映射转不出来 → cwd 保持不住
+       (这个 bug 只在 pwd 落在 /tmp 时复现,2026-11-05 查了一轮)。
+
+    ② 可能拿到**别的 git 安装**的 cygpath。本机实测:
+           _find_bash()   -> C:\\Program Files\\Git\\bin\\bash.exe
+           which(cygpath) -> C:\\Users\\xlinz\\AppData\\Local\\hermes\\git\\usr\\bin\\cygpath.EXE
+       两套 git 的 /tmp、/cygdrive 映射**不保证一致**(本机恰好相同,所以
+       这个问题至今没暴露)。一旦不一致,bash 报一个路径、cygpath 转另一个,
+       cwd 会指到不存在的地方 —— 比直接失败更难查。
+
+    ============ 为什么找不到时返回 None,而不是 "cygpath" ============
+    早先的版本最后一行是 `return "cygpath"` —— 把裸命令名当兜底。但调用方
+    是 subprocess.run([...]) ,裸名仍然要靠 PATH 解析,**等于没兜底**:没有
+    git-bash 的精简环境里照样 OSError,然后被 except 吞掉退回正则,原 bug
+    分毫不差地回来。返回 None 让调用方能明确判断,整段跳过。
+
+    优先级:
+      1. 与 _find_bash() 同目录的 cygpath.exe
+      2. 同套 git 的 usr/bin/cygpath.exe(bin 在某些安装布局下没有,本机就是)
+      3. PATH 里的 "cygpath"(真有就用,老行为)
+      4. None —— 调用方走正则兜底
     """
     bash = _find_bash()
     if bash:
@@ -417,7 +441,7 @@ def _find_cygpath() -> str:
         ):
             if os.path.isfile(cand):
                 return cand
-    return "cygpath"
+    return shutil.which("cygpath")
 
 
 def _msys_to_native(path: str) -> str:
@@ -446,16 +470,19 @@ def _msys_to_native(path: str) -> str:
     #  转成 C:\...\hermes\git\cygdrive\e\foo —— 完全错)
     p = re.sub(r"^/cygdrive/(?=[a-zA-Z]/)", "/", path)
     # 权威转换:cygpath 知道所有映射(/tmp、/c、$HOME …)
-    try:
-        r = subprocess.run([_find_cygpath(), "-w", p], capture_output=True,
-                           text=True, timeout=5)
-        if r.returncode == 0 and r.stdout.strip():
-            out = r.stdout.strip()
-            # 防御:转换结果必须是一个盘符开头的绝对路径
-            if re.match(r"^[a-zA-Z]:[\\/]", out):
-                return out
-    except (OSError, subprocess.SubprocessError):
-        pass
+    # _find_cygpath() 返回 None 表示本机没有可用的 cygpath,直接进正则兜底
+    cygpath = _find_cygpath()
+    if cygpath:
+        try:
+            r = subprocess.run([cygpath, "-w", p], capture_output=True,
+                               text=True, timeout=5)
+            if r.returncode == 0 and r.stdout.strip():
+                out = r.stdout.strip()
+                # 防御:转换结果必须是一个盘符开头的绝对路径
+                if re.match(r"^[a-zA-Z]:[\\/]", out):
+                    return out
+        except (OSError, subprocess.SubprocessError):
+            pass
     # 兜底:只处理盘符形式
     m = re.match(r"^/(?:cygdrive/)?([a-zA-Z])(/.*)?$", p)
     if not m:

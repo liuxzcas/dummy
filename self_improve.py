@@ -137,10 +137,15 @@ def _is_allowed_file(file_path: str) -> tuple[bool, str]:
 
 
 def _generate_new_content(llm, file_path: str, description: str) -> str:
-    """LLM 基于原文件 + 修改说明生成修改后的完整内容（2026-12-08 补入原文件）。
+    """LLM 基于原文件 + 修改说明生成修改后的完整内容(2026-12-08 补入原文件)。
 
-    此前只读了 original 却未放进 prompt，模型只能凭空重写整份文件，
-    导致 /improve 必然丢失原有代码。
+    此前只读了 original 却未放进 prompt,模型只能凭空重写整份文件,
+    导致 /improve 必然丢失原有代码。而且语法门照样能过 —— 重写出来的
+    东西是合法 Python,只是跟原文件没关系,要等导入门/pytest 门才暴露。
+
+    ============ 为什么要把行数/字符数报给模型 ============
+    原文件可能几千行,模型容易在中途开始编造或省略结尾。明说"共 N 行"
+    至少让它知道还有多少没写完 —— 这是便宜且有效的锚。
     """
     with open(file_path, encoding="utf-8") as f:
         original = f.read()
@@ -148,7 +153,7 @@ def _generate_new_content(llm, file_path: str, description: str) -> str:
         "你是 Dummy Agent 的自我改进模块。根据修改说明改写文件。\n\n"
         f"文件: {file_path}\n"
         f"修改说明: {description}\n\n"
-        "原文件内容:\n"
+        f"原文件内容(共 {len(original.splitlines())} 行,{len(original)} 字符):\n"
         f"```python\n{original}\n```\n\n"
         "要求:\n"
         "- 只做说明要求的改动,保持其余代码原样(不要重构、不要加功能)\n"
