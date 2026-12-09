@@ -23,7 +23,7 @@
 | [`02-phase2-memory/`](#02-phase2-memory) | Phase 2 | 07-28 ~ 08-13 | 会话持久化 / Context 压缩 / FTS 搜索 / 跨 session 记忆 | 7 |
 | [`03-phase3-learning/`](#03-phase3-learning) | Phase 3 | 08-13 ~ 08-25 | 技能系统 / 错误学习 / 自我改进闭环 | 4 |
 | [`04-hardening/`](#04-hardening) | **架构反转期** ★ | 09-03 ~ 09-16 | 判断权还给模型、历史层选型、冲突审计 | 5 |
-| [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 10-14 | 输出层 / 环境探测 / terminal 超时 / 并发打断调研 | 7 |
+| [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 12-09 | 输出层 / 环境探测 / terminal 超时 / 工具层超时 / 并发打断调研 | 8 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-07 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计 | 3 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研 | 9 |
@@ -48,6 +48,7 @@
 | **为什么删掉验证门、护栏为什么退成观察者** | `04-hardening/` + `91-experiences/verification-gate-rollback-star.md` ★ |
 | 历史层为什么选"单点收口" | `04-hardening/arch-history-experiment.md` |
 | terminal 超时/卡死 | `05-cross-platform/terminal-timeout-fix-plan.md`（技术）+ `terminal-timeout-explained-simply.md`（通俗） |
+| **工具层超时（两种超时别搞混）** | `05-cross-platform/tool-layer-timeouts.md` —— terminal 的 Popen 超时 vs ToolRegistry 的线程池超时 |
 | **残留进程报告**（含已排除方案的实测） | `05-cross-platform/lingering-process-report.md` |
 | **输入层换 prompt_toolkit（方案）** | `05-cross-platform/prompt-toolkit-migration-plan.md` |
 | **临时产物登记与清理（设计占位）** | `05-cross-platform/temp-artifact-registry-design.md` |

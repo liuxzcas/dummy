@@ -110,7 +110,32 @@ CREATE VIRTUAL TABLE fts_zh USING fts5(
 - `SessionStore.search(query, source=None, limit=20) -> list[dict]`
   - 字段:`source / session_id / seq / snippet / score`(bm25)
   - snippet 用 FTS5 `snippet()` 提取命中上下文
+  - **`_table`:内部字段,标识这条命中来自 `fts_en` 还是 `fts_zh`**
+    (2026-12-07 加)。返回前会被剥掉,不对外可见。
+    为什么要它:`fts_zh` 存的是 jieba 分词结果(空格分隔),snippet 拿到的是
+    `"我们 讨论 过 上下文 [压缩] 模块"`;`fts_en` 存的是原文,直接可用。
+    还原 snippet 只能对 `fts_zh` 做 —— 对英文动手反而会让摘要丢掉命中上下文。
 - CLI:`/search "关键词"`(main.py 接入)
+
+### 6.1 已知边界(2026-12-08 修)
+
+- **符号/单字查询**:`search("*")`、`search("?")` 等会走到 `_fts_match()`,
+  FTS5 对 `*` 抛 `OperationalError: unknown special query`。
+  已补 `except sqlite3.OperationalError: return []` —— 返回空结果而不是崩。
+- **跨会话串文**:`_restore_snippets()` 按 `sequence` 回查 `messages` 时
+  **必须带 `session_id`**。只有 `message` 源需要(其余源如 memory/lesson/archive
+  的 `id` 本身全局唯一)。漏了这个条件时,中文 FTS 命中历史消息会取到
+  **别的会话同 sequence** 的内容 —— 属于静默数据错误,不报错但内容错。
+
+### 6.2 增量同步(2026-12-08 落地)
+
+§5 原计划把增量同步留作"数据量大时的演进方向"。实际已在 P0 做了 ——
+因为不做会有**同进程内搜不到刚写入内容**的问题:
+
+- `add_memory` / `delete_memory` / `add_lesson` / `delete_lesson` /
+  `archive_tool_results` 的写路径都同步更新 `fts_en` / `fts_zh`
+- `replace_id` 更新路径先删旧索引项再写新的
+- 全量与增量共用 `_fill_index()`,避免两条路径写出不同内容
 
 ## 7. 验证计划
 

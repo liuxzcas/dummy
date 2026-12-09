@@ -44,8 +44,13 @@ CREATE TABLE IF NOT EXISTS memories (
 ```
 
 检索:memories 作为 FTS 第三索引源(source='memory'),复用 2.3b 的
-fts_en(porter)/fts_zh(trigram)与片段拆分路由——中文子串检索、
-英文词级检索全部白拿。注入查询:`search(query, source='memory', limit=top_k)`。
+fts_en(porter)/fts_zh(**jieba 分词,2026-12-07 由 trigram 改来**)与路由——
+中文词级检索、英文词级检索全部白拿。注入查询:`search(query, source='memory', limit=top_k)`。
+
+> **为什么 trigram 不行**(实测 34 条真实记忆、16 个自然提问,命中率 **0%**):
+> trigram 最小匹配单位是 3 个字符,而中文核心词大量是 2 字 ——
+> `晋升`/`电脑`/`唤醒`/`教案` 一律 0 条。改 jieba 后 100%。
+> 完整实验见 `docs/90-research/memory-retrieval-benchmark.md`。
 
 ## 3. 抽取(决策点 1A:对话结束一次性)
 
