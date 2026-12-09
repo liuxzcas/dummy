@@ -49,6 +49,7 @@ def test_timeout_constants():
 # 超时的核心行为（缺陷 ①②③）
 # ============================================================
 @pytest.mark.skipif(sys.platform != "win32", reason="本组结论在 Windows 上实测得出")
+@pytest.mark.timing
 def test_timeout_aborts_precisely():
     """超时必须**精确**中止（缺陷 ① 的回归）。
 
@@ -65,6 +66,7 @@ def test_timeout_aborts_precisely():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="同上")
+@pytest.mark.timing
 def test_timeout_keeps_partial_output():
     """超时必须保留超时前已经产生的输出（缺陷 ② 的回归）。
 
@@ -78,6 +80,7 @@ def test_timeout_keeps_partial_output():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="同上")
+@pytest.mark.timing
 def test_timeout_no_extra_wait():
     """超时后不能有额外的 5 秒等待（缺陷 ③ 的回归）。
 
@@ -292,6 +295,7 @@ def test_kill_process_tree_really_kills():
         kill_process_tree(p.pid)
 
 
+@pytest.mark.timing
 def test_registry_timeout_does_not_wait_on_hung_thread():
     """ToolRegistry 超时后必须立即返回，不能被 ThreadPoolExecutor.__exit__ 的 wait=True 卡死。"""
     import threading
