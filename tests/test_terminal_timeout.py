@@ -57,9 +57,10 @@ def test_timeout_aborts_precisely():
     communicate() 要等管道 EOF 就只能干等。
     """
     t0 = time.time()
-    out = terminal_handler("sleep 20", timeout=3)
+    out = terminal_handler("sleep 10", timeout=1)
     elapsed = time.time() - t0
-    assert elapsed < 8, f"超时不精确：设 3 秒实际 {elapsed:.1f} 秒"
+    # 设 1 秒,bash 启动 ~1 秒,留 4 秒余量(旧 bug 是干等到 20 秒才返回)
+    assert elapsed < 6, f"超时不精确:设 1 秒实际 {elapsed:.1f} 秒"
     assert "[超时]" in out
 
 
@@ -71,7 +72,7 @@ def test_timeout_keeps_partial_output():
     新实现自开线程边跑边读，超时时已经在缓冲里。
     """
     marker = f"partial{uuid.uuid4().hex[:6]}"
-    out = terminal_handler(f"echo {marker}; sleep 20", timeout=3)
+    out = terminal_handler(f"echo {marker}; sleep 10", timeout=1)
     assert marker in out, f"部分输出丢失；实际返回：{out[:300]}"
     assert "[超时]" in out
 
@@ -84,25 +85,54 @@ def test_timeout_no_extra_wait():
     导致设 3 秒实际 8.8 秒（多出的正好是那个 5 秒超时）。
     """
     t0 = time.time()
-    terminal_handler("sleep 20", timeout=3)
+    terminal_handler("sleep 10", timeout=1)
     elapsed = time.time() - t0
-    assert elapsed < 7, f"超时后多等了 {elapsed - 3:.1f} 秒"
+    assert elapsed < 6, f"超时后多等了 {elapsed - 1:.1f} 秒"
 
 
 # ============================================================
 # 超时参数
 # ============================================================
-def test_timeout_param_accepts_valid_value():
-    """正常值被接受（用极短的值验证，避免测试变慢）。"""
+def test_timeout_param_accepts_valid_value(monkeypatch):
+    """正常值被接受。
+
+    ============ 为什么打桩 _run_shell(2026-12-09 实测) ============
+    这条只验 timeout 参数的合法化(_clamp / float 转换),不验命令执行。
+    真跑 bash 每条 1.0 秒 —— 6 条参数化合计 12.5 秒全是白等。
+    打桩后 <0.01 秒,验的东西一模一样。
+    """
+    import tools.terminal as T
+    seen = {}
+
+    # 注意:_run_shell(marked, secs, task, ...) —— timeout 是**位置参数**
+    def fake(command, secs=None, *a, **kw):
+        seen["timeout"] = secs
+        return (b"ok\n", b"", 0, "git-bash", False, False)
+
+    monkeypatch.setattr(T, "_run_shell", fake)
     out = terminal_handler("echo ok", timeout=5)
     assert "ok" in out
     assert "[超时]" not in out
 
 
 @pytest.mark.parametrize("bad", [99999, -5, 0, "abc", None, 3.7])
-def test_timeout_param_never_crashes(bad):
-    """非法/越界的 timeout 值不能导致崩溃（夹到 [1, MAX_TIMEOUT] 或回落默认）。"""
+def test_timeout_param_never_crashes(bad, monkeypatch):
+    """非法/越界的 timeout 值不能导致崩溃（夹到 [1, MAX_TIMEOUT] 或回落默认）。
+
+    同上:只验参数归一化,不验命令执行,打桩 _run_shell 省掉 6 次 bash 启动。
+    """
+    import tools.terminal as T
+    captured = {}
+
+    def fake(command, secs=None, *a, **kw):
+        captured["timeout"] = secs
+        return (b"safe\n", b"", 0, "git-bash", False, False)
+
+    monkeypatch.setattr(T, "_run_shell", fake)
     out = terminal_handler("echo safe", timeout=bad)
+    # 无论传什么,落到 _run_shell 的 timeout 必须是合法区间内的数值
+    assert isinstance(captured["timeout"], (int, float)), captured
+    assert 1 <= captured["timeout"] <= T.MAX_TIMEOUT, captured
     assert "safe" in out or "[错误]" not in out
 
 
@@ -223,16 +253,35 @@ def test_kill_process_tree_invalid_pid():
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows 专用路径")
 def test_kill_process_tree_really_kills():
     """杀整棵树：根与子进程都要死（这是"不留野进程"的基础）。"""
+
+    def _wait_until(cond, timeout=2.0, step=0.05):
+        """轮询到条件成立或超时 —— 比固定 sleep 快且更可靠。
+
+        ============ 为什么不用固定 sleep(2026-12-09) ============
+        原来写 time.sleep(1.2) 等子进程建好、再 time.sleep(1.0) 等它死透,
+        固定 2.2 秒。但这两件事都是"通常几十毫秒就好"的:
+        固定等待大部分时间在空转,而且是死板的 —— 机器慢时反而等不够。
+        轮询在第一条成立的瞬间就返回。
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if cond():
+                return True
+            time.sleep(step)
+        return cond()
+
     p = subprocess.Popen(
         [sys.executable, "-c", "import subprocess,sys,time; "
                                "subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']); "
                                "time.sleep(60)"],
     )
     try:
-        time.sleep(1.2)
+        # 等子进程真正出现（原来固定 sleep 1.2s）
+        _wait_until(lambda: len(list_descendants(p.pid)) > 0)
         kids = list_descendants(p.pid)
         ok, msg = kill_process_tree(p.pid)
-        time.sleep(1.0)
+        # 等它死透（原来固定 sleep 1.0s）
+        _wait_until(lambda: not is_alive(p.pid), timeout=2.0, step=0.02)
         assert ok, f"杀树失败: {msg}"
         assert not is_alive(p.pid), "根进程未死"
         for k in kids:
