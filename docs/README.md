@@ -25,10 +25,10 @@
 | [`04-hardening/`](#04-hardening) | **架构反转期** ★ | 09-03 ~ 09-16 | 判断权还给模型、历史层选型、冲突审计 | 5 |
 | [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 12-09 | 输出层 / 环境探测 / terminal 超时 / 工具层超时 / 并发打断调研 | 8 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
-| [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-07 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计 | 3 |
-| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研 | 9 |
+| [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
+| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测 | 10 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、验证记录 | 3 |
-| [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估 | 4 |
+| [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估、意图识别评测、待办清单 | 5 |
 
 **注**：没有 `01-phase0-1/` —— Phase 0/1 的文档极少（原型期的设计文档已归入 `00-overview/design-phase0*.html`）。
 
