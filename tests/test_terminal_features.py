@@ -705,3 +705,45 @@ class TestFindCygpath:
         monkeypatch.setattr("shutil.which", lambda name: None)
         assert T._find_cygpath() is None
 
+class TestCwdFileIsolation:
+    """cwd 记录文件必须按进程隔离(2026-12-09)。
+
+    ============ 为什么 ============
+    原来写死 tempdir/dummy-terminal-cwd.txt,全机共享。两个 dummy 同时跑、
+    或 pytest-xdist 开多 worker 时会互相覆盖。实测两个写者交替读写:
+
+        worker A 写 /c/aaa 读到 /c/bbb
+        worker B 写 /c/bbb 读到 /c/aaa
+        读到空值 × 多次
+
+    后果是偶发 cwd 串号(一条命令的 cd 生效到另一个会话),极难复现。
+    """
+
+    def test_path_contains_pid(self):
+        """**核心断言**:文件名里必须带当前进程号。"""
+        import tools.terminal as T
+        path = T._cwd_file_path()
+        assert str(os.getpid()) in os.path.basename(path), \
+            f"cwd 文件名没带 pid,多进程会互相覆盖: {path}"
+
+    def test_different_pids_get_different_paths(self, monkeypatch):
+        """不同进程号 → 不同文件名。"""
+        import tools.terminal as T
+        monkeypatch.setattr(os, "getpid", lambda: 11111)
+        p1 = T._cwd_file_path()
+        monkeypatch.setattr(os, "getpid", lambda: 22222)
+        p2 = T._cwd_file_path()
+        assert p1 != p2, "两个进程拿到了同一个 cwd 文件"
+        assert "11111" in p1 and "22222" in p2
+
+    def test_same_pid_is_stable(self):
+        """同一进程内多次调用要返回同一个路径 —— 否则读写对不上。"""
+        import tools.terminal as T
+        assert T._cwd_file_path() == T._cwd_file_path()
+
+    def test_no_global_shared_file_left(self):
+        """确认代码里不再有写死的全局路径。"""
+        import tools.terminal as T
+        assert not hasattr(T, "_CWD_FILE"), \
+            "仍存在模块级 _CWD_FILE 常量,可能还有地方在用全局路径"
+

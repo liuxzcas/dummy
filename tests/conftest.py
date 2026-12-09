@@ -255,3 +255,86 @@ def pairing_ok(history):
             continue
         i += 1
     return True, ""
+
+# ---------------------------------------------------------------------------
+# 快速工具替身:让"不关心命令真正执行"的测试不再拉起 git-bash
+# ---------------------------------------------------------------------------
+#
+# ============ 为什么需要(2026-12-09 实测) ============
+# Windows 下每次真调 terminal 工具要 1.02 秒(冷启动 git-bash),
+# 而大量测试其实只关心**工具循环/打断/历史配对**,不关心命令输出:
+#
+#     test_interrupt_stops_loop.py    7 条 × 1~2 次调用
+#     test_interrupt_semantics.py     2 条
+#     test_stop_context_hold.py       3 条
+#     test_history_architecture.py    4 条
+#     test_self_improve.py            3 次
+#
+# 实测这批合计 93.54s,其中 ~60s 纯粹是等 bash 启动。
+#
+# ============ 替身做什么 ============
+# 同名注册一个 terminal,行为是**立刻返回固定字符串**:
+#     echo X  →  "X\n"      (模拟 shell 的 echo,让断言照旧能过)
+#     其它     →  "ok"
+# 保留 arguments 里的 command 字段,所以断言"调用方传了什么"依然有效。
+#
+# ============ 什么时候不该用 ============
+# 测试本身就在验 terminal 行为时 —— 超时、进程树强杀、编码、cwd 持久化。
+# 那些必须真跑,它们已经按 @pytest.mark.slow 归在慢组。
+FAKE_TERMINAL_DEFAULTS = {
+    "name": "terminal",
+    "description": "执行 shell 命令(测试替身:不真跑)",
+    "parameters": {"command": {"type": "string"}},
+}
+
+
+def install_fake_terminal(registry):
+    """把 registry 里的 terminal 换成不启动子进程的替身。
+
+    用法(测试里一行):
+        install_fake_terminal(registry)
+    """
+
+    def _fake(command="", **kwargs):
+        cmd = (command or "").strip()
+        # 模拟最常见的形式:echo X / echo "X"
+        if cmd.startswith("echo "):
+            return cmd[5:].strip().strip('"').strip("'")
+        return "ok"
+
+    registry.register(handler=_fake, **FAKE_TERMINAL_DEFAULTS)
+    return registry
+
+
+@pytest.fixture
+def fast_tools(monkeypatch):
+    """让本测试内所有 create_default_registry() 都拿到快速 terminal。
+
+    ============ 为什么要包一层 ============
+    这些测试各自在内部调 create_default_registry(),没法从外部传 registry。
+    直接 monkeypatch 那个函数,把返回值里的 terminal 换掉 ——
+    测试代码一行都不用改。
+    """
+    import tools as tools_pkg
+
+    orig = tools_pkg.create_default_registry
+
+    def _factory(*a, **kw):
+        return install_fake_terminal(orig(*a, **kw))
+
+    monkeypatch.setattr(tools_pkg, "create_default_registry", _factory)
+
+    # ============ 为什么要扫所有已加载的模块 ============
+    # 测试文件普遍写的是 `from tools import create_default_registry` ——
+    # 导入那一刻就把函数对象绑进了自己的命名空间。只 patch tools 包里的
+    # 名字,测试模块里那个引用仍指向原函数,fake 完全不生效。
+    # (第一版就踩了这个:加了 fixture 但耗时纹丝不动,单条仍 2.1~3.6s。)
+    for mod in list(sys.modules.values()):
+        if mod is None:
+            continue
+        if getattr(mod, "create_default_registry", None) is orig:
+            try:
+                monkeypatch.setattr(mod, "create_default_registry", _factory, raising=False)
+            except (AttributeError, TypeError):
+                pass
+    return _factory
