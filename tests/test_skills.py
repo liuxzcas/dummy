@@ -393,6 +393,42 @@ def test_volatile_field_is_last_in_system(run_script, tmp_path):
         )
 
 
+def test_skills_prefix_stable_and_turn1_no_memory_turn2_retains(run_script, tmp_path):
+    """Turn 1 无记忆 → Turn 2 新增记忆时：
+    1. 技能索引排在动态记忆之前，且技能段及之前前缀逐字节不变（Prompt Cache 稳定）
+    2. 新注入的记忆不会被 _inject_skills() 截断抹掉，且日期仍在最后
+    3. Turn 3 记忆移除后，技能与日期仍完整保留
+    """
+    agent, _ = run_script([
+        ("read_file", {"path": str(tmp_path / "x.txt")}),
+    ])
+    sys1 = agent.history[0]["content"]
+    assert "## 可用技能" in sys1
+    assert "已知事实(记忆):" not in sys1
+
+    mid = agent.session_store.add_memory(
+        agent.current_session_id,
+        "用户喜欢深烘咖啡豆",
+        category="preference",
+        source="user_said",
+    )
+    agent.chat("深烘咖啡豆怎么样")
+    sys2 = agent.history[0]["content"]
+    assert "用户喜欢深烘咖啡豆" in sys2
+    skills_pos = sys2.find("## 可用技能")
+    mem_pos = sys2.find("已知事实(记忆):")
+    date_pos = sys2.find("今天是:")
+    assert 0 <= skills_pos < mem_pos < date_pos
+    assert sys1[:sys1.find("今天是:")] == sys2[:mem_pos]
+
+    agent.session_store.delete_memory(mid)
+    agent.chat("随便聊聊")
+    sys3 = agent.history[0]["content"]
+    assert "已知事实(记忆):" not in sys3
+    assert "## 可用技能" in sys3
+    assert sys3.find("## 可用技能") < sys3.find("今天是:")
+
+
 # ---------------------------------------------------------------
 # _inject_cwd(当前工作目录注入,§7 设计)
 # ---------------------------------------------------------------

@@ -582,3 +582,126 @@ class TestMsysToNativeRobustness:
         """
         import tools.terminal as T
         assert T._msys_to_native("/cygdrive/e/foo") == r"E:\foo"
+
+    def test_tmp_maps_without_git_in_path(self, monkeypatch):
+        """PATH 中没有 git-bash 目录时，仍应通过 _find_bash() 找到 cygpath.exe。"""
+        if os.name != "nt":
+            return
+        import tools.terminal as T
+        monkeypatch.setenv("PATH", "")
+        got = T._msys_to_native("/tmp/x")
+        assert os.path.isabs(got) and got != "/tmp/x", got
+
+
+class TestFindCygpath:
+    r"""cygpath 必须跟 bash 配套,不能裸调(2026-12-08)。
+
+    ============ 为什么要有这组测试 ============
+    _find_bash() 早就绕开 PATH 用绝对路径了,但 _msys_to_native() 还裸调
+    "cygpath" —— 两个后果:
+
+    ① PATH 里没有 git-bash 时转换失败,/tmp 这种非盘符映射转不出来,
+       cwd 保持不住(2026-11-05 那个 bug 的真正另一半)。
+    ② 可能拿到**别的 git 安装**的 cygpath。本机实测 _find_bash() 指向
+       C:\Program Files\Git,而 which("cygpath") 指向
+       C:\Users\xlinz\AppData\Local\hermes\git —— 两套 git 的 /tmp、
+       /cygdrive 映射不保证一致,一旦不一致更难查。
+    """
+
+    def test_cygpath_comes_from_same_git_as_bash(self):
+        """配套:cygpath 必须和 bash 属于同一个 git 安装根目录。"""
+        import tools.terminal as T
+        if os.name != "nt":
+            pytest.skip("只在 Windows 有意义")
+        bash = T._find_bash()
+        cyg = T._find_cygpath()
+        if not bash or not cyg:
+            pytest.skip("本机没有 git-bash")
+        # <git>/bin/bash.exe 与 <git>/usr/bin/cygpath.exe → 共同的祖父目录
+        bash_git = os.path.dirname(os.path.dirname(os.path.abspath(bash)))
+        cyg_git = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(cyg))))
+        assert bash_git.lower() == cyg_git.lower(), \
+            f"cygpath 来自另一个 git 安装: bash 在 {bash_git}, cygpath 在 {cyg_git}"
+
+    def test_survives_without_git_bash_on_path(self, monkeypatch):
+        """**核心断言**:PATH 里既没有 git-bash 也没有 cygpath 时,仍能转换 /tmp。
+
+        这是 P0-4 要修的那个 bug 的直接复现:
+            原实现 subprocess.run(["cygpath", ...]) 靠 PATH 解析,
+            PATH 干净后 → OSError → 退回只认盘符的正则 → /tmp 转不出来
+
+        ============ 为什么要把 which 也打桩(2026-12-08) ============
+        变异测试发现:只改 PATH 抓不住"还原成裸调 cygpath"这个变异 ——
+        因为本机 PATH 里恰好有 cygpath,裸调照样成功。
+        必须把 shutil.which 也打桩成找不到,才能证明**用的是配套路径**
+        而不是碰巧从 PATH 里捞到了一个。
+        """
+        import tools.terminal as T
+        if os.name != "nt":
+            pytest.skip("只在 Windows 有意义")
+        # PATH 只留 System32,并让 which 一律找不到(模拟精简环境/沙箱)
+        monkeypatch.setenv("PATH", "C:" + chr(92) + "Windows" + chr(92) + "System32")
+        monkeypatch.setattr("shutil.which", lambda name: None)
+        fake_bash = "C:" + chr(92) + "Program Files" + chr(92) + "Git" + chr(92) + "bin" + chr(92) + "bash.exe"
+        monkeypatch.setattr(T, "_find_bash", lambda: fake_bash)
+
+        got = T._msys_to_native("/tmp/x")
+        # ============ 断言必须查"盘符",不能查 isabs(2026-12-08) ============
+        # 变异测试抓到:Windows 上 os.path.isabs("/tmp/x") 偏偏返回 True
+        # (以 / 开头就算绝对),于是"没转换"也能通过断言 —— 这条测试等于没写。
+        # 真正的判据是:结果必须是 C:\... 这种带盘符的 Windows 原生路径。
+        import re as _re
+        assert _re.match(r"^[a-zA-Z]:[\\/]", got), \
+            f"/tmp 没转成 Windows 盘符路径(还是 MSYS 形式): {got!r}"
+        assert "Temp" in got or "tmp" in got.lower(), f"转换结果可疑: {got!r}"
+
+    def test_prefers_same_dir_over_usr_bin(self, monkeypatch):
+        """候选顺序:先找 <git>/bin/cygpath.exe,没有再找 <git>/usr/bin/。
+
+        为什么要单独测:本机 Program Files\\Git\\bin 下**没有** cygpath.exe,
+        实际总是走 usr/bin 分支 —— 光靠真实环境测不到"同目录优先"这个顺序。
+        用 isfile 打桩把它逼出来。
+        """
+        import tools.terminal as T
+        if os.name != "nt":
+            pytest.skip("只在 Windows 有意义")
+        sep = chr(92)
+        fake_bash = sep.join(["C:", "Git", "bin", "bash.exe"])
+        monkeypatch.setattr(T, "_find_bash", lambda: fake_bash)
+        monkeypatch.setattr("shutil.which", lambda name: None)
+
+        # 两个候选都存在 → 必须选同目录那个
+        both = {sep.join(["C:", "Git", "bin", "cygpath.exe"]),
+                sep.join(["C:", "Git", "usr", "bin", "cygpath.exe"])}
+        monkeypatch.setattr(T.os.path, "isfile", lambda p: p in both)
+        got = T._find_cygpath()
+        assert got == sep.join(["C:", "Git", "bin", "cygpath.exe"]), \
+            f"应该优先同目录,实际 {got!r}"
+
+        # 只有 usr/bin 存在 → 退回它
+        only_usr = {sep.join(["C:", "Git", "usr", "bin", "cygpath.exe"])}
+        monkeypatch.setattr(T.os.path, "isfile", lambda p: p in only_usr)
+        got2 = T._find_cygpath()
+        assert got2 == sep.join(["C:", "Git", "usr", "bin", "cygpath.exe"]), \
+            f"应该退回 usr/bin,实际 {got2!r}"
+
+    def test_falls_back_to_path_when_bash_missing(self, monkeypatch):
+        """找不到配套 cygpath 时退回 PATH(保留老行为,别一刀切死)。"""
+        import tools.terminal as T
+        if os.name != "nt":
+            pytest.skip("只在 Windows 有意义")
+        monkeypatch.setattr(T, "_find_bash", lambda: None)
+        monkeypatch.setattr("shutil.which", lambda name: "C:" + chr(92) + "fake" + chr(92) + "cygpath.exe")
+        got = T._find_cygpath()
+        assert got is not None, "bash 找不到时应该退回 PATH 里的 cygpath"
+        assert "fake" in got, f"应该用 PATH 给的那个,实际 {got!r}"
+
+    def test_returns_none_gracefully_when_nothing_found(self, monkeypatch):
+        """全都找不到时返回 None,调用方走正则兜底,不抛异常。"""
+        import tools.terminal as T
+        if os.name != "nt":
+            pytest.skip("只在 Windows 有意义")
+        monkeypatch.setattr(T, "_find_bash", lambda: None)
+        monkeypatch.setattr("shutil.which", lambda name: None)
+        assert T._find_cygpath() is None
+

@@ -155,6 +155,34 @@ SYSTEM_PROMPT_TEMPLATE = """你是 Dummy Agent，一个正在学习工具调用�
 - 操作系统: {os_info}"""
 
 
+def _describe_os() -> str:
+    """描述运行平台 —— 给模型看的,要能一眼判断能跑什么命令(2026-12-08)。
+
+    ============ 为什么不能写死 ============
+    原实现是 os_info = f"{sys.platform} (Windows via git-bash)" ——
+    括号里那半句硬编码。在 Linux/macOS 上就变成谎话:
+        sys.platform = "linux"  →  "linux (Windows via git-bash)"
+    模型看到会以为能用 git-bash 路径风格、能跑 cygpath、能把 /c/Users 当
+    有效路径,于是生成一堆在 Linux 上必然失败的命令。**比不写还糟** ——
+    不写时模型会先探测,看到错信息反而直接动手。
+
+    ============ 各平台写什么 ============
+    · win32   —— shell 实际是 git-bash(见 tools/terminal.py 的 _find_bash),
+                 所以要额外点明路径是 MSYS 风格 /c/... ,不是 C:\\...
+                 这是模型最容易踩的坑:以为 Windows 就该传 C:\\...
+    · darwin  —— 系统自带 bash,标平台即可
+    · 其它    —— POSIX(极少数别的平台也只报 platform,不编造)
+
+    抽成函数是为了能测:直接断言各平台的输出,而不是去 system prompt
+    里抠字符串(那样重排段落就会挂)。
+    """
+    if sys.platform == "win32":
+        return f"{sys.platform} (Windows via git-bash:路径用 /c/... 形式)"
+    if sys.platform == "darwin":
+        return f"{sys.platform} (macOS)"
+    return f"{sys.platform} (POSIX)"
+
+
 def build_system_prompt(tool_names: list[str]) -> str:
     """
     构建完整的 System Prompt。
@@ -191,8 +219,9 @@ def build_system_prompt(tool_names: list[str]) -> str:
 
     tool_descriptions = "\n".join(tool_lines)
 
-    # 环境信息:只放进程生命周期内不变的
-    os_info = f"{sys.platform} (Windows via git-bash)"
+    # 环境信息:按当前运行平台生成,进程生命周期内不变(避免在非 Windows 下误报 git-bash)
+    # 细节见 _describe_os()
+    os_info = _describe_os()
 
     return SYSTEM_PROMPT_TEMPLATE.format(
         tool_descriptions=tool_descriptions,

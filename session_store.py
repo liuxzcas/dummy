@@ -718,6 +718,19 @@ class SessionStore:
         # 一边是分词结果、一边是原文,search 结果就随重建时机漂移。
         self._fill_index(conn, rows, "message")
 
+    def _delete_fts_entry(self, conn, source: str, seq: int) -> None:
+        """按主键 seq 从两张 FTS 表删除单条增量记录（2026-12-08）。
+
+        只用于 memory / lesson / archive：这三张表以全局自增主键 id 作 seq；
+        message 的 seq 是会话内从 1 计数的 sequence，跨会话会重复，必须按
+        session_id 删除（见 _sync_fts_for_session）。
+        """
+        for table in ("fts_en", "fts_zh"):
+            conn.execute(
+                f"DELETE FROM {table} WHERE source = ? AND seq = ?",
+                (source, seq),
+            )
+
     def _mark_index_synced(self, conn) -> None:
         """把"索引已与源表同步"记进 meta(同事务内,与数据原子)。"""
         try:
@@ -783,6 +796,16 @@ class SessionStore:
                     """,
                     (session_id, tool_call_id, now, len(content), content),
                 )
+                row = conn.execute(
+                    "SELECT id FROM tool_result_archive "
+                    "WHERE session_id = ? AND tool_call_id = ?",
+                    (session_id, tool_call_id),
+                ).fetchone()
+                if row:
+                    # ensure_search_index() 同进程只校验一次，写归档必须同步 FTS 与快照，否则同进程搜不到。
+                    self._delete_fts_entry(conn, "archive", row[0])
+                    self._fill_index(conn, [(session_id, row[0], content)], "archive")
+            self._mark_index_synced(conn)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -973,6 +996,8 @@ class SessionStore:
     def mark_index_dirty(self) -> None:
         """显式标脏。行数快照已能兜底,这个入口留给"内容改了但行数没变"的场景
         (如 UPDATE memories SET fact=...)。"""
+        # 仅写 meta 表不足以触发同进程重建，必须同时清内存短路标记 _index_checked。
+        self._index_checked = False
         conn = sqlite3.connect(self.db_path)
         try:
             conn.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '1')")
@@ -1081,10 +1106,20 @@ class SessionStore:
                 continue
             table, key_col, text_col = meta
             try:
-                row = conn.execute(
-                    f"SELECT {text_col} FROM {table} WHERE {key_col} = ?",
-                    (h["seq"],),
-                ).fetchone()
+                # message 的 key_col 是会话内从 1 计数的 sequence，必须限定 session_id，
+                # 否则中文检索命中历史消息时会取到其他会话同 sequence 的正文（2026-12-08）；
+                # 其余三源（archive / memory / lesson）使用全局自增主键 id，不会碰撞。
+                if h["source"] == "message":
+                    row = conn.execute(
+                        f"SELECT {text_col} FROM {table} "
+                        f"WHERE session_id = ? AND {key_col} = ?",
+                        (h["session_id"], h["seq"]),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        f"SELECT {text_col} FROM {table} WHERE {key_col} = ?",
+                        (h["seq"],),
+                    ).fetchone()
             except sqlite3.OperationalError:
                 continue
             if not row or not isinstance(row[0], str):
@@ -1147,31 +1182,17 @@ class SessionStore:
         self, conn: sqlite3.Connection, table: str,
         part: str, source: str | None, limit: int,
     ) -> list[dict[str, Any]]:
-        """单片段 FTS5 查询(短语化;显式 * 结尾保留前缀语法)。"""
+        """单片段 FTS5 查询（2026-12-08 改复用 _fts_match 兜底）。
+
+        纯符号或非法语法输入（如 "*"、"?"、"***"）会落入兜底分支进入 FTS5
+        MATCH，此前裸调 conn.execute 直接抛 sqlite3.OperationalError 崩溃；
+        复用 _fts_match 可统一捕获语法异常并返回空列表。
+        """
         if part.rstrip().endswith("*"):
             match_query = part.rstrip()
         else:
             match_query = '"' + part.replace('"', '""') + '"'
-        source_filter = " AND source = ?" if source else ""
-        args: list = [match_query]
-        if source:
-            args.append(source)
-        args.append(limit)
-        rows = conn.execute(
-            f"""
-            SELECT source, session_id, seq,
-                   snippet({table}, 3, '[', ']', '…', 20) AS snip,
-                   bm25({table}) AS score
-            FROM {table} WHERE {table} MATCH ?{source_filter}
-            ORDER BY score LIMIT ?
-            """,
-            args,
-        ).fetchall()
-        return [
-            {"source": s_, "session_id": sid, "seq": seq,
-             "snippet": snip or "", "score": score, "_table": table}
-            for s_, sid, seq, snip, score in rows
-        ]
+        return self._fts_match(conn, table, match_query, source, limit)
 
     def _like_query(
         self, conn: sqlite3.Connection, part: str,
@@ -1244,7 +1265,7 @@ class SessionStore:
         conn.execute("PRAGMA busy_timeout = 10000")
         try:
             if replace_id is not None:
-                conn.execute(
+                cur = conn.execute(
                     """
                     UPDATE memories SET fact = ?, category = ?, confidence = ?,
                         session_id = ?, updated_at = ?, source = ?
@@ -1252,8 +1273,13 @@ class SessionStore:
                     """,
                     (fact, category, confidence, session_id, now, source, replace_id),
                 )
+                if cur.rowcount > 0:
+                    # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
+                    # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
+                    self._delete_fts_entry(conn, "memory", replace_id)
+                    self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
+                    self._mark_index_synced(conn)
                 conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
-                self.mark_index_dirty()   # 行数没变但内容变了,必须显式标脏
                 return replace_id
             cur = conn.execute(
                 """
@@ -1263,8 +1289,11 @@ class SessionStore:
                 """,
                 (session_id, fact, category, confidence, now, now, source),
             )
+            mem_id = cur.lastrowid
+            self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
+            self._mark_index_synced(conn)
             conn.commit()
-            return cur.lastrowid
+            return mem_id
         except Exception:
             conn.rollback()
             raise
@@ -1292,10 +1321,17 @@ class SessionStore:
     def delete_memory(self, memory_id: int) -> bool:
         """删除一条记忆;不存在返回 False。"""
         conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA busy_timeout = 10000")
         try:
             cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+            if cur.rowcount > 0:
+                self._delete_fts_entry(conn, "memory", memory_id)
+                self._mark_index_synced(conn)
             conn.commit()
             return cur.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -1364,8 +1400,14 @@ class SessionStore:
                    VALUES (?, ?, ?, 'pending', ?, ?, 0, ?)""",
                 (session_id, lesson, category, now, now, applies_when),
             )
+            lesson_id = cur.lastrowid
+            self._fill_index(conn, [(session_id, lesson_id, lesson)], "lesson")
+            self._mark_index_synced(conn)
             conn.commit()
-            return cur.lastrowid
+            return lesson_id
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -1403,8 +1445,14 @@ class SessionStore:
         try:
             conn.execute("PRAGMA busy_timeout = 10000")
             cur = conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
+            if cur.rowcount > 0:
+                self._delete_fts_entry(conn, "lesson", lesson_id)
+                self._mark_index_synced(conn)
             conn.commit()
             return cur.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 

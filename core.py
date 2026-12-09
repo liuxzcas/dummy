@@ -763,20 +763,22 @@ class DummyAgent:
         # 先确保当前会话已存在（首次 chat 时才创建）
         self._ensure_session()
 
-        # Phase 2.4:按当前输入检索记忆并注入 system prompt
-        # (注入在追加 user 消息之前,LLM 首轮就能看到记忆)
+        # Phase 2.4：按当前输入检索记忆并注入 system prompt
+        # （注入在追加 user 消息之前，LLM 首轮就能看到记忆）
         #
-        # ⚠️ 顺序要求(2026-09-16):**会变的内容必须排在最后**。
-        # system 是 prompt cache 的前缀,变更点越靠前,后面被废掉的越多。
-        # "今天是"(跨天变)是现在唯一会变的字段 —— 所以它**必须最后注入**,
-        # 否则它之后的 cwd/技能索引/教训全部会被连累。
-        # 有测试锁这条:test_volatile_field_is_last_in_system。
+        # 顺序要求（2026-09-16 定，2026-12-08 修正）：静态在前、动态在后，会变的内容排最后。
+        # Prompt cache 按前缀严格匹配，system 是消息序列第 0 条，前缀里任意一个字节变化，
+        # 其后全部内容都按未命中计费（实测缓存价 ¥0.1/M vs 未命中输入价 ¥3.0/M，差 30 倍；
+        # 见 test_skills.py::test_system_prompt_is_stable_across_turns）。
+        # 此前 _inject_memories 排在 _inject_skills 之前，每轮检索结果变化都会击穿
+        # 其后整段技能索引的缓存前缀；把静态技能索引移到动态记忆和教训之前，
+        # 跨天日期（今天是）仍留在最后（test_volatile_field_is_last_in_system）。
         self._inject_cwd()
         self._inject_workspace()
-        self._inject_memories(user_input)
         self._inject_skills()
+        self._inject_memories(user_input)
         self._inject_lessons(user_input)
-        self._inject_datetime()      # ← 必须最后(它是唯一会变的)
+        self._inject_datetime()      # ← 跨天唯一会变，排在最后
         # Phase 3 Step 3:用户纠正 → 即时反思生成教训(旁路 LLM)
         self._learn_from_correction(user_input)
         # 每轮工具错误反思计数(防连错连反思烧 token)
@@ -1465,33 +1467,63 @@ class DummyAgent:
     # ---------------------------------------------------------------
     # Phase 2.4: 跨 Session 记忆(注入 + 抽取)
     # ---------------------------------------------------------------
-    def _strip_memory_block(self) -> None:
-        """剥掉 system prompt 里上一轮的记忆段与历史段。
+    def _inject_section(self, marker: str, block: str | None) -> None:
+        """按区块边界幂等替换或移除 system 中的指定分段（2026-12-08）。
 
-        ============ 为什么要单独抽出来(2026-12-07) ============
-        注入是**幂等替换**,不是追加:每轮先把旧的剥掉,再贴新的。
-        原来这段代码写在 _inject_memories 后半段,而前半段有多处 return
-        (无记忆库 / 检索零命中 / 装填为空),任何一处都会跳过清理,
-        于是上一轮的记忆留在 system 里,下一轮继续被当成"已知事实"。
+        ============ 为什么要按区块替换 ============
+        旧实现里 _strip_memory_block、_inject_skills、_inject_lessons 各自用
+        content[:idx] 截断到文末再拼接。这隐含“各段写入顺序永远与截断顺序一致”
+        的脆弱前提：一旦 Turn 1 无记忆（skills 先落地），Turn 2 新命中记忆被
+        追加到 skills 之后，紧接着 _inject_skills 的 content[:idx] 会把刚注入
+        的记忆一并抹掉。按区块起止替换后，各段互不牵连，顺序调整不再丢段。
 
-        抽成独立方法 + 提到函数最前面调用,保证:无论走哪条返回路径,
-        system 里都不会留上一轮的残余。
+        ============ 为什么用 \\n\\n 作分段结束符 ============
+        system 里所有注入段都约定段内只用单换行 \\n、段间用空行 \\n\\n 分隔，
+        且各 marker 只出现在段首。从 idx 找第一个 \\n\\n 即可定位段尾，因此
+        注入内容本身不得含 \\n\\n（调用方需先压成单换行）。
 
-        两个 marker 一起剥:历史兜底段跟着记忆段共生,单独留一个没有意义。
+        ============ 移除分段时为什么要判断 idx >= 2 ============
+        普通分段前面隔着 \\n\\n（idx >= 2），需连同前置 \\n\\n 一并删掉，避免两段
+        之间留下多余空行导致缓存前缀多出字节；若目标在文首（idx < 2），则只剥掉
+        后继开头残留的换行。
         """
         if not self.history:
             return
         content = self.history[0].get("content") or ""
-        cut = len(content)
-        for marker in ("已知事实(记忆):", "相关历史记录:"):
-            idx = content.find(marker)
-            if idx >= 0:
-                cut = min(cut, idx)
-        if cut < len(content):
-            self.history[0] = {
-                "role": "system",
-                "content": content[:cut].rstrip(),
-            }
+        idx = content.find(marker)
+        if idx >= 0:
+            end = content.find("\n\n", idx)
+            if end < 0:
+                end = len(content)
+            if block:
+                content = content[:idx] + block + content[end:]
+            else:
+                if idx >= 2 and content[idx - 2:idx] == "\n\n":
+                    content = content[:idx - 2] + content[end:]
+                else:
+                    content = content[:idx] + content[end:].lstrip("\n")
+        elif block:
+            content = (content.rstrip() + f"\n\n{block}") if content.strip() else block
+        else:
+            return
+        self.history[0] = {"role": "system", "content": content}
+
+    def _strip_memory_block(self) -> None:
+        """剥掉 system prompt 里上一轮的记忆段与历史段（2026-12-07，2026-12-08 改按区块移除）。
+
+        ============ 为什么要单独抽出来 ============
+        注入是幂等替换，不是追加：每轮先把旧的剥掉，再贴新的。原来清理写在
+        _inject_memories 后半段，前半段有多处 return（无记忆库 / 检索零命中 /
+        装填为空），任何一处都会跳过清理，上一轮记忆就会留在 system 里继续被当成
+        “已知事实”。抽出来按区块移除后，无论走哪条返回路径都不会留残余，也不再
+        误伤排在其后的教训和日期分段。
+
+        两个 marker 一起剥：历史兜底段跟着记忆段共生，单独留一个没有意义。
+        """
+        if not self.history:
+            return
+        self._inject_section("已知事实(记忆):", None)
+        self._inject_section("相关历史记录:", None)
 
     def _inject_memories(self, user_input: str) -> None:
         """三道闸门选记忆并注入(2026-12-07 重构)。
@@ -1550,10 +1582,13 @@ class DummyAgent:
         block_lines: list[str] = []
         ids = []
         if sel.picked:                       # 没有命中就整段不出,不留空标题
-            block_lines = ["", "已知事实(记忆):", SOURCE_HINT]
+            # 旧实现靠 "\n" + "\n".join(block_lines) 拼出段前空行，所以首项放 ""；
+            # 现在由 _inject_section 统一管理段间 \n\n 分隔，首项必须直接是 marker。
+            block_lines = ["已知事实(记忆):", SOURCE_HINT]
             for c in sel.picked:
                 tag = f"{c.category}·{SOURCE_LABEL.get(c.source, '来源不明')}"
-                block_lines.append(c.line(tag))
+                # _inject_section 以 \n\n 判定分段结束，正文中连续空行会让段界提前截断（格式约束）。
+                block_lines.append(c.line(tag).replace("\n\n", "\n"))
                 ids.append(c.id)
 
         # ============ 兜底通道独立于记忆命中(2026-12-07) ============
@@ -1566,13 +1601,14 @@ class DummyAgent:
         if not block_lines and not hist_lines:
             return          # 两条通道都空 → 本轮不注入
 
-        content = self.history[0]["content"]
-        new_content = content
         if block_lines:
-            new_content += "\n" + "\n".join(block_lines)
+            self._inject_section("已知事实(记忆):", "\n".join(block_lines))
         if hist_lines:
-            new_content += "\n\n相关历史记录:\n" + "\n".join(hist_lines)
-        self.history[0] = {"role": "system", "content": new_content}
+            # 与记忆段同理：历史片段源自消息正文，可能自带空行，必须压成单换行防截断。
+            safe_hist = [line.replace("\n\n", "\n") for line in hist_lines]
+            self._inject_section(
+                "相关历史记录:", "相关历史记录:\n" + "\n".join(safe_hist)
+            )
         self.session_store.increment_memory_hits(ids)
         # 可见性:注入条数 + 字符数 + 丢弃原因(便于观察闸门是否过严)
         drops = sel.reason_summary()
@@ -1605,16 +1641,8 @@ class DummyAgent:
         """
         now = datetime.datetime.now().strftime("%Y-%m-%d")
         marker = "今天是:"
-        content = self.history[0]["content"]
-        idx = content.find(marker)
-        if idx >= 0:
-            end = content.find("\n", idx)
-            if end < 0:
-                end = len(content)
-            content = content[:idx] + f"{marker} {now}" + content[end:]
-        else:
-            content = content + f"\n\n{marker} {now}"
-        self.history[0] = {"role": "system", "content": content}
+        self._inject_section(marker, None)
+        self._inject_section(marker, f"{marker} {now}")
 
     def _inject_cwd(self) -> None:
         """注入当前工作目录到 system prompt(每轮刷新,LLM 不再猜路径基准)。
@@ -1631,16 +1659,7 @@ class DummyAgent:
             "路径规则:read_file / write_file / terminal 的相对路径"
             "**都以 garage 为基准**;绝对路径原样使用。"
         )
-        content = self.history[0]["content"]
-        idx = content.find(marker)
-        if idx >= 0:
-            end = content.find("\n\n", idx)
-            if end < 0:
-                end = len(content)
-            content = content[:idx] + block + content[end:]
-        else:
-            content = content + f"\n\n{block}"
-        self.history[0] = {"role": "system", "content": content}
+        self._inject_section(marker, block)
 
     def _inject_workspace(self) -> None:
         """注入 garage 工作区的用法约定 + 清理引导(2026-11-03 用户定)。
@@ -1682,33 +1701,20 @@ class DummyAgent:
             "(调试脚本、探针、临时数据),可以用 terminal 删掉;"
             "认为可能对用户有用的,不用动。"
         )
-        content = self.history[0]["content"]
-        idx = content.find(marker)
-        if idx >= 0:
-            end = content.find("\n\n", idx)
-            if end < 0:
-                end = len(content)
-            content = content[:idx] + block + content[end:]
-        else:
-            content = content + f"\n\n{block}"
-        self.history[0] = {"role": "system", "content": content}
+        self._inject_section(marker, block)
 
     def _inject_skills(self) -> None:
-        """注入技能索引到 system prompt(渐进式加载,Phase 3 Step 1)。
+        """注入技能索引到 system prompt（渐进式加载，Phase 3 Step 1）。
 
-        索引只含名称+描述(一行一个,≤MAX_SKILLS 上限);全文由 LLM
-        按需 read_file 读取 skills/<name>/SKILL.md。静态索引不依赖输入,
-        放在记忆注入之后,追加到 system content 尾部(幂等:重复注入
-        时先移除旧索引段)。
+        索引只含名称与描述（一行一个，≤MAX_SKILLS 上限），全文由模型按需 read_file
+        读取 skills/<name>/SKILL.md。本段内容不随用户输入变化，必须排在动态记忆与
+        教训之前，避免每轮检索结果变化连带打碎整段技能索引的缓存前缀（未命中输入价
+        ¥3.0/M vs 缓存价 ¥0.1/M，差 30 倍）。
         """
         index = build_skills_index()
         if not index:
             return
-        content = self.history[0]["content"]
-        idx = content.find("## 可用技能")
-        if idx >= 0:
-            content = content[:idx].rstrip()
-        self.history[0] = {"role": "system", "content": content + "\n\n" + index}
+        self._inject_section("## 可用技能", index)
 
     # ---------------------------------------------------------------
     # Phase 3 Step 3:教训(错误学习:生成 + 注入)
@@ -1723,6 +1729,7 @@ class DummyAgent:
         """
         lessons = self.session_store.list_lessons()      # 默认已排除 retired
         if not lessons:
+            self._inject_section("已知教训(规则):", None)
             return
         lessons.sort(
             key=lambda l: (l["status"] == "verified", l["hits"]),
@@ -1751,23 +1758,18 @@ class DummyAgent:
                     break
         picked = picked[:5]
         if not picked:
+            self._inject_section("已知教训(规则):", None)
             return
-        block_lines = ["", "已知教训(规则):"]
+        block_lines = ["已知教训(规则):"]
         for l in picked:
             mark = "" if l["status"] == "verified" else " (待验证)"
-            block_lines.append(f"- [{l['category']}] {l['lesson']}{mark}")
+            # _inject_section 以 \n\n 判定分段结束，规则与适用条件里的连续空行需压成单换行。
+            block_lines.append(f"- [{l['category']}] {l['lesson']}{mark}".replace("\n\n", "\n"))
             # 适用条件:一并展示,让模型自己判断"现在还成立吗"(代码不解析)
-            aw = (l.get("applies_when") or "").strip()
+            aw = (l.get("applies_when") or "").strip().replace("\n\n", "\n")
             if aw:
                 block_lines.append(f"    ↳ 适用条件: {aw}")
-        content = self.history[0]["content"]
-        idx = content.find("已知教训(规则):")
-        if idx >= 0:
-            content = content[:idx].rstrip()
-        self.history[0] = {
-            "role": "system",
-            "content": content + "\n" + "\n".join(block_lines),
-        }
+        self._inject_section("已知教训(规则):", "\n".join(block_lines))
         self.session_store.increment_lesson_hits(retrieved_ids)
         ui.raw(f"\n  {paint('🧠 注入教训', PURPLE)} ({len(picked)} 条):")
         for l in picked:

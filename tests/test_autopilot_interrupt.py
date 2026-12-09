@@ -297,3 +297,68 @@ class TestNoGhostInterrupt:
         # 第二次(下一轮工具执行):不该再触发
         assert lis.consume_interrupt() is False, \
             "幽灵 /p:第一次打断后 buffer 没清干净"
+
+
+class TestTimeoutActuallyReturns:
+    """超时不能只是换个错误文案,得真的提前返回。
+
+    ============ 为什么要有这组 ============
+    原实现用 `with ThreadPoolExecutor(...)`,超时分支抛了 TimeoutError,
+    但 `with` 退出时执行 shutdown(wait=True) —— 又把时间等回去了。
+    实测:工具 timeout=2、handler sleep(30) → **整体耗时 30.0 秒**。
+
+    也就是说超时只改变了返回值,没有改变等待时长。对可能卡在网络/大文件
+    上的工具,用户仍然要等满工具自己的最大时长(terminal 上限 600 秒)。
+    """
+
+    def test_timeout_returns_promptly(self):
+        """**核心断言**:timeout=2 的工具必须在 ~2 秒内返回,不是 30 秒。"""
+        import time as _time
+        from tools.registry import ToolRegistry
+
+        def hang(**kw):
+            _time.sleep(30)
+            return "never"
+
+        reg = ToolRegistry()
+        reg.register(name="hang", description="x", parameters={},
+                     handler=hang, timeout=2)
+
+        t0 = _time.time()
+        result = reg.dispatch("hang", {})
+        elapsed = _time.time() - t0
+
+        assert "超时" in result, f"应该报超时,实际: {result}"
+        # 余量给足:机器慢也不该超过 10 秒(真坏时是 30 秒)
+        assert elapsed < 10, f"超时没有提前返回,耗时 {elapsed:.1f}s"
+
+    def test_normal_completion_not_delayed(self):
+        """没有超时的时候不能因此变慢(别把正常路径改坏)。"""
+        import time as _time
+        from tools.registry import ToolRegistry
+
+        def quick(**kw):
+            return "ok"
+
+        reg = ToolRegistry()
+        reg.register(name="quick", description="x", parameters={},
+                     handler=quick, timeout=5)
+        t0 = _time.time()
+        assert reg.dispatch("quick", {}) == "ok"
+        assert _time.time() - t0 < 2
+
+    def test_exception_still_propagates_promptly(self):
+        """handler 抛普通异常时,不能被超时逻辑吞掉或拖慢。"""
+        import time as _time
+        from tools.registry import ToolRegistry
+
+        def boom(**kw):
+            raise ValueError("炸了")
+
+        reg = ToolRegistry()
+        reg.register(name="boom2", description="x", parameters={},
+                     handler=boom, timeout=5)
+        t0 = _time.time()
+        result = reg.dispatch("boom2", {})
+        assert "炸了" in result or "异常" in result
+        assert _time.time() - t0 < 2

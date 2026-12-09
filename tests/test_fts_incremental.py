@@ -192,3 +192,74 @@ def test_incremental_equals_full_rebuild(store):
     full = snapshot()
     assert incremental == full, (
         f"增量({len(incremental)} 行) 与全量({len(full)} 行) 索引不一致")
+
+
+def test_memory_crud_synced_in_same_process(store):
+    """同进程内 search() 之后再增/改/删记忆，立即检索必须一致。
+
+    ensure_search_index() 在首次 search() 后会设 _index_checked=True 短路；
+    写路径若不同步 FTS，同进程内新增记忆搜不到、已删记忆仍会被召回。
+    """
+    sid = store.create_session()
+    store.search("预热")  # 触发首次校验，锁定 _index_checked=True 状态
+
+    mid = store.add_memory(sid, "用户习惯用 pytest 跑单元测试")
+    hits = store.search("单元测试", source="memory")
+    assert len(hits) == 1 and hits[0]["seq"] == mid
+
+    store.add_memory(sid, "用户习惯用 ruff 检查代码规范", replace_id=mid)
+    assert not store.search("单元测试", source="memory")
+    hits2 = store.search("代码规范", source="memory")
+    assert len(hits2) == 1 and hits2[0]["seq"] == mid
+
+    assert store.delete_memory(mid) is True
+    assert not store.search("代码规范", source="memory")
+
+
+def test_lesson_and_archive_synced_in_same_process(store):
+    """同进程内 search() 之后再增/删教训与归档，立即检索必须一致。"""
+    sid = store.create_session()
+    store.search("预热")
+
+    lid = store.add_lesson(sid, "修改路径前先核对绝对路径")
+    lhits = store.search("绝对路径", source="lesson")
+    assert len(lhits) == 1 and lhits[0]["seq"] == lid
+    assert store.delete_lesson(lid) is True
+    assert not store.search("绝对路径", source="lesson")
+
+    store.archive_tool_results(sid, [{"tool_call_id": "tc1", "content": "归档日志：端口冲突 8080"}])
+    ahits = store.search("端口冲突", source="archive")
+    assert len(ahits) == 1
+    store.archive_tool_results(sid, [{"tool_call_id": "tc1", "content": "归档日志：服务已恢复正常"}])
+    assert not store.search("端口冲突", source="archive")
+    assert store.search("恢复正常", source="archive")
+
+
+def test_all_sources_incremental_equals_full_rebuild(store):
+    """四类索引源（message / archive / memory / lesson）增量结果与全量重建必须一致。"""
+    import sqlite3
+    sid = store.create_session()
+    store.save_history(sid, _hist("消息里的关键词：蓝莓"))
+    store.archive_tool_results(sid, [{"tool_call_id": "tc1", "content": "归档里的关键词：草莓"}])
+    mid = store.add_memory(sid, "记忆里的关键词：樱桃")
+    store.add_memory(sid, "记忆更新后的关键词：芒果", replace_id=mid)
+    store.add_lesson(sid, "教训里的关键词：葡萄")
+
+    def snapshot():
+        conn = sqlite3.connect(store.db_path)
+        try:
+            en = sorted(conn.execute(
+                "SELECT source, session_id, seq, content FROM fts_en"
+            ).fetchall())
+            zh = sorted(conn.execute(
+                "SELECT source, session_id, seq, content FROM fts_zh"
+            ).fetchall())
+            return en, zh
+        finally:
+            conn.close()
+
+    inc_en, inc_zh = snapshot()
+    store.rebuild_search_index()
+    full_en, full_zh = snapshot()
+    assert inc_en == full_en
+    assert inc_zh == full_zh

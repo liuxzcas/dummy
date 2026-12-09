@@ -241,3 +241,35 @@ def test_kill_process_tree_really_kills():
         for k in list_descendants(p.pid):
             kill_process_tree(k)
         kill_process_tree(p.pid)
+
+
+def test_registry_timeout_does_not_wait_on_hung_thread():
+    """ToolRegistry 超时后必须立即返回，不能被 ThreadPoolExecutor.__exit__ 的 wait=True 卡死。"""
+    import threading
+    from tools.registry import ToolRegistry
+
+    release = threading.Event()
+    reg = ToolRegistry()
+    reg.register(
+        name="hang",
+        description="sleep until released",
+        parameters={},
+        handler=lambda: (release.wait(timeout=3.0), "done")[1],
+        timeout=0.05,
+    )
+    t0 = time.time()
+    out = reg.dispatch("hang", {})
+    elapsed = time.time() - t0
+    release.set()
+    assert "超时" in out
+    assert elapsed < 0.5, f"超时后仍在阻塞等待工作线程：{elapsed:.2f}s"
+
+
+def test_prompt_os_info_follows_platform(monkeypatch):
+    """非 Windows 平台下系统提示词不能硬编码 Windows via git-bash。"""
+    import prompt as prompt_mod
+
+    monkeypatch.setattr(prompt_mod.sys, "platform", "linux")
+    rendered = prompt_mod.build_system_prompt(["terminal"])
+    assert "linux (POSIX)" in rendered
+    assert "Windows via git-bash" not in rendered

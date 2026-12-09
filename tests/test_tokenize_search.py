@@ -124,6 +124,28 @@ def test_no_internal_field_leaks(store):
     assert "_table" not in hits[0]
 
 
+def test_restore_snippets_isolated_by_session_id(store):
+    """不同会话相同 sequence 的中文消息回表还原 snippet 不能串文。
+
+    messages.sequence 在每个会话内独立从 1 计数；若回表漏传 session_id，
+    检索命中一会话时会被另一会话同序号的消息正文覆盖。
+    """
+    sid_a = _seed(store, ["会话甲的专属内容：咖啡豆烘焙曲线"])
+    sid_b = _seed(store, ["会话乙的专属内容：新能源汽车电池"])
+
+    hits_a = store.search("烘焙曲线", source="message")
+    assert len(hits_a) == 1
+    assert hits_a[0]["session_id"] == sid_a
+    assert "咖啡豆烘焙曲线" in hits_a[0]["snippet"]
+    assert "新能源汽车" not in hits_a[0]["snippet"]
+
+    hits_b = store.search("电池", source="message")
+    assert len(hits_b) == 1
+    assert hits_b[0]["session_id"] == sid_b
+    assert "新能源汽车电池" in hits_b[0]["snippet"]
+    assert "咖啡豆" not in hits_b[0]["snippet"]
+
+
 # ---------------------------------------------------------------- 降级
 def test_degrades_without_jieba(monkeypatch):
     """jieba 不可用时返回原文,不崩溃。"""
