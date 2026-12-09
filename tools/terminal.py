@@ -396,7 +396,28 @@ def _decode_and_clean(raw: bytes | None) -> str:
 #    下次 Popen(cwd=不存在) 会 FileNotFoundError,整个工具报废。
 #    (Hermes 的 issue #17558 就是这个,它用 _resolve_safe_cwd 逐级上溯。)
 _session_cwd: str | None = None
-_CWD_FILE = os.path.join(tempfile.gettempdir(), "dummy-terminal-cwd.txt")
+
+
+def _cwd_file_path() -> str:
+    """cwd 记录文件的路径 —— **按进程隔离**(2026-12-09)。
+
+    ============ 为什么要带 pid ============
+    原来写死 tempfile.gettempdir()/dummy-terminal-cwd.txt,全机共享一个。
+    两个 dummy 同时跑(或 pytest-xdist 开多 worker)时会互相覆盖:
+
+        实测(两个写者交替读写同一文件):
+            worker A 写 /c/aaa 读到 /c/bbb
+            worker B 写 /c/bbb 读到 /c/aaa
+            读到空值 × 多次          ← 20 次里 21 次异常
+
+    后果是偶发的 cwd 串号 —— 一条命令的 cd 生效到另一个会话里,
+    而且难以复现。带 pid 后各进程各写各的。
+
+    为什么用函数而不是模块级常量:测试要能 monkeypatch 它来验证隔离,
+    模块级常量在导入时就定死了。
+    """
+    return os.path.join(tempfile.gettempdir(),
+                        f"dummy-terminal-cwd-{os.getpid()}.txt")
 
 
 def _find_cygpath() -> str | None:
@@ -513,7 +534,7 @@ def _safe_cwd(path: str) -> str:
 def _read_back_cwd() -> str | None:
     """读回命令执行后记录的 cwd(由 _marked_command 写入)。"""
     try:
-        with open(_CWD_FILE, encoding="utf-8") as f:
+        with open(_cwd_file_path(), encoding="utf-8") as f:
             p = f.read().strip()
     except (OSError, FileNotFoundError):
         return None
@@ -541,14 +562,14 @@ def _marked_command(command: str, shell_name: str) -> str:
         return (
             f"{command}\n"
             f"__dummy_rc=$?\n"
-            f'pwd -P > "{_CWD_FILE}" 2>/dev/null || true\n'
+            f'pwd -P > "{_cwd_file_path()}" 2>/dev/null || true\n'
             f"exit $__dummy_rc"
         )
     if shell_name == "cmd":
         # cmd.exe 用 `cd`(无参数)打印当前目录;%ERRORLEVEL% 同理要保
         return (command + chr(13) + chr(10)
                 + "set __DUMMY_RC=%ERRORLEVEL%" + chr(13) + chr(10)
-                + 'cd > "' + _CWD_FILE + '" 2>nul' + chr(13) + chr(10)
+                + 'cd > "' + _cwd_file_path() + '" 2>nul' + chr(13) + chr(10)
                 + "exit /b %__DUMMY_RC%")
     return command
 # ============ 为什么需要它 ============
