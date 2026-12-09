@@ -244,7 +244,7 @@ self_improve.py   Self-improvement (detect/propose/verify/rollback)
 compressor.py     Context compression (L1 folding + L2 incremental summary)
 retention.py      Session archiving / size governance
 skills/           Skill library
-tests/            pytest suite (~900 tests, fully mocked)
+tests/            pytest suite (~1000 tests, fully mocked)
 docs/             Design docs & reports
 ```
 
@@ -266,7 +266,11 @@ development phase (folder order = chronological).
 - Memory system design: `docs/02-phase2-memory/memory-system.md`
 - Full-text search design: `docs/02-phase2-memory/fts-search.md`
 - Regression tests: `python -m pytest tests/ --ignore=tests/manual` (fully
-  mocked, zero API cost)
+  mocked, zero API cost). Serial run is ~150s; for the daily loop use
+  `-n 8 -m "not timing"` (~52s, needs `pytest-xdist`). The 4 tests that
+  assert real elapsed time are marked `timing` and must stay serial —
+  they are excluded from the parallel run, so run the full serial suite
+  before committing.
 
 ## FAQ
 

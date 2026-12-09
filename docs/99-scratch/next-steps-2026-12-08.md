@@ -38,6 +38,9 @@
 
 ### P0：先修已定位的真 Bug（按数据正确性 → 缓存性能 → 工具可靠性排序）
 
+> **状态（2026-12-09）：全部完成。** 5 项均已落地并推送，全量 1007 passed。
+> 实施中有一项结论需要修正 —— 见本节末尾「实测修正」。
+
 目标是**消除跨会话串文与静默索引偏差、恢复自我改进可用性、堵住崩溃与隐性阻塞**。
 
 1. **修复 `session_store.py` 跨会话串文、进程内 FTS 失步与 `search("*")` 崩溃（最高优先级：数据正确性）**
@@ -77,6 +80,32 @@
 5. **修复 `ToolRegistry` 通用超时阻塞与平台硬编码细节**
    - **位置**：`tools/registry.py:203-221`、`prompt.py:195`
    - **改法**：`_run_with_timeout()` 不使用 `with ThreadPoolExecutor(...)` 上下文管理器（避免退出时 `shutdown(wait=True)` 死等卡住的线程），超时时直接 `executor.shutdown(wait=False, cancel_futures=True)` 后抛出 `TimeoutError`；`prompt.py:195` 的 `os_info` 改为按 `sys.platform` 动态描述（不要在 Linux/macOS 下也写死 `Windows via git-bash`）。
+
+#### 实测修正（2026-12-09）
+
+实施 P0-5 时实测了本节开头的性能判断，**主因结论有误**：
+
+| 本文声称 | 实测 |
+|---|---|
+| 单次 terminal 调用 1.8–2.0s | **1.02s** |
+| `cygpath.exe` 是固定开销的一部分 | **0.04s**，可忽略 |
+
+真正的大头在别处。profile `chat()`：
+
+```
+chat()                     1.927s
+ └─ _inject_memories       1.625s
+     └─ search()           1.624s
+         └─ tokenize()     1.610s
+             └─ _get_jieba 0.809s   ← 导入 jieba
+```
+
+`import jieba` 0.61s + 首次 `cut()` 构建前缀词典 0.79s = **每进程约 1.4s**。
+实证：不碰 jieba 的 `test_confidence.py` 20 条 0.08s；碰 jieba 的
+`test_tokenize_search.py` 14 条 3.42s。
+
+**这不是 terminal 的成本，诊断时把它归因到 git-bash 启动是错的。**
+该项未处理（改它要先把 tokenize 做成可注入，会削弱 3 条验证真实分词质量的测试）。
 
 ---
 

@@ -418,17 +418,25 @@ Phase 3 起:    每个 Step 有独立验证报告
 
 ---
 
-## 当前状态（2026-12-07）
+## 当前状态（2026-12-09）
 
 ```
-提交:      215 个
-代码:      ~13,213 行 Python(顶层 10,282 + tools 2,931,不含测试)
-测试:      930 条(929 passed / 1 xfailed)
+提交:      233 个
+代码:      ~13,875 行 Python(顶层 10,866 + tools 3,009,不含测试)
+测试:      1008 条(1007 passed / 1 xfailed)
 工具:      6 个(terminal / read_file / write_file / web_search / web_extract / read_image)
 分支:      main,已与 origin/main 同步
+测试耗时:  串行 ~150s / 并行 8 worker ~52s
 ```
 
 **最近完成**：
+- **P0 全部收口（12-08）**：两套独立实现对比后取长补短，五项全落地——
+  `session_store` 三 bug（跨会话串文 / FTS 写路径失步 / `search("*")` 崩）、
+  Prompt Cache 前缀顺序 + 分段按边界替换、`/improve` 三 bug、
+  `cygpath` 与 bash 配套、工具超时真的提前返回 + 环境信息不写死 Windows
+- **测试提速（12-09）**：165s → 52s（-n 8）。四步：非终端测试换 fake tool（省 63s）、
+  `cwd` 记录文件按进程隔离（顺带修多实例串扰）、超时测试去掉无效等待、
+  计时类测试打 `timing` 标记使其与并行兼容
 - **记忆检索修复（12-07）**：中文改 jieba 分词，2 字词（晋升/唤醒/教案）不再搜不到；
   真实 34 条记忆命中率 **0% → 100%**。记忆条目加 120 字长度上限
 - **记忆注入重构（12-07）**：confidence 改结构算分（不再信模型自评）；
@@ -438,6 +446,13 @@ Phase 3 起:    每个 Step 有独立验证报告
 - **记忆来源标记**：区分「用户明说 / 模型推断 / 来源不明」
 - **预算提醒**：过半时给实际轮次
 - **三个真 bug**：tool 配对按位置判、计划子目录重定向、`/mode` 语义冲突
+
+**已知但未处理**：
+- **jieba 初始化 1.4s/进程**：`import jieba` 0.61s + 首次 `cut()` 构建前缀词典 0.79s。
+  `chat()` 里 `_inject_memories → search → tokenize` 占 1.63s，其中 0.81s 是 jieba。
+  实证：不碰 jieba 的 `test_confidence.py` 20 条 0.08s；碰 jieba 的
+  `test_tokenize_search.py` 14 条 3.42s。**改它要先把 tokenize 做成可注入，
+  会削弱 3 条验证真实分词质量的测试，故未动。**
 
 **未完成**：
 - Phase 4 其余部分（Cron / Gateway / Sub-agent / Plugin）

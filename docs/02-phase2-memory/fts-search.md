@@ -4,10 +4,35 @@
 > 目标:对话历史 + 折叠原文的全文检索,提供 `/search` 命令,
 > 为 Phase 2.4(跨 Session 记忆)提供检索地基。
 
+> ## ⚠️ 2026-12-07 起中文侧已改方案 —— 本文 §3~§5 描述的是旧实现
+>
+> **`fts_zh` 从 trigram 改成了 jieba 分词**(代码见 `text_tokenize.py`、`session_store.py`)。
+>
+> **为什么改**:trigram 的最小匹配单位是 3 个字符,而中文核心词大量是 2 字。
+> 实测 34 条真实记忆、16 个自然提问,**命中率 0%**:
+>
+> ```
+> 晋升(2字)   -> 0 条      职业技能(4字) -> 2 条
+> 电脑(2字)   -> 0 条      晋升政策(4字) -> 1 条
+> 唤醒(2字)   -> 0 条
+> 教案(2字)   -> 0 条
+> ```
+>
+> 本文 §5 提到的"2 字符 LIKE 退化"只能兜住**整条查询恰好 2 字**的情况,
+> 长句里切出来的词仍然是搜不到的。
+>
+> **改后**:`fts_zh` 改存 jieba 分词结果(空格分隔),查询也先分词再拼 OR 表达式。
+> 命中率 0% → 100%。完整实验(含 LoCoMo 698 条中文查询、四方案对比)见
+> `docs/90-research/memory-retrieval-benchmark.md`。
+>
+> 本文保留原样作为**历史记录** —— trigram 方案的设计推理仍然成立,
+> 只是"中文 2 字词"这个前提被实测推翻了。当前行为以代码为准。
+
 > EN TL;DR: SQLite FTS5 dual-table search — `fts_en` (porter tokenizer, for
-> English/numbers, word-level + stemming + prefix) and `fts_zh` (trigram, for
-> Chinese, any ≥3-char substring). Query routed by CJK presence; 2-char
-> Chinese queries degrade to LIKE. Index scope: `messages.content` (post-fold)
+> English/numbers, word-level + stemming + prefix) and `fts_zh` (**jieba word
+> segmentation since 2026-12-07; was trigram, which could not match 2-char
+> Chinese words — measured 0% hit rate on real memories**). Query routed by
+> CJK presence; both sides are word-level now. Index scope: `messages.content` (post-fold)
 > + `tool_result_archive.content` (folded originals). Rebuild-on-search (data
 > is small). CLI: `/search`.
 

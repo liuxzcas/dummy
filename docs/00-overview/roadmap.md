@@ -50,10 +50,10 @@
 | 子阶段 | 状态 | 说明 |
 |--------|------|------|
 | 2.1 环境配置 | ✅ | `DUMMY_API` / `DUMMY_AGENT_BASE_URL` / `.env` 自动加载 |
-| 2.2 Context 压缩 | ✅ | 两级压缩（ToolResult 折叠 + 增量摘要）、质量门 8/8、真实冒烟 5/5 — [context-compression.md](./context-compression.md) |
-| 2.3 Session 持久化与全文搜索 | ✅ | SQLite 持久化、`/resume` `/sessions`、FTS5 双表（英文词干 + 中文 trigram）`/search` — [fts-search.md](./fts-search.md) |
-| 2.4 跨 Session 记忆 | ✅ | 方案 4 定稿：全量常驻注入 + 历史 FTS 兜底，T5 28/30 = 93% — [memory-system.md](./memory-system.md) |
-| 综合测试集 | ✅ | T1-T4 pytest 72 项全绿 + T5 LongMemEval 真实模型 30 题 93% — [phase2-test-suite.md](./phase2-test-suite.md) |
+| 2.2 Context 压缩 | ✅ | 两级压缩（ToolResult 折叠 + 增量摘要）、质量门 8/8、真实冒烟 5/5 — [context-compression.md](../02-phase2-memory/context-compression.md) |
+| 2.3 Session 持久化与全文搜索 | ✅ | SQLite 持久化、`/resume` `/sessions`、FTS5 双表（英文词干 + **中文 jieba 分词**，2026-12-07 由 trigram 改来）`/search` — [fts-search.md](../02-phase2-memory/fts-search.md) |
+| 2.4 跨 Session 记忆 | ✅ | 方案 4 定稿：全量常驻注入 + 历史 FTS 兜底，T5 28/30 = 93% — [memory-system.md](../02-phase2-memory/memory-system.md) |
+| 综合测试集 | ✅ | T1-T4 pytest 72 项全绿 + T5 LongMemEval 真实模型 30 题 93% — [phase2-test-suite.md](../02-phase2-memory/phase2-test-suite.md) |
 
 > 关键决策沉淀：两级压缩 L1/L2 分工与有损边界、FTS 双表方案、记忆方案 4（四轮实验 63%→93%，见 memory-system.md）、工具确认与 /p 打断（docs/experiences/tool-interrupt-star.md）
 
@@ -65,11 +65,11 @@
 
 | 子步骤 | 状态 | 说明 |
 |--------|------|------|
-| 研究定稿 | ✅ | 方法论（工程实践 > SOTA）、三能力域、安全协议（§3.4）、量化评估（§3.5）、workspace 机制、三库边界 — [phase3-research.md](./phase3-research.md) |
-| Step 1 技能机制 | ✅ | SKILL.md（原子+工作流）、system 索引注入、/skills 命令 — 真机验证（综述链路完整）[phase3-step1-verification.md](./phase3-step1-verification.md) |
-| Step 2 技能创建 | ✅ | create-skill 元技能自举、validate_skill 校验 — 真机验证（创建闭环）[phase3-step2-verification.md](./phase3-step2-verification.md) |
+| 研究定稿 | ✅ | 方法论（工程实践 > SOTA）、三能力域、安全协议（§3.4）、量化评估（§3.5）、workspace 机制、三库边界 — [phase3-research.md](../03-phase3-learning/phase3-research.md) |
+| Step 1 技能机制 | ✅ | SKILL.md（原子+工作流）、system 索引注入、/skills 命令 — 真机验证（综述链路完整）[phase3-step1-verification.md](../03-phase3-learning/phase3-step1-verification.md) |
+| Step 2 技能创建 | ✅ | create-skill 元技能自举、validate_skill 校验 — 真机验证（创建闭环）[phase3-step2-verification.md](../03-phase3-learning/phase3-step2-verification.md) |
 | Step 3 错误学习 | ✅ | lessons 独立库、纠正/工具错误即时反思、按需注入 ≤5、/lessons（三库边界 §8） |
-| Step 4 自我改进 | ✅ | /improve 闭环（检测→提案→批准→修改→验证→回退）、安全五道防线、改进记录 — [phase3-step4-manual-test.md](./phase3-step4-manual-test.md) |
+| Step 4 自我改进 | ✅ | /improve 闭环（检测→提案→批准→修改→验证→回退）、安全五道防线、改进记录 — [phase3-step4-manual-test.md](../03-phase3-learning/phase3-step4-manual-test.md) |
 | Step 5 Curator | ✅ | 教训**适用条件**(applies_when:模型生成,注入时展示供模型判断) + **退役机制**(`/lessons retire\|restore`,默认不注入) + 计数判据修正(只记检索命中,不含保底填充) —— 2026-10-16 |
 
 > 关键决策沉淀：工程实践 > SOTA 论文（PlugMem 15/30 vs Hermes 93% 实证）、
@@ -82,9 +82,9 @@
 
 | 子步骤 | 状态 | 说明 |
 |--------|------|------|
-| **Step 1 计划与判据** | ✅ **已完成** | 开工前写 `garage/_plan_<sid8>.md`（目标/读到的/推断/步骤，每步带判据）；收尾把计划摆回模型眼前。`write_file(plan=True)` / `read_file(plan=True)` 专用模式，路径与文件名由工具决定 — [phase4-step1-plan-criteria-design.md](./phase4-step1-plan-criteria-design.md)、[实现报告](./phase4-implementation-report.md) |
+| **Step 1 计划与判据** | ✅ **已完成** | 开工前写 `garage/_plan_<sid8>.md`（目标/读到的/推断/步骤，每步带判据）；收尾把计划摆回模型眼前。`write_file(plan=True)` / `read_file(plan=True)` 专用模式，路径与文件名由工具决定 — [phase4-step1-plan-criteria-design.md](../07-phase4-proactive/phase4-step1-plan-criteria-design.md)、[实现报告](../07-phase4-proactive/phase4-implementation-report.md) |
 | **Step 1b 推断检查点** | ✅ **已完成** | 计划里出现「推断」时，在第一个工具间隙摆到用户眼前。A 模式（标注不阻塞）/ B 模式（标注并等待）可运行时切换：`--mode=b`、`/mode a\|b`、GUI `subscribe()` |
-| **Step 2 记忆注入** | ✅ **已完成** | 检索层：中文 jieba 分词（命中率 0%→100%）。注入层：三道闸门（绝对质量/相关性/置信度＋近似重复）+ 预算作上限，confidence 改结构算分（来源/命中/时效，模型自评只当弱先验）。实测 7/7 判定正确，无关提问注入 0 条 — [设计文档](./phase4-step2-memory-injection-design.md) |
+| **Step 2 记忆注入** | ✅ **已完成** | 检索层：中文 jieba 分词（命中率 0%→100%）。注入层：三道闸门（绝对质量/相关性/置信度＋近似重复）+ 预算作上限，confidence 改结构算分（来源/命中/时效，模型自评只当弱先验）。实测 7/7 判定正确，无关提问注入 0 条 — [设计文档](../07-phase4-proactive/phase4-step2-memory-injection-design.md) |
 | 兜底提醒 | ⏸ 讨论未实现 | "该写没写计划"的事后提醒 |
 | Cron 调度 | 待做 | 定时任务，如"每天早上 9 点检查服务器状态" |
 | Gateway | 待做 | 接入 Telegram / Discord / 邮件等多消息平台 |

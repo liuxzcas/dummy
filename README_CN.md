@@ -195,7 +195,7 @@ self_improve.py   自我改进(检测/提案/验证门/回退)
 compressor.py     上下文压缩(L1 折叠 + L2 增量摘要)
 retention.py      会话归档与体积治理
 skills/           技能库
-tests/            pytest 测试套件(~900 项,全 mock 零成本)
+tests/            pytest 测试套件(~1000 项,全 mock 零成本)
 docs/             设计文档与报告
 ```
 
@@ -212,7 +212,10 @@ docs/             设计文档与报告
 - 设计研究:`docs/03-phase3-learning/phase3-research.md`
 - 记忆系统设计:`docs/02-phase2-memory/memory-system.md`
 - 全文搜索设计:`docs/02-phase2-memory/fts-search.md`
-- 回归测试:`python -m pytest tests/ --ignore=tests/manual`(全 mock 零成本)
+- 回归测试:`python -m pytest tests/ --ignore=tests/manual`(全 mock 零成本)。
+  串行约 150 秒;日常开发用 `-n 8 -m "not timing"` 约 52 秒(需装 `pytest-xdist`)。
+  4 条断言真实耗时的测试打了 `timing` 标记、不能并行 —— 它们被排除在并行之外,
+  所以提交前仍要跑一次完整的串行全量。
 
 ## 常见问题
 
