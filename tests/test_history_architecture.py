@@ -78,6 +78,14 @@ from conftest import _Msg, _TC, ScriptedLLM  # noqa: E402
 from session_store import SessionStore  # noqa: E402
 from tools import create_default_registry  # noqa: E402
 
+# ============ 本文件的工具调用不真跑 shell(2026-12-09) ============
+# 这些测试只关心工具循环 / 打断 / 历史配对,不关心命令输出。
+# 真跑 git-bash 每条要 1.02 秒(Windows 冷启动),纯浪费。
+# 替身见 tests/conftest.py::install_fake_terminal —— 它保留 command 参数,
+# 所以断言"调用方传了什么"依然有效。
+pytestmark = pytest.mark.usefixtures("fast_tools")
+
+
 TWO_CALLS = {"role": "assistant", "content": None, "tool_calls": [
     {"id": "call_00_a", "type": "function",
      "function": {"name": "read_file", "arguments": '{"path":"a.txt"}'}},
