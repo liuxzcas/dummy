@@ -19,7 +19,7 @@
 
 | 文件夹 | 阶段 | 时间 | 主题 | 文档数 |
 |---|---|---|---|---|
-| [`00-overview/`](#00-overview) | 总览 | — | 设计总文档、路线图、演进史 | 6 |
+| [`00-overview/`](#00-overview) | 总览 | — | 设计总文档、路线图、演进史、SRS / MG / MIS | 9 |
 | [`02-phase2-memory/`](#02-phase2-memory) | Phase 2 | 07-28 ~ 08-13 | 会话持久化 / Context 压缩 / FTS 搜索 / 跨 session 记忆 | 7 |
 | [`03-phase3-learning/`](#03-phase3-learning) | Phase 3 | 08-13 ~ 08-25 | 技能系统 / 错误学习 / 自我改进闭环 | 4 |
 | [`04-hardening/`](#04-hardening) | **架构反转期** ★ | 09-03 ~ 09-16 | 判断权还给模型、历史层选型、冲突审计 | 5 |
@@ -41,6 +41,9 @@
 | **总体设计**（判断的归属、四层架构） | `00-overview/design.html`（中文 `design-zh.html`） |
 | **路线图 / 后续计划** | `00-overview/roadmap.md` |
 | **开发脉络**（为什么这么走） | `00-overview/development-history.md` |
+| **系统需求规格（SRS）** | `00-overview/system-requirements.md` |
+| **模块指南（MG）**（36 模块分层与职责） | `00-overview/module-guide.md` |
+| **模块接口规格（MIS）**（签名/Schema/契约） | `00-overview/module-interface-specification.md` |
 | 上下文压缩怎么做 | `02-phase2-memory/context-compression.md` + `phase2.2_plan.md` |
 | 记忆系统 | `02-phase2-memory/memory-system.md`、`cross-session-memory.md` |
 | 搜索（FTS5） | `02-phase2-memory/fts-search.md` |
@@ -70,6 +73,9 @@
 - `development-history.md` —— **演进史**（推荐先读这个）
 - `design.html` / `design-zh.html` —— 总设计文档（中英双版，含 §2「判断的归属」）
 - `roadmap.md` —— 路线图（Phase 划分与决策点）
+- `system-requirements.md` —— **系统需求规格（SRS）**：FR-1~FR-7、NFR-1~NFR-5 与外部边界
+- `module-guide.md` —— **模块指南（MG）**：按信息隐藏原则划分 M1–M6 六层（全量 36 模块）与可追溯矩阵
+- `module-interface-specification.md` —— **模块接口规格（MIS）**：导出签名、数据结构、SQLite Schema 与契约细节
 - `design-phase0.html` / `design-phase0-zh.html` —— 最初的原型设计（已归档）
 
 ### 02-phase2-memory
