@@ -1,7 +1,12 @@
 # Dummy Agent 全面体检与近期工作建议（2026-12-08）
 
 > **目的**：面向“学习 AI Agent 工程实践”与“打造趁手个人助理”双重目标，对当前代码库、文档与实测运行状态做一次系统体检，并给出可直接落地的近期行动清单。
-> **测试基准**（2026-12-08 复核，commit `d29031b`）：`python -m pytest tests/ --ignore=tests/manual -q` → **973 passed, 1 xfailed**（沙箱环境下因受限环境曾出现 2 条终端 cwd/cygpath 测试失败，本机正常终端环境下全绿）。
+>
+> **测试基准**（**2026-12-11 复核**，commit `7f0ff46`）：`python -m pytest tests/ --ignore=tests/manual -q` → **1007 passed, 1 xfailed**（串行 ~150s；并行 `-n 8 -m "not timing"` ~52s）。
+> 原文写的是（2026-12-08，`d29031b`）973 passed —— P0 与测试提速完成后已失效，此处更新。
+>
+> **本文件的状态**：P0 全部完成（见 §三）。P1/P2 仍为待办，其中数条仍未动。
+> 另有一处本文自身的判断被实测推翻，见 §二 的「勘误」。
 
 ---
 
@@ -12,10 +17,28 @@
 2. **数据与实验驱动的迭代纪律**：例如用中文版 LoCoMo（698 条纯文本查询）+ 34 条真实记忆证伪 FTS5 `trigram` 的中文 2 字词盲区，切换至 `jieba` 分词（`text_tokenize.py`）；用真实查询标定 `bm25 / log(N+1)` 门槛与三道闸门（`memory_select.py`、`confidence.py`）。
 3. **扎实的底层防御**：`repair_tool_pairing()` / `close_interrupted_tool_sequence()` 单点收口、`terminal.py` + `tasks.py` 跨平台进程树强杀与 `read1()` 管道防死锁、`read_image.py` 图片落盘不入库等。
 
-### 1.2 当前主要短板
-1. **若干已定位的真 Bug**：集中在中文 FTS 跨会话串文、写路径不同步 FTS、`search("*")` 异常崩溃、Prompt Cache 前缀顺序击穿、动态分段注入边界隐患、`/improve` 源码缺失与模块路径导入失败、`ToolRegistry` 假超时阻塞，以及 `cygpath` 对 `PATH` 的隐性依赖。
-2. **结构膨胀与交互延迟**：`core.py`（2370 行）与 `session_store.py`（1567 行）已大幅超过 `docs/99-scratch/architecture-review.md` 设定的 1500 行警戒线；每轮前同步串行 LLM 调用 `expand_query()` + 全链路非流式输出 + 禁用并发只读工具，导致交互体感偏慢。
-3. **距离“趁手个人助理”的生态与主动性缺口**：仍停留在“单机同步 CLI 脚本”形态，缺流式渲染、缺 MCP/外部服务接入、缺定时调度（Cron）与后台长任务主动汇报。
+### 1.2 当前主要短板（2026-12-11 更新）
+
+> 原文这里列了 8 个“已定位的真 Bug”，**12-08 已全部修完并推送**（P0，见 §三）。
+> 下面换成本轮做完之后仍然存在的短板。
+
+1. ~~若干已定位的真 Bug~~ —— **已全部修复**。跨会话串文、FTS 写路径失步、
+   `search("*")` 崩溃、Prompt Cache 顺序击穿、分段注入边界、`/improve` 三 bug、
+   ToolRegistry 超时不生效、`cygpath` 隐性依赖 `PATH`，12-08 清零。
+   实施细节见 §三 与 `docs/00-overview/development-history.md` 的 12-08 一节。
+2. **结构膨胀与交互延迟**（未动）：
+   - `core.py` **2372 行**、`session_store.py` **1615 行**，
+     均已超过 `architecture-review.md` 设的 1500 行警戒线
+   - 每轮前同步串行调用 `expand_query()`（`core.py:1928`）——
+     一次真 LLM 往返，仍在热路径上
+   - 全链路非流式输出、禁用并发只读工具
+3. **jieba 初始化 1.4s/进程**（本轮实测发现）：
+   `import jieba` 0.61s + 首次 `cut()` 建前缀词典 0.79s。
+   `chat()` 里 `_inject_memories → search → tokenize` 占 1.63s，其中 0.81s 是它。
+   **没动**，理由见 §三「实测修正」。
+4. **距离“趁手个人助理”的生态与主动性缺口**：
+   仍停留在“单机同步 CLI 脚本”形态，缺流式渲染、缺 MCP/外部服务接入、
+   缺定时调度（Cron）与后台长任务主动汇报。
 
 ---
 
@@ -30,7 +53,31 @@
 | `docs/90-research/knowledge-graph-memory-survey.md` | `arXiv:2601.01280` / `2026.acl-long.1232` (*Does Memory Need Graphs?*) | **真实存在**，`DescGraph 0.661→0.766`、`SimGraph 0.706→0.604` 指标属实；但同文档对 Zep 检索延迟写了两处不同数值（第 30 行约 300ms、第 87 行 `<200ms`） | “小规模单用户先别上图谱”结论成立，引用次要数据时需回查原文 |
 | `docs/90-research/memory-research.md` | `PlugMem (arXiv:2603.03296, ICML 2026)`、`Mem0 (2504.19413)`、`Zep (2501.13956)`、Hermes 三层记忆架构 | **论文与架构真实**；但该文档曾把 Hermes 的 `FTS5 trigram` 当作“中文全文搜索的现成答案” | **典型反例**：纸面调研照搬在中文场景直接 0% 命中，已被 `memory-retrieval-benchmark.md` 实测证伪 |
 | `docs/05-cross-platform/agent-concurrency-interrupt-survey.md` | `openai/codex #13976`、`Live-SWE-agent (45.8%)`、`claude-code-from-source.com` | **真实存在** | 注意 `claude-code-from-source.com` 属于社区基于源映射的第三方逆向分析，只能借鉴思路，不能当官方稳定 API |
-| `requirements.txt:11-15` | 声称 `openai 3.x` 全系依赖 `httpx2`（特注“包名是 httpx2，不是 httpx”） | **事实错误（包名混淆）**，实际是 `httpx` 与旧版 `brotli < 1.2.0` 的 `process(..., output_buffer_limit=...)` 兼容问题 | 保留版本上界约束即可，后续排查时修正该注释避免误导 |
+| `requirements.txt:11-15` | 声称 `openai 3.x` 全系依赖 `httpx2`（特注“包名是 httpx2，不是 httpx”） | ~~事实错误（包名混淆）~~ **→ 勘误：这条判错了，注释是对的。见下方「勘误」** | 保留原注释，不要改 |
+
+### 勘误（2026-12-11）：`httpx2` 不是笔误
+
+上面最后一行原来写「**事实错误（包名混淆）**，实际是 `httpx` 与旧版
+`brotli` 的兼容问题」。**这个判断是错的。**
+
+实测：
+
+```
+$ pip index versions openai        → 最新 3.66.0
+$ openai 3.22.0 的 PyPI 元数据:
+    requires_dist → ['httpx2<3,>=2.12.0']     ← 就是 httpx2
+$ pip show httpx2
+    Name: httpx2   Version: 2.18.0
+    Homepage: https://github.com/pydantic/httpx2
+    Summary: The next generation HTTP client.
+```
+
+`httpx2` 是 **pydantic 组织维护的真实包**（`httpx` 的下一代），
+openai 3.x 确实依赖它。而本地装的 openai 1.97.1 依赖的是 `httpx<1,>=0.23.0` ——
+**两个版本的依赖不是同一个包**，所以"包名混淆"的说法站不住。
+
+`requirements.txt` 里那段注释（为什么把 openai 上界卡在 `<2`）**是正确的，
+应保留原样**。原先"后续排查时修正该注释"的建议作废。
 
 ---
 
@@ -111,28 +158,61 @@ chat()                     1.927s
 
 ### P1：降低等待延迟 & 治理架构膨胀（建议 1～2 周）
 
+> **状态（2026-12-11）：四项全部未动。** 本轮只做了 P0 和测试提速
+> （测试提速是 P1 之外的事，见 `development-history.md` 12-09 一节）。
+
 目标是**让日常对话从“卡顿批处理”变成“流畅即时交互”，并把核心模块重新拉回可维护尺寸**。
 
-1. **消除每轮必发的一次同步 LLM 往返（立竿见影降延迟）**
-   - **位置**：`core.py:1920-1949`（`_retrieve_history_evidence` 调用 `expand_query`）
+1. **消除每轮必发的一次同步 LLM 往返（立竿见影降延迟）** ⏳ 未动
+   - **位置**：`core.py:1928`（`_retrieve_history_evidence` 调用 `expand_query`）
    - **建议**：当前已切换为 `jieba` 词级分词，直接用原问句即可完成多词 OR 检索。先跑零 LLM 开销的本地 FTS；仅当常规记忆和本地历史 FTS 均无命中（或用户明确在追溯远期上下文）时，才触发 `expand_query()` 兜底。
-2. **引入流式输出（Streaming）**
+   - **补充（2026-12-11 实测）**：这条的收益可能比想象中大。
+     `chat()` 基线 1.93s，其中 `_inject_memories → search → tokenize` 占 1.63s。
+     若把 `expand_query` 去掉，还要再省一次往返。
+2. **引入流式输出（Streaming）** ⏳ 未动
    - **位置**：`llm.py`、`ui.py`、`core.py`
    - **建议**：在 `LLMClient` 增加 `stream=True` 支持，边收边输出 `reasoning_content` 与正式回复文本（同时累积 `tool_calls` 增量分片与 `usage`），大幅降低长推理与长回复时的体感卡顿；保持 `SilentRenderer` / 测试模式仍可拿完整结果。
-3. **对 `core.py` 和 `session_store.py` 做克制的定向拆分**
-   - **现状**：`core.py` 已达 2370 行、`session_store.py` 达 1567 行，不宜再继续往里堆新功能（尤其是即将接入 Cron / Gateway / MCP）。
+   - **核实**：`llm.py` 里目前无任何 `stream` 相关代码。
+3. **对 `core.py` 和 `session_store.py` 做克制的定向拆分** ⏳ 未动
+   - **现状（2026-12-11 实测）**：`core.py` **2372 行**（`_inject_*` 相关还有 34 处引用）、
+     `session_store.py` **1615 行**。`injections.py` / `interrupt.py` 均未创建。
+     不宜再继续往里堆新功能（尤其是即将接入 Cron / Gateway / MCP）。
    - **建议切分方案**（保持单向依赖、不伤及现有测试入口）：
      - 从 `core.py` 拆出 `injections.py`（system 各段注入与缓存排序）和 `interrupt.py`（`_InterruptListener` + `/p` 检查点收集）；将 `/improve` 的完整闭环编排迁回 `self_improve.py`。
      - `SessionStore` 抽统一连接上下文辅助函数（确保所有方法均有 `try/finally` 关闭连接并设置 `busy_timeout`），并评估按表拆分 Repository/Mixin。
-4. **激活 `retention.py` 并清理本地体积膨胀**
-   - `retention.py` 已写好但无生产调用入口：建议在 `main.py` 加入 `/archive`（先 preview `plan()`，确认后执行 `apply=True`），并清理 `garage/` 下累计约 **1.31 GB** 的旧库备份/损坏文件。
-   - 顺手对齐小处文档漂移（如 `docs/README.md` 与 `interrupt-semantics-plan.md` 的实施状态、修正 `requirements.txt` 中的 `httpx2` 笔误）。
+4. **激活 `retention.py` 并清理本地体积膨胀** ⏳ 未动
+   - `retention.py` 已写好但无生产调用入口（`main.py` / `core.py` 里 grep 无引用）：
+     建议在 `main.py` 加入 `/archive`（先 preview `plan()`，确认后执行 `apply=True`）。
+   - **`garage/` 现为 1.4 GB**（原文写 1.31 GB），大头是三个旧库备份：
+
+     | 文件 | 体积 |
+     |---|---|
+     | `session.db.bak_before_img_export` | 597 MB |
+     | `session.db.bak_20261118_165605` | 375 MB |
+     | `session.db.corrupted_20261201` | 342 MB |
+
+     其中 `corrupted_20261201` 是 12-01 图片撑爆那次事故的残留，确认无用后可删。
+   - 顺手对齐小处文档漂移 —— **本轮已处理**：
+     `docs/README.md` 的计数与时间跨度、`roadmap.md` 的 11 个失效链接、
+     `fts-search.md` 的 trigram 过时描述、`requirements.txt` 的 `httpx2` 注释
+     （经核实**是正确的，不需要改**，见 §二 勘误）。
+   - **另一处待核实的文档漂移**：`docs/04-hardening/interrupt-semantics-plan.md`
+     仍标着「状态：**待评审**（未动手改代码）」，但 `core.py:1007-1060`
+     已经能看到相关的占位/补全逻辑，且 `core.py:1852` 有 `status: "interrupted"`。
+     **这个方案的完整落地程度本次没有核实清楚**（四状态枚举 `executed /
+     interrupted / skipped / unknown` 在代码里没有对应定义）——
+     下次动这块前应先确认，不要直接采信文档里的"待评审"。
 
 ---
 
 ### P2：补齐“趁手个人助理”的核心能力（按高频场景渐进落地）
 
-建议结合你自己的日常使用高频场景（如教案/课件处理、文献整理、日常提醒、多设备触发），按以下顺序推进，避免重演大而无用的抽象：
+> **状态（2026-12-11）：全部未动。**
+> 核实：`prompt.py` / `tools/registry.py` 里没有 `isParallelSafe` 之类的并发分区；
+> 全库无 MCP 相关代码；`input_source.py:78` 有 `QueueSource` 类但未与
+> `ui.run_in_terminal` 合流；无 Cron 模块。
+
+建议结合你自己的日常使用高频场景（如教案/课件处理、文献整理、日常提醒、多设备触发），按以下顺序推进，避免重演大而无用的抽象。
 
 1. **只读工具并发安全执行**
    - 参考 `docs/05-cross-platform/agent-concurrency-interrupt-survey.md` 的 `isParallelSafe` 分区思路，放开 `prompt.py` 中“一次只能调一个工具”的硬限制：当批次内仅包含只读工具（`read_file`、`read_image`、`web_search`、`web_extract`）时允许并发执行；涉及 `write_file` 或 `terminal` 默认保守串行。这能明显减少多文件检索和网页调研时的轮次消耗。
@@ -143,3 +223,46 @@ chat()                     1.927s
    - 在此基础上做一版极简 **Cron + 主动汇报**（例如本地定时任务表 + 桌面/邮件/Webhook 推送通道），把项目从“被动问答脚本”真正变成“能主动替你盯事的个人助理”。
 4. **记忆与技能的生命周期整理**
    - 为 `/memories` 增加过期清理、合并超长旧条目（`phase4-step2-memory-injection-design.md` §8.5 提到的 5 条 355 字存量记录拆分）和按类别浏览命令，防止随着日常使用几个月后记忆质量退化。
+
+---
+
+## 四、本轮实际做了什么（2026-12-08 ~ 12-11）
+
+| 时间 | 内容 | 对应本文件 |
+|---|---|---|
+| 12-08 | **P0 五项全部修复并合并** | §三 P0 |
+| 12-09 | **测试提速** 165s → 52s（-n 8） | 本文件未提（方向不同） |
+| 12-09~11 | **文档漂移修复** 7 处 | §三 P1-4 的一部分 |
+| — | P1 四项、P2 四项 | **全部未动** |
+
+### 测试提速（本文件没写，但值得记）
+
+本文件的性能分析只关注“为什么单条测试慢”，没考虑**并行**。
+实测四步：
+
+| 步骤 | 做法 | 效果 |
+|---|---|---|
+| 1 | 非终端测试换 fake tool（`conftest.fast_tools`） | 93.5s → 30.4s |
+| 2 | `cwd` 记录文件按进程隔离（带 pid） | 顺带修多实例串扰 |
+| 3 | 超时测试：`timeout=3→1`、固定 sleep 改轮询、参数校验打桩 | 41.6s → 33.6s |
+| 4 | 计时类测试打 `timing` 标记，与 xdist 并行兼容 | -n 8 连跑三次稳定 |
+
+**方案 4 有个本文件没预见的坑**：计时类测试（断言"N 秒内必须返回"）
+与并行不兼容 —— 多 worker 抢 CPU 会让断言假失败。
+实测 `-n 8` 连跑 3 次：1003 passed / 1 failed / 2 failed。
+必须先打 `timing` 标记隔离，否则"测试随机红"比慢更糟。
+
+### 文档漂移修复清单
+
+| 文档 | 问题 |
+|---|---|
+| `fts-search.md` | 整份还在描述 trigram 方案（代码已改 jieba） |
+| `roadmap.md` | 11 个相对链接失效（`./xxx.md` 应为 `../xx/xxx.md`） |
+| `roadmap.md` | Phase 3/4 已完成却挂在「规划中」下 |
+| `docs/README.md` | 3 处文档计数错误、2 处时间跨度过时 |
+| `cross-session-memory.md` | `fts_zh(trigram)` 未更新 |
+| `architecture-review.md` | 行数快照停在 2026-08-21 |
+| `development-history.md` | 阶段 6 时间跨度 + 缺 12-08/09 记录 |
+
+`requirements.txt` 的 `httpx2` 注释**经核实是正确的，未改**（见 §二 勘误）。
+
