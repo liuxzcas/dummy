@@ -200,14 +200,44 @@ def truncation_message(tool_name: str, raw: str, partial_path: str | None,
 
 
 def guard(tool_name: str, raw: str, parsed: dict | None,
-          missing: list[str] | None = None) -> str | None:
+          missing: list[str] | None = None,
+          parse_strategy: str | None = None) -> str | None:
     """统一入口:判断是否需要保全,返回给模型的提示串;不需要则返回 None。
 
     调用方(core)在 _parse_tool_arguments 之后、dispatch 之前调一次。
     命中时累加连续截断计数;工具成功执行后由调用方 reset_streak() 清零。
+
+    ============ 为什么看 parse_strategy 而不是只看 raw 形态(2026-12-12) ============
+    原来唯一的判据是 looks_truncated(raw) —— 数引号奇偶和花括号平衡。
+    但那是**猜**:它不知道 JSON 到底解析成没成功。
+
+    实测的误判(12 个场景里 3 个):json.loads 明明成功了,却被判截断 ——
+
+        正文「多余 } 括号」        解析成功 → looks_truncated=True  ✗
+        正文「{{ item.name }」     解析成功 → looks_truncated=True  ✗
+        正文「body { color: red;」 解析成功 → looks_truncated=True  ✗
+
+    共同点:正文里花括号总数不配平。写模板、正则、CSS 说明、讲花括号的文字
+    都会踩。后果是**工具不执行、文件不落盘**,模型还收到一条"参数被截断"的
+    假消息 —— 它会去"重写",而不是怀疑这个判定。
+
+    ============ 修法:解析成功就是结构完整,不需要猜 ============
+    parse_strategy:
+        "json"  —— 标准 json.loads 成功,结构必然完整 → 直接放行
+        "json5" —— 容错解析成功(单引号/尾逗号等),结构也完整 → 直接放行
+        "regex" —— 正则兜底。**只有这条路才真的可能在读半截内容**
+        None    —— 调用方没传(老调用方式)。保持原行为,只用启发式。
+
+    ============ 这个判据的固有局限(不是本次能解决的) ============
+    模型可能输出**语法完整但语义截断**的 JSON —— 比如内容写到一半,
+    `"}` 提前闭合了。这种情况 json.loads 也成功,本函数会放行。
+    两者都发现不了,只能靠 max_tokens 监控或 finish_reason 检查(另一项待办)。
     """
     global _truncation_streak
     if tool_name not in TOOLS_WITH_PARTIAL:
+        return None
+    # 解析已经成功 = 结构完整,不用再猜
+    if parse_strategy in ("json", "json5"):
         return None
     if not raw or not looks_truncated(raw):
         return None

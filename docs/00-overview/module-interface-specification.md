@@ -115,7 +115,7 @@
 | `looks_truncated` | `(raw: str) -> bool` | 检查原始工具参数 JSON 串括号平衡与未闭合引号，识别 `max_tokens` 截断。 |
 | `save_partial` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None) -> str \| None` | 针对 `TOOLS_WITH_PARTIAL={'write_file'}` 提取正文草稿（跳过 `EDGE=200` 边界防误截）存至 `garage/_partial_*.txt`，上限 `MAX_PARTIALS=20` 份并滚动清理旧文件。 |
 | `truncation_message` | `(tool_name: str, raw: str, partial_path: str \| None, missing: list[str] \| None = None, streak: int = 1) -> str` | 构造可恢复引导消息；连续截断 `streak >= REPEAT_HINT_THRESHOLD(2)` 时升级强提示要求分段写入。 |
-| `guard` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None) -> str \| None` | 仅当判定截断时落盘草稿并返回引导消息；非截断返回 `None`。 |
+| `guard` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None, parse_strategy: str \| None = None) -> str \| None` | 仅当判定截断时落盘草稿并返回引导消息；非截断返回 `None`。**〔2026-12-12〕`parse_strategy` 为 `"json"`/`"json5"` 时直接返回 `None`** —— 解析已成功即结构完整，不再用 `looks_truncated()` 启发式；只有 `"regex"`（正则兜底）或未传（`None`，兼容旧调用）才走启发式判定。 |
 | `reset_streak` | `() -> None` | 清零连续截断计数器（每轮或成功调用后调用）。 |
 
 ---

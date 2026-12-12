@@ -68,7 +68,7 @@ flowchart TD
 | 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
 |---|---:|---|---|
 | `tool_guardrails.py` | 333 | 重复工具调用签名归一化与连错旁注规则 | 通过 `canonical_tool_args()` 计算 SHA-256 生成 `ToolCallSignature(tool_name, args_hash)`，配置封装于 `GuardrailConfig`（默认 `exact_failure_report_after=6`、`no_progress_report_after=6`，区分 `IDEMPOTENT_TOOLS` 与 `MUTATING_TOOLS`）。`ToolCallGuardrailController.after_call()`（未传 `failed` 时调 `lessons.is_tool_error()`）统计相同签名重复/连错，产出 `GuardrailDecision` 并通过 `build_report()` / `append_guidance()` 附加观察旁注引导模型换路，**不直接硬拦截执行**；每轮 `reset_for_turn()` 清零，不跨轮连坐。 |
-| `arg_guard.py` | 216 | 不完整 JSON 工具参数截断识别与草稿落盘 | `looks_truncated()` 检查括号平衡与未闭合引号识别 `max_tokens` 截断。对 `TOOLS_WITH_PARTIAL={'write_file'}` 调用 `save_partial()`（跳过前后 `EDGE=200` 边界防误截）落盘至 `garage/_partial_*.txt`（上限 `MAX_PARTIALS=20` 份滚动清理）；连续截断达 `REPEAT_HINT_THRESHOLD=2` 次时，在 `truncation_message()` 中升级强提示要求分段写入。 |
+| `arg_guard.py` | 216 | 不完整 JSON 工具参数截断识别与草稿落盘 | `looks_truncated()` 检查括号平衡与未闭合引号识别 `max_tokens` 截断。对 `TOOLS_WITH_PARTIAL={'write_file'}` 调用 `save_partial()`（跳过前后 `EDGE=200` 边界防误截）落盘至 `garage/_partial_*.txt`（上限 `MAX_PARTIALS=20` 份滚动清理）；连续截断达 `REPEAT_HINT_THRESHOLD=2` 次时，在 `truncation_message()` 中升级强提示要求分段写入。<br>**〔2026-12-12 修〕`guard()` 增加 `parse_strategy` 参数**：传 `"json"`/`"json5"`（标准或 json5 解析成功）时直接放行，不再用 `looks_truncated()` 启发式猜。原因是启发式把**合法参数**判成截断——实测 12 个场景 3 个误判（正文含不配平花括号，写模板/正则/CSS 时常见），后果是工具不执行、文件不落盘。只有 `"regex"`（正则兜底）才保留截断判定。不传该参数时退回旧行为。 |
 
 ---
 

@@ -70,6 +70,35 @@
 正确的开关不是内容形态，而是解析路径：只有走了正则兜底（策略 3）才需要 guard，
 标准 JSON 解析成功就等于结构完整。
 
+> **✅ 2026-12-12 已修**（本条判断属实，实测坐实，修法与你提的一致）
+>
+> 实测 12 个正文场景，**3 个误判** —— 全是 `json.loads` 成功却判截断：
+>
+> | 正文 | 解析 | 旧判定 |
+> |---|---|---|
+> | `多余 } 括号` | 成功 | **截断 ✗** |
+> | `{{ item.name }` | 成功 | **截断 ✗** |
+> | `body { color: red;` | 成功 | **截断 ✗** |
+>
+> 共同点：花括号总数不配平。写模板 / 正则 / CSS 说明 / 讲花括号的文字都会踩。
+>
+> **修法：按你说的「看解析路径，不看内容形态」落地。**
+> `_parse_tool_arguments()` 原本只返回 `dict`，现在返回 `(dict, strategy)`：
+> `"json"` / `"json5"` / `"regex"` / `"failed"`。
+> `guard()` 新增 `parse_strategy` 参数，收到 `json`/`json5` **直接返回 None**；
+> 只有 `regex`（正则兜底）才走 `looks_truncated()` 启发式；不传则保持旧行为（兼容）。
+>
+> 修后实测：3 条误判全部消除，2 条真截断仍拦（走 regex 路径）。
+>
+> **一处必须说清的局限**：这个判据抓不到「语法完整但语义截断」—— 模型内容
+> 写到一半、`"}` 提前闭合时，`json.loads` 也成功，会被放行。这类只能靠
+> `finish_reason` 检查（本文另一条待办）。已在代码注释里写明。
+>
+> 位置：`arg_guard.py:202` `guard()`、`core.py:2065` `_parse_tool_arguments()`、
+> `core.py:894` 调用点。
+> 测试：`tests/test_arg_guard.py` 新增两个类（34 条总计），
+> 变异测试 3/3 全抓到（退回不看策略 / 只放过 json5 / 把 json 标成 regex）。
+
 **write_file 的"项目内"判定是字符串前缀。** `full_path.startswith(project_root)`
 （`write_file.py:283`）会把 `D:\Engineering\dummy_old\x` 判成项目内，
 从而跳过"写到项目外需要确认"这一步（覆盖已有文件时还有 diff 确认，

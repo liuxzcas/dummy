@@ -889,7 +889,9 @@ class DummyAgent:
                     #   2. json5（允许单引号、尾逗号等）
                     #   3. 正则提取已知键（最坏情况兜底）
                     raw_args = tool_call.function.arguments
-                    tool_args = self._parse_tool_arguments(raw_args)
+                    # 返回 (参数, 解析策略)。策略交给下面的 arg_guard:
+                    # json/json5 解析成功意味着结构完整,不该再猜是否截断。
+                    tool_args, parse_strategy = self._parse_tool_arguments(raw_args)
 
                     # 截断保全(arg_guard):参数串结构不完整时,把原始串与断点证据
                     # 落到 garage/_partials/,并给模型一条能自己判断的提示。
@@ -898,7 +900,8 @@ class DummyAgent:
                     # 命中时**不执行**该工具(避免落半成品),直接用提示作为工具结果。
                     trunc_note = None
                     if not tool_args.get("_error"):
-                        trunc_note = arg_guard.guard(tool_name, raw_args, tool_args)
+                        trunc_note = arg_guard.guard(tool_name, raw_args, tool_args,
+                                                     parse_strategy=parse_strategy)
                     if trunc_note:
                         result = trunc_note
                         self.history.append({
@@ -2062,24 +2065,36 @@ class DummyAgent:
             pass  # 日志写入失败不影响主流程
 
     @staticmethod
-    def _parse_tool_arguments(raw: str) -> dict:
-        """多层容错解析 LLM 返回的工具参数 JSON。
+    def _parse_tool_arguments(raw: str) -> tuple[dict, str]:
+        """多层容错解析 LLM 返回的工具参数 JSON。返回 (参数, 用了哪条策略)。
 
         策略：
-        1. 标准 json.loads
+        1. json.loads（标准）
         2. json5.loads（容错单引号、尾逗号、未转义字符等）
-        3. 正则提取：找到已知 key（path, content, mode）并提取值
+        3. 正则提取（找到已知 key 并提取值 —— 只有这条可能读到半截内容）
+
+        ============ 为什么要把策略名传出去(2026-12-12) ============
+        下游的 arg_guard.guard() 需要判断"这个参数串是不是被截断了"。
+        原来它只能拿 raw 数引号奇偶和花括号平衡来**猜**,于是把
+        json.loads 已经解析成功的合法参数判成截断 —— 实测 12 个场景
+        3 个误判(正文含不配平的花括号,写模板/正则/CSS 时常见),
+        后果是工具不执行、文件不落盘。
+
+        解析策略本身就是"结构完整吗"的权威答案:
+            json / json5 解析成功 → 结构必然完整,不需要猜
+            regex           → 才可能是在读半截
+        所以把策略名交出去,让 guard 用事实而不是启发式。
         """
         # 策略 1: 标准 JSON
         try:
-            return json.loads(raw)
+            return json.loads(raw), "json"
         except json.JSONDecodeError:
             pass
 
         # 策略 2: json5
         try:
             import json5
-            return json5.loads(raw)
+            return json5.loads(raw), "json5"
         except Exception:
             pass
 
@@ -2136,11 +2151,11 @@ class DummyAgent:
                     for escaped, actual in ESCAPE_MAP.items():
                         v = v.replace(escaped, actual)
                     result[key] = v
-            return result
+            return result, "regex"
 
 
         # 全部失败
-        return {"_error": f"参数 JSON 解析失败: {raw[:100]}"}
+        return {"_error": f"参数 JSON 解析失败: {raw[:100]}"}, "failed"
 
     # ---------------------------------------------------------------
     # 统一确认与随时打断(core 只做输入收集与 /p 拦截,语义在 handler)

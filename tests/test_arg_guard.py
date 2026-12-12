@@ -228,3 +228,100 @@ def test_real_truncated_call_from_logs(garage):
     assert arg_guard.looks_truncated(raw) is True
     note = arg_guard.guard("write_file", raw, {"content": "m"}, ["path"]) or ""
     assert "参数被截断" in note and "ax.grid(" in note.replace("\\n", "\n")
+
+# ============================================================
+# 解析成功就不该猜截断(2026-12-12 修)
+# ============================================================
+class TestParseStrategyDecides:
+    """guard() 必须看**解析策略**,而不是只看 raw 的字符形态。
+
+    ============ 修的是什么 ============
+    原来 guard() 唯一的判据是 looks_truncated(raw) —— 数引号奇偶、花括号平衡。
+    于是把 json.loads 已经解析成功的合法参数判成截断:
+
+        正文「多余 } 括号」        解析成功 → 判截断
+        正文「{{ item.name }」     解析成功 → 判截断
+        正文「body { color: red;」 解析成功 → 判截断
+
+    后果是工具不执行、文件不落盘,模型还收到「参数被截断」的假消息。
+    写模板 / 正则 / CSS 说明 / 讲花括号的文字都会踩。
+
+    修法: _parse_tool_arguments 返回 (args, strategy);guard() 收到
+    "json"/"json5" 就直接放行 —— 解析成功即结构完整,不需要猜。
+    只有 "regex"(正则兜底) 才可能是真在读半截。
+    """
+
+    @pytest.mark.parametrize("content", [
+        "多余 } 括号",
+        "{{ item.name }",
+        "body { color: red;",
+        "模板 {{x} 少一个",
+        "}}}}",
+        "{{{{",
+    ])
+    def test_valid_json_with_unbalanced_braces_passes(self, content):
+        """**核心回归**:合法 JSON + 花括号不配平 → 必须放行。
+
+        这 6 条在修复前全部被拦(前提是 looks_truncated 为 True 且
+        调用方传了 json 策略)。
+        """
+        import json
+        raw = json.dumps({"path": "a.py", "content": content}, ensure_ascii=False)
+        parsed = json.loads(raw)          # 确认它真的合法
+        note = arg_guard.guard("write_file", raw, parsed, parse_strategy="json")
+        assert note is None, f"合法参数被误拦: {content!r}"
+
+    def test_regex_strategy_still_guards(self):
+        """正则兜底路径仍要拦 —— 那才是真可能读到半截的地方。"""
+        import json
+        raw = json.dumps({"path": "a.py", "content": "body { color: red;"},
+                         ensure_ascii=False)
+        parsed = json.loads(raw)
+        note = arg_guard.guard("write_file", raw, parsed, parse_strategy="regex")
+        assert note is not None, "regex 路径的截断嫌疑被放过了"
+
+    def test_none_strategy_keeps_old_behavior(self):
+        """没传策略时保持原行为(只用启发式)—— 兼容老调用方。"""
+        import json
+        raw = json.dumps({"path": "a.py", "content": "body { color: red;"},
+                         ensure_ascii=False)
+        parsed = json.loads(raw)
+        assert arg_guard.guard("write_file", raw, parsed) is not None
+
+    def test_json5_also_passes(self):
+        """json5 解析成功同样算结构完整。"""
+        raw = "{'path': 'a.py', 'content': 'body { color: red;'}"
+        note = arg_guard.guard("write_file", raw, {"path": "a.py"}, parse_strategy="json5")
+        assert note is None
+
+    def test_real_truncation_still_caught(self):
+        """真截断必须仍被抓住(不能因为修误判就放过真的)。"""
+        raw = '{"path": "a.py", "content": "写到一半'
+        note = arg_guard.guard("write_file", raw, {"path": "a.py"}, parse_strategy="regex")
+        assert note is not None and "参数被截断" in note
+
+
+class TestParseToolArgumentsReturnsStrategy:
+    """_parse_tool_arguments 必须把用了哪条策略传出来。"""
+
+    def _parse(self, raw):
+        import core
+        return core.DummyAgent._parse_tool_arguments(raw)
+
+    def test_standard_json(self):
+        args, strategy = self._parse('{"path": "a.py"}')
+        assert strategy == "json" and args["path"] == "a.py"
+
+    def test_json5_fallback(self):
+        args, strategy = self._parse("{'path': 'a.py'}")
+        assert strategy == "json5"
+
+    def test_regex_fallback(self):
+        # content 含未转义引号 → 标准与 json5 都失败,走正则
+        args, strategy = self._parse('{"path": "a.py", "content": "he said "hi""}')
+        assert strategy == "regex"
+
+    def test_total_failure(self):
+        args, strategy = self._parse("完全不是 JSON")
+        assert strategy == "failed" and "_error" in args
+
