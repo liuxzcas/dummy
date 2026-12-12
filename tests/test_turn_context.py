@@ -213,3 +213,88 @@ def test_long_output_is_digested():
     tc.note_tool_result("terminal", {"command": "big"}, "x" * 5000)
     ctx = tc.build_stop_context()
     assert len(ctx) < 2000, f"情况说明不该被单条输出撑爆(实际 {len(ctx)} 字符)"
+
+# ============================================================
+# 阶段二:批次上下文 N/M(2026-12-13)
+# ============================================================
+class TestBatchContext:
+    """情况说明要能看出"这批共几个、这是第几个"。
+
+    ============ 为什么要这个 ============
+    方案 §8 阶段二要的形态是三种状态并列：
+
+        [1/3] terminal: ls -la     → 已执行
+        [2/3] terminal: find ...   → 被打断(可能已部分执行)
+        [3/3] read_file: main.py   → 未开始
+
+    只加字段还不够 —— note_tool_result() 只在工具**真的跑完**后调用，
+    被打断和未开始的调用压根不进 runs。所以另加了 note_unexecuted()，
+    并在 _backfill_pending_tool_calls / InterruptSignal 两处补记录。
+    """
+
+    def test_batch_tag_rendered(self):
+        """带批次信息 → 行首出现 [i/N]。"""
+        tc = _tc()
+        tc.note_tool_result("terminal", {"command": "ls"}, "ok",
+                            batch_index=2, batch_total=3)
+        assert "[2/3]" in tc.runs[0].render()
+
+    def test_no_batch_info_keeps_old_format(self):
+        """**向后兼容**:不传批次参数时渲染与加字段之前完全一致。"""
+        tc = _tc()
+        tc.note_tool_result("terminal", {"command": "ls"}, "ok")
+        r = tc.runs[0].render()
+        assert r.startswith("- terminal: ls")
+        assert "[" not in r.split("\n")[0], "没传批次却渲染出了标记"
+
+    def test_three_states_side_by_side(self):
+        """**核心断言**:已执行 / 被打断 / 未开始 三种状态都能出现在情况说明里。
+
+        修之前只有"已执行"那一条能进 runs,模型看到 [1/3] 就断了。
+        """
+        tc = _tc()
+        tc.note_tool_result("terminal", {"command": "ls -la"}, "总用量 0",
+                            batch_index=1, batch_total=3)
+        tc.note_unexecuted("terminal", "find ...",
+                           batch_index=2, batch_total=3, interrupted=True)
+        tc.note_unexecuted("read_file", "main.py",
+                           batch_index=3, batch_total=3)
+
+        ctx = tc.build_stop_context()
+        for tag in ("[1/3]", "[2/3]", "[3/3]"):
+            assert tag in ctx, f"情况说明缺 {tag}"
+        assert "被打断" in ctx
+        assert "未开始" in ctx
+
+    def test_interrupted_and_skipped_are_distinguishable(self):
+        """被打断 与 未开始 必须能区分 —— 两种"没执行"的原因不同。"""
+        tc = _tc()
+        tc.note_unexecuted("terminal", "a", batch_index=1, batch_total=2,
+                           interrupted=True)
+        tc.note_unexecuted("terminal", "b", batch_index=2, batch_total=2)
+        first, second = tc.runs[0].outcome, tc.runs[1].outcome
+        assert "被打断" in first
+        assert "未开始" in second and "被打断" not in second
+        assert first != second
+
+    def test_batch_fields_default_none(self):
+        """RunRecord 的批次字段默认 None —— 老代码构造实例不受影响。"""
+        r = RunRecord(tool="t", summary="s", outcome="o")
+        assert r.batch_index is None and r.batch_total is None
+        assert "[0/0]" not in r.render()
+
+    def test_partial_batch_info_no_tag(self):
+        """只给了一半(比如只有 index 没有 total)就不渲染,避免 [2/None]。"""
+        r = RunRecord(tool="t", summary="s", outcome="o", batch_index=2)
+        assert "[" not in r.render().split("\n")[0]
+
+    def test_max_runs_truncation_keeps_batch_numbers(self):
+        """MAX_RUNS 截断后,留下的记录批次号仍然是原来的 —— 不重新编号。"""
+        tc = _tc()
+        for i in range(1, 16):
+            tc.note_tool_result("terminal", {"command": f"c{i}"}, "ok",
+                                batch_index=i, batch_total=15)
+        assert len(tc.runs) == 12
+        # 最早留下的应该是第 4 条(1-3 被挤掉了)
+        assert tc.runs[0].batch_index == 4
+

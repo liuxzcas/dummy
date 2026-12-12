@@ -336,15 +336,35 @@ def _digest(text) -> str:
 
 @dataclass
 class RunRecord:
-    """一次工具执行留下的记录(只记事实,不判成败)。"""
+    """一次工具执行留下的记录(只记事实,不判成败)。
+
+    ============ 批次字段(2026-12-13) ============
+    阶段二:模型一次可能声明多个 tool_call,情况说明里要能看出"这一批共几个、
+    这是第几个",否则它只知道"跑了哪些",不知道还有几个没跑。
+
+        [1/3] 已执行
+        [2/3] 被打断
+        [3/3] 未开始
+
+    batch_index / batch_total 为 None 时(老调用方没传)渲染不带 N/M,
+    行为与加字段之前完全一致。
+    """
 
     tool: str
     summary: str          # 命令 / 路径等"做了什么"
     outcome: str          # 结果摘要(原始输出的一行)
     report: str | None = None   # 结构化回报(如终端的退出码行、写入成功标记)
+    batch_index: int | None = None   # 本批次里的序号(1-based)
+    batch_total: int | None = None   # 本批次总数
+
+    def _batch_tag(self) -> str:
+        """渲染 [i/N] 前缀;任一字段缺失就返回空串(兼容老路径)。"""
+        if not self.batch_index or not self.batch_total:
+            return ""
+        return f"[{self.batch_index}/{self.batch_total}] "
 
     def render(self) -> str:
-        line = f"- {self.tool}: {self.summary}"
+        line = f"- {self._batch_tag()}{self.tool}: {self.summary}"
         if self.outcome:
             line += f"\n    → {self.outcome}"
         if self.report:
@@ -381,11 +401,16 @@ class TurnContext:
     # ---------------------- 记录事实 ----------------------
     def note_tool_result(self, tool_name: str,
                          args: dict[str, Any] | None,
-                         result: str | None) -> None:
+                         result: str | None,
+                         batch_index: int | None = None,
+                         batch_total: int | None = None) -> None:
         """记一次工具执行:做了什么 + 结果长什么样。
 
         **刻意不做"成功/失败"判定**——把原始结果摘要摆出来,
         由模型自己读。退出码、错误文本都在 outcome 里,模型看得见。
+
+        batch_index / batch_total:本次调用在**这一批 tool_calls** 里的
+        序号与总数(阶段二)。调用方不传时渲染不带 N/M,行为不变。
         """
         args = args or {}
         if tool_name == "write_file":
@@ -393,25 +418,60 @@ class TurnContext:
             if path:
                 self.changed.append(str(path))
             what = f"写入 {path}" if path else "写入"
-            self._add(tool_name, what, _digest(result))
+            self._add(tool_name, what, _digest(result),
+                      batch_index, batch_total)
             return
 
         if tool_name == "terminal":
             self._add(tool_name, str(args.get("command", ""))[:120],
-                      _digest(result))
+                      _digest(result), batch_index, batch_total)
             return
 
         if tool_name == "read_file":
             self._add(tool_name, str(args.get("path", ""))[:120],
-                      _digest(result))
+                      _digest(result), batch_index, batch_total)
             return
 
-        self._add(tool_name, str(args)[:80], _digest(result))
+        self._add(tool_name, str(args)[:80], _digest(result),
+                  batch_index, batch_total)
 
-    def _add(self, tool: str, summary: str, outcome: str) -> None:
+    def note_unexecuted(self, tool_name: str, summary: str,
+                        batch_index: int | None = None,
+                        batch_total: int | None = None,
+                        interrupted: bool = False) -> None:
+        """记一次**没有执行**的调用(用户打断时还没轮到它)。
+
+        ============ 为什么单独一个方法(2026-12-13 阶段二) ============
+        方案 §8 要的情况说明是三种状态并列:
+
+            [1/3] terminal: ls -la     → 已执行
+            [2/3] terminal: find ...   → 被打断(可能已部分执行)
+            [3/3] read_file: main.py   → 未开始
+
+        而 note_tool_result() 只在工具**真的跑完**之后调用 ——
+        被打断和未开始的调用根本不进 runs,渲染出来就只有 [1/3]，
+        模型还是不知道另外两个去哪了。
+
+        interrupted 区分两种"没执行":
+            False —— 排在后面,压根没轮到(未开始)
+            True  —— 轮到了,卡在确认阶段被 /p 打断(被打断)
+        两者的共同点:**都没有产生副作用**(确认阶段还没有执行)。
+        """
         if not self.enabled:
             return
-        self.runs.append(RunRecord(tool=tool, summary=summary, outcome=outcome))
+        outcome = ("被打断(卡在确认阶段,未开始执行)"
+                   if interrupted
+                   else "未开始(用户在此前请求了中断)")
+        self._add(tool_name, summary, outcome, batch_index, batch_total)
+
+    def _add(self, tool: str, summary: str, outcome: str,
+             batch_index: int | None = None,
+             batch_total: int | None = None) -> None:
+        if not self.enabled:
+            return
+        self.runs.append(RunRecord(
+            tool=tool, summary=summary, outcome=outcome,
+            batch_index=batch_index, batch_total=batch_total))
         if len(self.runs) > MAX_RUNS:
             del self.runs[0]
 

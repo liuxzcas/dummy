@@ -877,7 +877,13 @@ class DummyAgent:
                 # 每个 tool_call 独立执行
                 # -------------------------------------------------------
                 interrupt_triggered = False
-                for tool_call in response_message.tool_calls:
+                # ============ 批次上下文(2026-12-13,阶段二) ============
+                # 模型一次可能声明多个 tool_call。记下"这一批共几个、当前第几个",
+                # 收尾情况说明就能渲染成 [2/3] 这种 N/M 标记 ——
+                # 让模型知道还有几个没跑,而不是只知道"跑了哪些"。
+                _batch_total = len(response_message.tool_calls)
+                for _batch_idx, tool_call in enumerate(
+                        response_message.tool_calls, start=1):
                     # 从 LLM 返回中提取信息
                     tool_name = tool_call.function.name
                     tool_call_id = tool_call.id
@@ -940,6 +946,12 @@ class DummyAgent:
                         self.history.append({
                             "role": "tool", "tool_call_id": tool_call_id,
                             "content": SKIPPED_TEXT})
+                        # 阶段二:这一条也要进情况说明,否则 runs 里看不到
+                        # 它是"被打断",只看到后面那些"未开始"的。
+                        self.turn_context.note_unexecuted(
+                            tool_name, str(raw_args)[:120],
+                            batch_index=_batch_idx, batch_total=_batch_total,
+                            interrupted=True)
                         break
 
                     # ---------------------------------------------------
@@ -961,8 +973,10 @@ class DummyAgent:
                               f"{guard.tool_name} 连续相同 {guard.count} 次")
 
                     # 本轮情况:如实记录"做了什么 + 结果长什么样"。
+                    # 带上批次序号与总数(阶段二):收尾情况说明渲染 [i/N]。
                     self.turn_context.note_tool_result(
-                        tool_name, sig_args, result)
+                        tool_name, sig_args, result,
+                        batch_index=_batch_idx, batch_total=_batch_total)
 
                     # 打印执行结果摘要
                     # (_tool_text:图片结果是 dict,不能直接切片/len)
@@ -1367,13 +1381,25 @@ class DummyAgent:
             for m in self.history if m.get("role") == "tool"
         }
         added = 0
-        for tc in tool_calls:
+        total = len(tool_calls)
+        for idx, tc in enumerate(tool_calls, start=1):
             if tc.id not in replied:
                 self.history.append({
                     "role": "tool",
                     "tool_call_id": tc.id,
                     "content": SKIPPED_TEXT,
                 })
+                # ============ 阶段二:未执行的调用也要进情况说明 ============
+                # 否则收尾时 runs 里只有"跑完了的"那几条,模型看到 [1/3]
+                # 就断了,不知道 2/3、3/3 去哪了。这里补一条"未开始"记录。
+                try:
+                    name = tc.function.name
+                    args = getattr(tc.function, "arguments", "") or ""
+                except AttributeError:
+                    name, args = "?", ""
+                self.turn_context.note_unexecuted(
+                    name, str(args)[:120],
+                    batch_index=idx, batch_total=total)
                 added += 1
         return added
 

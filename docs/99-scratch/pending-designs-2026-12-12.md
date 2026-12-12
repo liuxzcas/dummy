@@ -132,6 +132,37 @@
 
 **规模**：小。阶段二只是在 `RunRecord` 加两个字段 + 渲染时带上。
 
+> **✅ 2026-12-13 阶段二已做**（工作计划第一批第 2 项）
+>
+> 原文估的"加两个字段 + 渲染时带上"**低估了**：只加字段不够。
+> `note_tool_result()` 只在工具**真的跑完**之后调用，被打断和未开始的调用
+> 压根不进 `runs` —— 渲染出来只有 `[1/3]`，模型看到就断了。
+>
+> 实际改了四处：
+> 1. `RunRecord` 加 `batch_index` / `batch_total`，`_batch_tag()` 渲染 `[i/N]`
+>    （任一缺失就不渲染，兼容老路径）
+> 2. `TurnContext.note_unexecuted(..., interrupted=False)` —— 给"没执行"的调用
+>    也留记录，并用 `interrupted` 区分两种成因
+> 3. `core.py:880` 循环改用 `enumerate(..., start=1)`，传 `_batch_idx` / `_batch_total`
+> 4. `_backfill_pending_tool_calls`（未开始）与 `InterruptSignal` 分支（被打断）
+>    各补一次 `note_unexecuted`
+>
+> 效果（实测渲染）：
+> ```
+> [1/3] terminal: ls -la       → 总用量 0
+> [2/3] terminal: find ...     → 被打断(卡在确认阶段,未开始执行)
+> [3/3] read_file: main.py     → 未开始(用户在此前请求了中断)
+> ```
+>
+> **一处与方案的差异**：方案原文写 `[2/3] → 被打断（可能已部分执行）`，
+> 但确认阶段被打断时工具**尚未开始**（`SKIPPED_TEXT` 的语义），所以
+> 措辞改成"卡在确认阶段,未开始执行"。真正"执行到一半被打断"是
+> `CANCELLED_TEXT` 的场景，走的是另一条路径。
+>
+> 验证：`tests/test_turn_context.py` 25 条（+7），变异测试 3/3 抓到
+> （批次标记不渲染 / 被打断与未开始不区分 / 半截批次信息也渲染）。
+> 全量 1052 passed。
+
 ---
 
 ### 4. `finish_reason` 截断检查
