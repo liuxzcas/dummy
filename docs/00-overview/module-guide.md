@@ -55,7 +55,7 @@ flowchart TD
 
 | 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
 |---|---:|---|---|
-| `core.py` | 2372 | 工具循环控制流、Prompt Cache 分段注入与旁路触发 | 暴露 `DummyAgent` 主控：<br>1. **幂等分段注入（`_inject_section`）**：按 `marker` 查找起止并幂等替换或连同前置 `\n\n` 移除，严格维持 8 段顺序。<br>2. **单轮循环（`chat`）**：轮初重置护栏、`TurnContext` 与 `arg_guard.reset_streak()`；检查 `plan_gate_pending()` 注入开工提醒；调用 `LLMClient.chat()` 后经 `arg_guard.guard()` 判断参数串是否截断（**判据是解析策略：只有正则兜底路径才判**，与 `finish_reason` 无关——见下方勘误）；工具调用经 `ToolCallGuardrailController` 评估与记录；报错时旁路生成 `pending` 教训（每轮上限 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1`）；轮询 `InputSource` / 捕获 `InterruptSignal`，中断时调用 `close_interrupted_tool_sequence()` 封口并返回 `INTERRUPTED_TEXT`（带 `/p` 新指令则原地继续）。<br>3. **后台/收尾钩子**：超限调用 `ContextCompressor.compress()` 并由 `store.archive_tool_results()` 归档原文；轮末调用 `MemoryExtractor.extract_from_history()`、纠错教训抽取、`cleanup_files()` 并持久化 `save_history()`。 |
+| `core.py` | 2387 | 工具循环控制流、Prompt Cache 分段注入与旁路触发 | 暴露 `DummyAgent` 主控：<br>1. **幂等分段注入（`_inject_section`）**：按 `marker` 查找起止并幂等替换或连同前置 `\n\n` 移除，严格维持 8 段顺序。<br>2. **单轮循环（`chat`）**：轮初重置护栏、`TurnContext` 与 `arg_guard.reset_streak()`；检查 `plan_gate_pending()` 注入开工提醒；调用 `LLMClient.chat()` 后经 `arg_guard.guard()` 判断参数串是否截断（**判据是解析策略：只有正则兜底路径才判**，与 `finish_reason` 无关——见下方勘误）；工具调用经 `ToolCallGuardrailController` 评估与记录；报错时旁路生成 `pending` 教训（每轮上限 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1`）；轮询 `InputSource` / 捕获 `InterruptSignal`，中断时调用 `close_interrupted_tool_sequence()` 封口并返回 `INTERRUPTED_TEXT`（带 `/p` 新指令则原地继续）。<br>3. **后台/收尾钩子**：超限调用 `ContextCompressor.compress()` 并由 `store.archive_tool_results()` 归档原文；轮末调用 `MemoryExtractor.extract_from_history()`、纠错教训抽取、`cleanup_files()` 并持久化 `save_history()`。 |
 | `prompt.py` | 229 | 静态 System Prompt 模板与平台特征描述 | `build_system_prompt(tool_names)` 基于 `SYSTEM_PROMPT_TEMPLATE` 动态拼装注册工具清单与 `_describe_os()` 平台描述；进程内恒定输出、严禁写入动态时间，确保 KV-Cache 静态头部命中。 |
 | `llm.py` | 368 | OpenAI 兼容协议适配、窗口映射表与缓存统计 | `LLMClient` 封装同步 `chat.completions.create`，记录最近 `usage` 与 `reasoning_content`。`MODEL_WINDOWS` 映射主流模型上下文上限（默认 `DEFAULT_WINDOW_TOKENS=128000`）；`extract_cached_tokens()` 兼容 OpenAI `prompt_tokens_details.cached_tokens` 与 DeepSeek `prompt_cache_hit_tokens`；`is_local_endpoint()` 识别本机与内网保留地址。 |
 | `turn_context.py` | 536 | 计划文件语法解析与客观运行账本 | 计划文件优先绑定会话 `garage/_plan_<session_id[:8]>.md`（兼容旧 `_plan.md`）。正则解析 `## 目标`、`## 读到的`、`## 推断`/`## 假设`/`## 待确认`、`## 步骤`（判据前缀 `命令:`/`量:`/`计数:`）及 `## 完成情况`（`✅`/`☑`/`[x]`/`✔`/`~~`）。`TurnContext` 维护 `changed` 与最多 `MAX_RUNS=12` 条 `RunRecord(tool, summary, outcome, report)`（单条摘要截断 `MAX_DIGEST=160` 字），生成开工提醒与收尾对照上下文。 |
@@ -135,6 +135,6 @@ flowchart TD
 
 ## 4. 模块演化与结构债提示
 
-1. **`core.py`（2372 行）与 `session_store.py`（1615 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
+1. **`core.py`（2387 行）与 `session_store.py`（1615 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
 2. **`tools/screenshot.py`**：当前仍为占位实现，不纳入默认工具注册表。
 3. **`retention.py` 与 `legacy_images.py`**：算法与 dry-run 逻辑已完成，目前作为独立维护模块存在，尚未挂载到 `main.py` 斜杠命令。

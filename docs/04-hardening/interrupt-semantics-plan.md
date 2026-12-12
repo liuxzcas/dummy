@@ -3,7 +3,11 @@
 > 编写时间：2026-09-17
 > 前置调研：`docs/05-cross-platform/agent-concurrency-interrupt-survey.md`
 > 本文件性质：**可执行的实施方案**（含具体文件、行号、改法、验证方法、影响评估）
-> 状态：**待评审**（未动手改代码）
+> 状态：**正文四步已实施**（2026-12-13 核实）；§8「后续可选项」的阶段二（批次上下文 N/M
+> 标记）、阶段三（`_effect` / `_batch` 结构化字段）**未做**；阶段四（并发）已论证不做。
+> 另 §4.2 步骤 5-6 只完成一半：`SKIPPED_TEXT` / `CANCELLED_TEXT` / `INTERRUPTED_RESULT_NOTE`
+> 三个常量都在且用法正确，但持久层兜底的 `MISSING_TOOL_REPLY` 文案未改。
+> 原标注「待评审（未动手改代码）」已过时。
 
 ---
 

@@ -412,17 +412,17 @@ Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-draf
 ## 五、本次核实中发现的文档与代码不符（先修标注，再谈实施）
 
 这些不是"未实施的设计"，而是**状态标注本身错了**，会误导后续排期。
-其中后三条已于 2026-12-13 修掉（标 ✅），前四条仍待处理。
+**全部七条已于 2026-12-13 处理完毕**（标 ✅）。
 
 | 文档 | 标注 / 说法 | 实际 |
 |---|---|---|
-| `input-architecture-v2-design.md` | "设计阶段，未实施" | 第 1 步已完成、第 2 步抽象已完成 |
-| `interrupt-semantics-plan.md` | "待评审（未动手改代码）" | 正文四个位置全部实施，只剩步骤 5-6 的一半 |
-| `architecture-review.md` | "明确不做：core 拆多文件" | 与 `next-steps` P1-3 直接冲突（后者晚三个月） |
+| `input-architecture-v2-design.md` | "设计阶段，未实施" | 第 1 步已完成、第 2 步抽象已完成 —— **✅ 12-13 已改标注** |
+| `interrupt-semantics-plan.md` | "待评审（未动手改代码）" | 正文四个位置全部实施，只剩步骤 5-6 的一半 —— **✅ 12-13 已改标注** |
+| `architecture-review.md` | "明确不做：core 拆多文件" | 与 `next-steps` P1-3 直接冲突（后者晚三个月）—— **✅ 12-13 已澄清**：原文附了预警线「> 1500 行再考虑拆」，现已 2372 行，条件成立。两份文档不再矛盾（当时不拆对，现在该拆） |
 | `module-guide.md:58` | core "遇 `finish_reason==length` 调 `arg_guard.guard()`" | 全库无 `finish_reason` 引用 —— **✅ 12-13 已改** |
 | `memory-system.md:91` | "改进设计（**未实现**）→ phase4-step2…" | phase4-step2 **已于 12-07 实现** —— **✅ 12-13 已改** |
 | `docs/README.md:106` | `interrupt-semantics-plan` = "待实施，含一个真 bug" | 真 bug 已修（真实结果被占位顶掉那处，`core.py:1006-1022`） —— **✅ 12-13 已改**（同文件第 60 行本来写的是"已实施"，两处自相矛盾，一并消除） |
-| `SRS FR-2.4` | 护栏"不越权阻断（**硬停条件除外**）" | 护栏 `action` 只有 `allow` / `report`，无任何硬停（`tool_guardrails.py:149-171`） |
+| `SRS FR-2.4` | 护栏"不越权阻断（**硬停条件除外**）" | 护栏 `action` 只有 `allow` / `report`，无任何硬停（`tool_guardrails.py:149-171`）—— **✅ 12-13 已删去该括注** |
 
 ---
 

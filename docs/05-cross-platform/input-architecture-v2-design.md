@@ -1,7 +1,11 @@
 # 输入层架构改造 —— prompt_toolkit 常驻应用
 
 > 编写：2026-11-11
-> 状态：**设计阶段，未实施**
+> 状态：**部分实施**（2026-12-13 核实）—— 第 1 步（`ui.raw()` 线程安全）已完成；
+> 第 2 步只做了抽象（`input_source.py` 的 `QueueSource` 已写且有测试，但 core 仍用
+> `ListenerSource`，两个 queue 从未被 main 创建）；第 3-5 步（`pt_app.py` 常驻 Application、
+> `main.py` 主循环改造、删 msvcrt 监听器）均未做。
+> 原标注「设计阶段，未实施」已过时。
 > 触发：作者提出「完整改造」
 
 ---
