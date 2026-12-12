@@ -103,7 +103,7 @@
 - `arch-history-experiment.md` —— 历史层四路并行对照的实验结论
 - `cross-component-audit.md` —— 跨组件冲突审计（修掉 4 处互相矛盾的设计）
 - `hermes-vs-dummy-tool-loop.md` —— 与 Hermes 的循环机制对照
-- `interrupt-semantics-plan.md` —— **打断语义改进方案（待实施，含一个真 bug）**
+- `interrupt-semantics-plan.md` —— 打断语义改进方案（**正文四步已实施**，§8 的阶段二/三仍是待办）
 
 ### 05-cross-platform
 **看什么**：跨平台适配 + 输出层 + 实测发现的实现缺陷。

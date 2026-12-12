@@ -88,8 +88,7 @@ chat(user_input)
 
 根因：一条 355 字的记忆独占 400 预算的 89%，且 confidence 是模型自评、扎堆高分区。
 
-**改进设计**（未实现）：`docs/07-phase4-proactive/phase4-step2-memory-injection-design.md`
-—— 三道闸门（相关性 / 置信度 / 边际价值）+ 预算作上限而非配额。
+**改进设计**（**2026-12-07 已实现**，见 `07-phase4-proactive/phase4-step2-memory-injection-design.md`）：三道闸门（相关性 / 置信度 / 边际价值）+ 预算作上限而非配额。
 
 ## 5. 可观测性
 

@@ -4,6 +4,28 @@
 > **方法**：逐份读设计文档 → 按其"改动清单"去源码里逐条 grep / 读文件核实，
 > 不采信文档自己的状态标注（有几处标注已经过时，见 §五）。
 > 本次核实只读源码，未运行测试。
+
+---
+
+## 勘误（2026-12-13，二轮复核后）
+
+第二轮复核逐条对了代码，确认 4 处要改、1 处结论要收窄、2 条要划掉。
+
+| # | 本文原说法 | 复核结论 |
+|---|---|---|
+| ① | `main.py:414-643` 是 **13 段** `startswith` | **错**。实测 `user_input.lower()` 分派判断 **15 处**，其中 `.startswith(...)` **10 处**（含 `/mode` 的 `== or startswith` 混合判断），`==`/`in` 判断 **5 处**（`/quit /help /reset /resume /tools`）。"该拆"的结论不变，数字错 |
+| ② | #9「记忆抽取是**每轮**三次调用里最贵的那次」 | **错**。`_extract_memories()` 只在 `chat()` 收尾调 **1 次**（`core.py:1165/1181`），不是每个工具轮。12-03 那次 100 个工具轮的会话**只有 1 条用户消息**，实为"主调用 100 次 + 抽取 1 次 + expand_query 1 次"，不是"额外两百次"。Zone 4 值得做的理由要换成「唯一能按任务独立拼接、不污染主前缀的旁路」 |
+| ③ | #15「占位被判成功 → 污染错误率统计」 | **结论对、后果说大了**。`is_tool_error(MISSING_TOOL_REPLY) == False` 属实，但**占位文本从不经过它**：4 个调用点（`core.py:932/1805`、`tool_guardrails.py:242`、`registry.py:324`）拿到都是 `dispatch()` 的返回值，而占位是在 `core` 里直接 append 进 history 的。所以今天并没有错误率被污染。真正的问题有两层：一是**给模型的话不够明确**（方案位置 ④ 想要的是"可能已产生副作用"），二是 `NOOP_MARKERS` 的文档语义是"这些前缀 = 非成功"，而这个前缀不匹配 —— 属于**潜在**不一致（将来任何"判历史"的消费方都会读错）。优先级应从"最有价值"下调到"两行、顺手就改" |
+| ④ | 排序：`finish_reason` 第 2、批次上下文第 3 | **改**。`finish_reason` 要先定"整批不执行 vs 跳过单条"，不是半天能完；批次上下文只是 `RunRecord` 加字段 + 传递一个批次参数。两者对调。（补充：设计决策其实有先例可循 —— `arg_guard` 的"不执行 + 摆事实"就是这条路，所以没那么重，但确实不该排第 2） |
+| ⑤ | `quality-review` 里 `write_file` 前缀误判、`arg_guard` 误杀 | **12-12 已修**，本文不再列为待办。修得比提出的更彻底：`workspace.is_inside_project()` 连"根取 `os.getcwd()`"一起改了，并有专门测试 `tests/test_project_root.py`；`arg_guard.guard()` 增加 `parse_strategy`，只有正则兜底才判截断（`arg_guard.py:226-241`） |
+
+**方法上的反省**：本文开头写明"只读源码，未运行测试"。②和③两处错都出在这儿 —— 它们都是
+"某段代码多久调一次"和"某个判定会被谁消费"这类**调用链断言**，读代码容易停在函数体里，
+不往上追调用点就会错。凡属这类断言，应该跑一遍或至少把调用点列出来再写。
+（③尤其说明问题：它的依据来自 `interrupt-semantics-plan.md` §4.2 步骤 6 的原文，
+而那句原文本身就假设了"占位会流经 `is_tool_error`"——**设计文档的论证前提也是错的**，
+照抄就会一起错。）
+
 >
 > **分类**：
 > - **A 类** —— 方案完整、代码零实施
@@ -140,7 +162,7 @@
 | # | 改动 | 状态 |
 |---|---|---|
 | 1 | core 注入族抽 `_inject_section(marker, block)` | ✅ 已做（2026-12-08，`core.py:1470`） |
-| 2 | `main.py` 命令 if 链 → 分发表 | ❌ 未做（`main.py:414-643` 仍是 13 段 `if user_input.lower().startswith(...)`） |
+| 2 | `main.py` 命令 if 链 → 分发表 | ❌ 未做（`main.py:441-636` 共 **15 处** `user_input.lower()` 分派判断：`startswith` 10 处、`==`/`in` 5 处） |
 | 3 | `run_improvement` 局部 `import shutil` 提到顶部 | ❌ 未做（`core.py:1857` 仍是函数内 import） |
 
 **注意一处文档自相矛盾**：本文 §4「明确不做：core 拆多文件（injections.py 等）」，
@@ -208,8 +230,12 @@ Zone 1 静态前缀 / Zone 2 只追加的固化历史 / Zone 3 可分部替换�
 所有旁路调用（记忆抽取、教训生成、`expand_query`、L2 摘要）各自拼 messages。
 `grep "Assembler|Zone"` 零命中。
 
-**规模**：大。但 Zone 4 的**收益最大**：记忆抽取现在是"整段历史每条截 500 字重发"，
-这正是每轮三次模型调用里最贵的那次。
+**规模**：大。Zone 4 值得做的理由**不是"最贵"**（2026-12-13 修正：记忆抽取每次
+`chat()` 只调 1 次，不是每工具轮），而是它**唯一能按任务独立拼接、不污染主对话前缀**：
+- 旁路调用的输入本该是"最近 1 轮 + 报错日志 + 目标源码"，现在各自拼整段历史
+  （抽取是"每条消息截 500 字全发"，`memory.py:238`）
+- 它们都在主前缀**之外**，怎么改都不会击穿 Zone 1/2 的缓存
+- 顺带解决"抽取阻塞在 `return final_text` 之前"这个体感问题（用户要等它跑完才看到答案）
 
 ---
 
@@ -320,11 +346,20 @@ Windows `SetProcessDpiAwareness`、截图必含隐私 → 确认措辞要比 rea
 （`session_store.py:58`），方案要求改成明确表达不确定性的
 `[结果未知] 这次调用的结果没有记录，可能执行了也可能没有——无法确定是否产生了副作用`。
 
-**这个残留有实际后果**：`MISSING_TOOL_REPLY` **不在 `NOOP_MARKERS` 里**，
-所以一条由 `repair_tool_pairing` 补出来的占位，用 `is_tool_error()` 判定会得到
-`False`（= 成功）。方案 §4.2 步骤 6 的理由写的就是"结果未知时不能算成功，
-否则会污染错误率统计"，这条没有落实。
-（替代判定：先给 `MISSING_TOOL_REPLY` 换前缀，或直接把它加进 `NOOP_MARKERS`。）
+**这个残留的影响有多大（2026-12-13 收窄，见勘误③）**：
+`MISSING_TOOL_REPLY` **不在 `NOOP_MARKERS` 里**，`is_tool_error()` 对它返回
+`False`（= 成功）—— 实测确认。但**今天并没有错误率被污染**：4 个调用点
+（`registry.py:324`、`core.py:929/1802`、`tool_guardrails.py:242`）拿的都是
+`dispatch()` 的返回值，而占位是 `repair_tool_pairing()` 直接写进 history 的
+（`session_store.py:181`），两条路不交汇。
+
+真正的两个问题：
+1. **给模型的话不够明确** —— 方案位置 ④ 想要的是"可能已产生副作用"，
+   现在只说"缺失"，模型无法判断要不要先核实。
+2. **潜在不一致** —— `NOOP_MARKERS` 的语义是"这些前缀 = 非成功"，
+   而这个前缀不匹配。将来任何"读 history 判定"的消费方都会读错。
+
+（改法：换前缀为 `[结果未知]`，或直接加进 `NOOP_MARKERS`。）
 
 **规模**：极小，两行改动 + 一条测试（方案 §5.3 已经写好了测试名
 `test_repair_uses_unknown_not_skipped`，但那**不是**现在需要的，
@@ -376,16 +411,17 @@ Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-draf
 
 ## 五、本次核实中发现的文档与代码不符（先修标注，再谈实施）
 
-这些不是"未实施的设计"，而是**状态标注本身错了**，会误导后续排期：
+这些不是"未实施的设计"，而是**状态标注本身错了**，会误导后续排期。
+其中后三条已于 2026-12-13 修掉（标 ✅），前四条仍待处理。
 
 | 文档 | 标注 / 说法 | 实际 |
 |---|---|---|
 | `input-architecture-v2-design.md` | "设计阶段，未实施" | 第 1 步已完成、第 2 步抽象已完成 |
 | `interrupt-semantics-plan.md` | "待评审（未动手改代码）" | 正文四个位置全部实施，只剩步骤 5-6 的一半 |
 | `architecture-review.md` | "明确不做：core 拆多文件" | 与 `next-steps` P1-3 直接冲突（后者晚三个月） |
-| `module-guide.md:58` | core "遇 `finish_reason==length` 调 `arg_guard.guard()`" | 全库无 `finish_reason` 引用 |
-| `memory-system.md:91` | "改进设计（**未实现**）→ phase4-step2…" | phase4-step2 **已于 12-07 实现** |
-| `docs/README.md:106` | `interrupt-semantics-plan` = "待实施，含一个真 bug" | 真 bug 已修（真实结果被占位顶掉那处，`core.py:1006-1022`） |
+| `module-guide.md:58` | core "遇 `finish_reason==length` 调 `arg_guard.guard()`" | 全库无 `finish_reason` 引用 —— **✅ 12-13 已改** |
+| `memory-system.md:91` | "改进设计（**未实现**）→ phase4-step2…" | phase4-step2 **已于 12-07 实现** —— **✅ 12-13 已改** |
+| `docs/README.md:106` | `interrupt-semantics-plan` = "待实施，含一个真 bug" | 真 bug 已修（真实结果被占位顶掉那处，`core.py:1006-1022`） —— **✅ 12-13 已改**（同文件第 60 行本来写的是"已实施"，两处自相矛盾，一并消除） |
 | `SRS FR-2.4` | 护栏"不越权阻断（**硬停条件除外**）" | 护栏 `action` 只有 `allow` / `report`，无任何硬停（`tool_guardrails.py:149-171`） |
 
 ---
@@ -395,9 +431,9 @@ Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-draf
 按"改完立刻能感觉到"排序，不按文档年份：
 
 **第一批（各半天到一天，合计约 3 天）**
-1. 持久层占位文案 + `NOOP_MARKERS`（#15，两行）
-2. `finish_reason` 检查（#4，先补一页小设计决定"整批不执行"）
-3. 打断语义阶段二 批次上下文（#3）
+1. 持久层占位文案 + `NOOP_MARKERS`（#15，两行 —— 理由见勘误③：不是"堵错误率污染"，而是给模型的话要明确 + 消除潜在不一致）
+2. 打断语义阶段二 批次上下文（#3，`RunRecord` 加字段 + 批次参数）
+3. `finish_reason` 检查（#4，先补一页小设计；可循 `arg_guard` 的"不执行 + 摆事实"先例）
 4. 存量超长记忆拆分 + `retention` 接 CLI（#11、#6）
 5. `architecture-review` 第 2、3 项定向重构（#5）
 
@@ -410,7 +446,7 @@ Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-draf
 **第三批（需要单独排期和真机验证）**
 10. 跨平台打断（保守版：POSIX `select`+`termios`，见 #12 的 migration-plan 第 3 步）
 11. 输入层 v2 第 3-5 步 / 流式输出
-12. 四区 Context Assembler 的 Zone 4（#9）—— 它解决的是"每轮三次模型调用"里最贵的那次
+12. 四区 Context Assembler 的 Zone 4（#9）—— 唯一能按任务独立拼接、不污染主前缀的旁路
 13. `.exe` 打包（#10）
 
 **暂不排期**：检查项沉淀（#11 的 check 库）、并发、知识图谱、Cron/Gateway/Sub-agent/Plugin/GUI。
