@@ -1,0 +1,429 @@
+# 未实施设计清单（2026-12-12）
+
+> **范围**：`docs/` 下所有写了具体方案、但代码里还没落地的内容。
+> **方法**：逐份读设计文档 → 按其"改动清单"去源码里逐条 grep / 读文件核实，
+> 不采信文档自己的状态标注（有几处标注已经过时，见 §五）。
+> 本次核实只读源码，未运行测试。
+>
+> **分类**：
+> - **A 类** —— 方案完整、代码零实施
+> - **B 类** —— 方案完整、只做了一部分（说清楚哪部分做了）
+> - **C 类** —— 有设计但已明确决定不做 / 已被推翻（列出来防止误当待办）
+> - **D 类** —— 只有一行目标、没有设计文档（不属于本次范围，末尾列出）
+
+---
+
+## 总表
+
+| # | 文档 | 标题 | 类 | 核实结论 | 规模 |
+|---|---|---|---|---|---|
+| 1 | `90-research/tool-result-structuring-design.md` | 工具结果结构化 | A | 零实施；`is_tool_error` 仍是字符串判定 | 中 |
+| 2 | `07-phase4-proactive/ux-intent-and-session-summary-design.md` | 确认意图说明 + 会话摘要 | A | 零实施；无 `intent` 参数、无三列 schema | 中 |
+| 3 | `05-cross-platform/input-architecture-v2-design.md` | 输入层常驻 Application | B | 第 1、2 步做了；第 3-5 步未做 | 大 |
+| 4 | `06-multimodal/vision-and-screenshot-design.md` | screenshot 工具 | B | `read_image` 已做；`screenshot` 仍是占位 | 中 |
+| 5 | `04-hardening/interrupt-semantics-plan.md` | 打断语义阶段二/三 | A | 正文四步已做；阶段二批次上下文、阶段三结构化字段未做 | 小 |
+| 6 | `05-cross-platform/agent-concurrency-interrupt-survey.md` | 批次上下文 / `finish_reason` | A | 两项均零实施 | 小 |
+| 7 | `05-cross-platform/temp-artifact-registry-design.md` | 临时产物登记与询问清除 | B | 输入侧已做、autopilot 差集只报告；"询问清除"未做 | 小-中 |
+| 8 | `05-cross-platform/prompt-toolkit-migration-plan.md` | 第 3 步 POSIX 打断 | A | 无 `termios`/`select`，Linux 上 `/p` 失效 | 中 |
+| 9 | `99-scratch/architecture-review.md` | 两项定向重构 | A | `_inject_section` 已做；另 2 项未做 | 小 |
+| 10 | `02-phase2-memory/phase2.2_plan.md` §8 | 每 5 次重建摘要 | A | 压缩器无重建计数 | 小 |
+| 11 | `07-phase4-proactive/phase4-step1-…-design.md` §7 | 检查项沉淀（check 库） | A | 刻意推迟，无库无代码 | 待定 |
+| 12 | `90-research/system1-and-context-assembly-eval.md` §2.3 | 四区 Context Assembler | A | 零实施（评估性质的方案） | 大 |
+| 13 | 同上 §3 | `.exe` 打包 / 自动更新 / 反馈回传 | A | 零实施（可行性备忘） | 大 |
+| 14 | SRS FR-3.3 | `retention` / `legacy_images` 接 CLI | A | 模块已写完，`main.py` 无引用 | 小 |
+| 15 | `phase4-step2-…-design.md` §8.5 | 存量 5 条超长记忆拆分 | A | 代码有 120 字上限，老数据未处理 | 小 |
+| 16 | `04-hardening/interrupt-semantics-plan.md` §4.2 步骤 5-6 | 持久层占位文案 | B | 文案未改；`MISSING_TOOL_REPLY` 不在 `NOOP_MARKERS` | 极小 |
+
+---
+
+## 一、A 类：方案完整、代码零实施
+
+### 1. 工具结果结构化（最值得先做）
+
+**文档**：`90-research/tool-result-structuring-design.md`
+状态标注：**草案，未实施 / 待评审**，2026-09-16
+
+**设计要点**：工具返回 `ToolResult{content, is_error, error_kind, exit_code}`
+（`content` 文本原样保留，不改成 JSON）；`error_kind` 五值
+`none / not_executed / empty_result / transient / permanent`；
+判定逻辑永不读文本，只读 `is_error`；迁移分两步（先加字段、再逐个切消费方），
+切换前先跑新旧判定并行对照。文档还列了 6 处改动清单。
+
+**核实结果**：全库无 `ToolResult` 类。判定仍是 `lessons.is_tool_error()`
+的字符串匹配（`lessons.py:53`），消费方 4 处仍在用它：
+`tools/registry.py:324`、`core.py:929`、`core.py:1802`、`tool_guardrails.py:242`。
+`grep "class ToolResult"` 零结果。
+
+**需要注意的两点**：
+- 改动清单第 5 项指向 `verify_stop.py`，那个文件早已删除（09-16 推翻验证门时删的），
+  该行已失效；其余 5 项（5 个工具返回类型、registry、core、guardrails、lessons）仍准确。
+- 文档里"并行对照"的埋点方案没写具体落点，实施时要先决定日志写哪。
+
+**为什么值得先做**：它同时修掉四个下游——护栏判重、教训生成、错误率统计、
+以及"取消的 pytest 被当成通过证据"这类误判。也是把"判断归模型"这条原则
+在工具层补完整的最后一块。
+
+---
+
+### 2. 工具确认意图说明 + 会话主题摘要
+
+**文档**：`07-phase4-proactive/ux-intent-and-session-summary-design.md`
+状态标注：无状态行（2026-12-09 新写，SRS 把它列在"需求范围外"）
+
+**设计要点（两个模块）**：
+
+模块一「工具确认的一句话说明」：`terminal` / `write_file` 加可选参数
+`intent: str = ""`（**绝不设 required**，缺省平滑退回纯事实展示）+
+输入净化（单行化 + 截断，防 ANSI 伪造确认界面）；同时用**纯函数**从参数里
+提取硬事实（terminal 的风险标签 + cwd；write_file 的动作类型 / 路径边界 / 行数变化），
+确认界面按 `[目的] / [事实] / [详情]` 三段展示，危险提示只看代码不看 `intent`。
+
+模块二「会话摘要」：`sessions` 表幂等补三列
+`title`(≤20 字) / `latest_summary`(≤40 字) / `summary_seq`；
+即时兜底（首条 user 前 24 字、末条消息前 36 字，零 LLM）+ 后台异步精修
+（只传首条 user ≤200 字 + 最近 2-4 条 ≤200 字）；
+用条件 `UPDATE ... WHERE summary_seq < ?` 防旧线程倒退覆盖；
+`/sessions` 列表显示主题与进展。附 8 条测试清单。
+
+**核实结果**：零实施。`grep "intent"` 在 `main.py` / `tools/*` / `core.py` 无命中；
+`grep "latest_summary|summary_seq"` 零命中；`session_store._ensure_schema()`
+里 `sessions` 的列只有 `id / created_at / updated_at / 三个 usage / locked_by / locked_at`
+（`session_store.py:285-308`），没有 `title`。
+
+**为什么值得做**：它是唯一直接改善"每天用起来顺不顺"的方案——确认弹窗看得懂、
+`/sessions` 能认出来。而且额外体积 0 MB（不引入本地小模型这一点文档论证很扎实）。
+
+---
+
+### 3. 打断语义的阶段二、阶段三
+
+**文档**：`04-hardening/interrupt-semantics-plan.md` §8「后续可选项」
+**核实结果**：正文的四个位置已经全部实施（见 §二·16 的细节），但 §8 的三项后续全未做：
+
+- **阶段二 批次上下文**：在 `turn_context` 的情况说明里加
+  `[1/3] 已执行 / [2/3] 被打断 / [3/3] 未开始` 这种 N/M 标记。
+  核实：`turn_context.RunRecord`（`turn_context.py:338`）只有
+  `tool / summary / outcome / report` 四个字段，没有批次序号也没有总数；
+  `build_stop_context()` 不输出任何 N/M。
+- **阶段三 结构化字段 `_effect` / `_batch`**：未做，`strip_meta` 也没为它改过。
+- **阶段四 并发**：未做（这是 C 类，见 §三）。
+
+**规模**：小。阶段二只是在 `RunRecord` 加两个字段 + 渲染时带上。
+
+---
+
+### 4. `finish_reason` 截断检查
+
+**文档**：`05-cross-platform/agent-concurrency-interrupt-survey.md` §12.4
+（原文只给了"建议作为独立评估项"，没给完整方案——这是它的设计完成度短板）
+
+**问题**：`max_tokens` 用尽 → 输出被截断 → 代码不检查 → 抢救式解析
+（`core._parse_tool_arguments` 的策略 3）可能拿到不完整参数 → 静默执行。
+
+**核实结果**：`grep "finish_reason"` 全库零命中，`llm.chat()` 拿到响应后
+只取 `usage`、`reasoning_content`、`message`，从不看 `choices[0].finish_reason`
+（`llm.py:243-260`）。**同时发现一处文档与代码不符**：
+`module-guide.md:58` 声称 core "若遇 `finish_reason=="length"` 且工具 JSON 截断，
+调 `arg_guard.guard()` 落盘草稿"——代码里没有这段，`arg_guard` 的触发条件是
+"参数串结构不完整"，与 `finish_reason` 无关。
+
+**规模**：小（检出 + 整批不执行），但需要先补一份小设计：截断时是"整批不执行"
+（OpenCode 的做法）还是"只跳过截断的那条"。
+
+---
+
+### 5. 两项定向重构（`architecture-review.md` §3）
+
+**文档**：`99-scratch/architecture-review.md`（2026-08-21，12-09 有行数更新）
+**核实结果**：三项里做了 1 项——
+
+| # | 改动 | 状态 |
+|---|---|---|
+| 1 | core 注入族抽 `_inject_section(marker, block)` | ✅ 已做（2026-12-08，`core.py:1470`） |
+| 2 | `main.py` 命令 if 链 → 分发表 | ❌ 未做（`main.py:414-643` 仍是 13 段 `if user_input.lower().startswith(...)`） |
+| 3 | `run_improvement` 局部 `import shutil` 提到顶部 | ❌ 未做（`core.py:1857` 仍是函数内 import） |
+
+**注意一处文档自相矛盾**：本文 §4「明确不做：core 拆多文件（injections.py 等）」，
+而 12-08 的 `next-steps` P1-3 又建议拆 `injections.py` / `interrupt.py`。
+两份文档对同一件事给出了相反结论，且**后者晚三个月、依据是"已超 1500 行预警线 58%"**。
+下次动 core 之前应该先明确以哪份为准（我的看法见 `quality-review-2026-12-12.md`：该拆）。
+
+---
+
+### 6. `retention.py` / `legacy_images.py` 接 CLI
+
+**文档**：SRS `FR-3.3`「生命周期归档（模块已就绪，CLI 接入待排期）」+
+`next-steps-2026-12-08.md` P1-4（建议加 `/archive`，先 `plan()` 预览再 `apply=True`）
+
+**核实结果**：`grep "retention|legacy_images"` 在 `main.py` / `core.py` 零命中。
+两个模块各自写完（`retention.py` 211 行、`legacy_images.py` 184 行），
+都有 `apply=False` 的 dry-run 设计，但没有任何调用入口。
+
+**规模**：小（一个斜杠命令 + 一次确认）。另外 `garage/` 已 1.4 GB，
+三个旧库备份是主要体积，这件事顺手就能做。
+
+---
+
+### 7. 压缩器「每 5 次基于磁盘原文重建摘要」
+
+**文档**：`02-phase2-memory/phase2.2_plan.md` §8 决策点表第 4 行
+（默认值写着"每 5 次基于磁盘原文重建摘要"，目的是"防误差累积"）
+
+**核实结果**：`compressor.py` 只有 `_consecutive_failures` / `paused` 两个计数器，
+没有任何"压缩次数"计数，也没有"从归档重建摘要"的代码路径。
+`_summarize_prefix` 永远走"旧摘要 + 新块"的滚动方式（`compressor.py:205-273`）。
+
+**规模**：小-中（要读 `tool_result_archive` + 一次全量摘要），但**优先级低**——
+文档自己也写"摘要漂移出现时"再做。
+
+---
+
+### 8. 检查项沉淀（check 库 / 机制笔记）
+
+**文档**：`07-phase4-proactive/phase4-step1-plan-criteria-design.md` §7
+（`phase4-implementation-report.md` §9「未完成」也列了：`检查项沉淀`）
+
+**设计轮廓**：把本步跑出来的判据条沉淀成可复用的 check 库；另建"机制笔记"
+（因果链，能外推）。文档明确写"等本步跑出真实条目再建，否则是个空库"——
+这是**刻意推迟**，不是遗漏。
+
+**核实结果**：无 `check` 库、无对应模块、无相关 CLI。`turn_context` 只解析单次计划文件。
+
+**规模**：待定，**不建议现在做**——先攒够真实条目。
+
+---
+
+### 9. 四区上下文装配（Context Assembler）
+
+**文档**：`90-research/system1-and-context-assembly-eval.md` §2.3
+性质：评估备忘，但方案本身已经具体到分区
+
+**设计要点**：底层事实库（SQLite `messages`，只增不改）与发送侧投影（按四区装配）分离：
+Zone 1 静态前缀 / Zone 2 只追加的固化历史 / Zone 3 可分部替换（记忆、教训、
+任务状态槽位，放在 Zone 2 之后）/ Zone 4 旁路任务独立拼接（不走主对话前缀）。
+配了一段很关键的算账：主对话中间删 2000 token 看似省 10%，实际因缓存击穿费用涨 27 倍。
+
+**核实结果**：Zone 1/2/3 事实上**已经部分存在**（`_inject_section` 的分段顺序
+就是"静态在前、动态在后"），但没有抽象成 Zone 概念，也没有 Zone 4 ——
+所有旁路调用（记忆抽取、教训生成、`expand_query`、L2 摘要）各自拼 messages。
+`grep "Assembler|Zone"` 零命中。
+
+**规模**：大。但 Zone 4 的**收益最大**：记忆抽取现在是"整段历史每条截 500 字重发"，
+这正是每轮三次模型调用里最贵的那次。
+
+---
+
+### 10. `.exe` 打包 / 自动更新 / 反馈回传
+
+**文档**：同上 §3（可行性备忘，不是实施方案）
+**核实结果**：零实施。打包相关的三个已知改造点也都没动
+（`self_improve.py` 用 `sys.executable` 跑 pytest、`terminal` 依赖外部 git-bash、
+`garage/` 与 `session.db` 落在程序目录附近）。
+
+**规模**：大，且**顺序偏后**——先有稳定交付流再谈分发。
+
+---
+
+### 11. 存量 5 条超长记忆拆分
+
+**文档**：`07-phase4-proactive/phase4-step2-memory-injection-design.md` §8.5「仍然欠着的」
+**核实结果**：`memory.py` 的 `MAX_FACT_CHARS=120` 与 `_clip_fact()` 只作用于**新抽取**；
+库里 5 条 280~355 字的老条目不会被截断，仍会独占 400 字符注入预算。
+另外 §8.5 还欠三条：标定样本只有 21 条、注入层没用 LoCoMo 评估过、hits 正反馈。
+
+**规模**：极小（一次性迁移脚本 + 人工过一遍），但这是"记忆用起来像没用"的直接原因之一。
+
+---
+
+## 二、B 类：方案完整、只做了一部分
+
+### 12. 输入层常驻 Application（五步做了两步半）
+
+**文档**：`05-cross-platform/input-architecture-v2-design.md`（2026-11-11）
+状态标注：设计阶段，未实施 —— **这个标注已经过时**。
+
+| 步 | 内容 | 核实结果 |
+|---|---|---|
+| 1 | `ui.raw()` 线程安全（`run_in_terminal` + 探测） | ✅ 已做：`ui.py:319 safe_print`、`ui.py:300 set_active_app`、`ui.py:306 _printing_app`，并有 `tests/test_output_thread_safety.py` 专门测 DeadApp/BrokenApp 降级 |
+| 2 | 双队列 + agent 检查点改读 queue | ⚠️ 只做了抽象：`input_source.py:78 QueueSource` 已写、有测试，但 **core 用的仍是 `ListenerSource`**（`core.py:591`），两个 queue 从未被 main 创建 |
+| 3 | `pt_app.py`（Application + 输入区 + 状态栏） | ❌ 无此文件 |
+| 4 | `main.py` 主循环改造（`app.run()` + agent 线程） | ❌ 未改，仍是同步 `while True` + `read_input_with_drop` |
+| 5 | 删 msvcrt 监听器 | ❌ 未删，`core._InterruptListener` 完整存在（`core.py:262-458`） |
+
+**同一件事的另一个版本**：`05-cross-platform/prompt-toolkit-migration-plan.md`
+（2026-10-16）第 3 步给了一个更保守的方案——
+"先不追求工具运行中可打断，只补一个 POSIX 的 `select`+`termios` 实现，
+修复 Linux 上 `/p` 失效的缺陷"。**这一条也没做**：
+`grep "termios|select.select|tty.setcbreak"` 全库零命中，
+`_InterruptListener` 只有 `import msvcrt` 一条路，`ImportError` 就直接 `pass`
+（`core.py:297-304`）。也就是说**在 Linux/macOS 上，工具执行期间的 `/p` 完全不可用**。
+
+**两者关系**：migration-plan 是保守版（10-16），v2 是完整版（11-11）。
+v2 的第 1 步已经回过头把 migration-plan 第 4 步（输出层适配）做了一半。
+如果要推进，**建议先做 migration-plan 第 3 步那个最小方案**（跨平台打断，
+独立可验证、不碰 main 主循环），再决定要不要上 v2 的 3-5 步。
+
+---
+
+### 13. `screenshot` 工具
+
+**文档**：`06-multimodal/vision-and-screenshot-design.md` §5.4
+**核实结果**：`tools/screenshot.py` 是 67 行纯注释占位，文件头写明
+"2026-11-10 用户明确：截屏 tool 要考虑多平台，先占位先不做"，且**未在
+`tools/__init__.py` 注册**（导入列表里只有 6 个：terminal / read_file /
+write_file / web_search / web_extract / read_image）。
+
+`read_image` 那一半已经做完了：`_multimodal` 契约、`registry._normalize_result`
+透传、`core._tool_content` 拼多部分 content、`UNTRUSTED_NOTE`、图片落盘不入库
+（`garage/_img/`）全都在。所以截图只要接上现成基础设施。
+
+**实现前要定的三件事（文档已列，仍未定）**：截屏范围（全屏 / 窗口 / 区域）、
+各平台实现分支、存哪。
+**已知的坑也记了**：多显示器负坐标、DPI 缩放、macOS 屏幕录制授权、
+Windows `SetProcessDpiAwareness`、截图必含隐私 → 确认措辞要比 read_image 更醒目。
+
+**规模**：中（Windows 分支实测可用，Linux/macOS 需现场验）。
+
+---
+
+### 14. 临时产物登记与询问清除
+
+**文档**：`05-cross-platform/temp-artifact-registry-design.md`（2026-10-19）
+状态标注：未实现（用户明确"这个 feature 可以先不实现"）
+
+**已经做掉的三块**：
+- 输入侧 `pastes/*.txt` 的轮末静默清理（`input_layer.take_round_files` +
+  `core._cleanup_round_temp_files`，挂在 `chat()` 的 finally）
+- 快照差集方案本身已经验证可行：`core._report_garage_changes()`
+  在 autopilot 下拍快照、轮末做差集、报"本轮 garage 新增 N 项"
+- 确认交互的复用点（`_confirm_provider`）现成
+
+**还缺的一块**：把"只报告"升级成"询问是否一键清除"
+（`y=全部清除 / n=保留 / 编号=只删指定`）。另外文档 §5 列的四个问题仍未回答
+（工作区范围、要排除哪些目录、用户自己建的文件怎么说、与 write_file 项目外确认是否重复提示）。
+
+**规模**：小-中。但因为用户当初明确说"可以先不实现"，它属于"有设计、被主动搁置"。
+
+---
+
+### 15. 持久层占位文案（打断语义的最后半步）
+
+**文档**：`04-hardening/interrupt-semantics-plan.md` §4.2 步骤 5、6
+**已做**：`SKIPPED_TEXT`（`[未执行]`，无副作用）、`CANCELLED_TEXT`（`[结果未知]`，
+可能已有副作用）、`INTERRUPTED_RESULT_NOTE`（真实结果 + 中断附注）三个常量都在，
+用法也对：确认环节打断用 SKIPPED（`core.py:937`）、批次后续调用用 SKIPPED
+（`_backfill_pending_tool_calls`）、执行完成但有中断用附注（`core.py:1021`）。
+`NOOP_MARKERS` 也加了 `[未执行]` 和 `[结果未知]`（`lessons.py:44-50`）。
+
+**未做（方案里的位置 ④ + 步骤 6 的一半）**：持久层兜底文案仍是
+`MISSING_TOOL_REPLY = "[工具结果缺失:该次调用未执行或被中断]"`
+（`session_store.py:58`），方案要求改成明确表达不确定性的
+`[结果未知] 这次调用的结果没有记录，可能执行了也可能没有——无法确定是否产生了副作用`。
+
+**这个残留有实际后果**：`MISSING_TOOL_REPLY` **不在 `NOOP_MARKERS` 里**，
+所以一条由 `repair_tool_pairing` 补出来的占位，用 `is_tool_error()` 判定会得到
+`False`（= 成功）。方案 §4.2 步骤 6 的理由写的就是"结果未知时不能算成功，
+否则会污染错误率统计"，这条没有落实。
+（替代判定：先给 `MISSING_TOOL_REPLY` 换前缀，或直接把它加进 `NOOP_MARKERS`。）
+
+**规模**：极小，两行改动 + 一条测试（方案 §5.3 已经写好了测试名
+`test_repair_uses_unknown_not_skipped`，但那**不是**现在需要的，
+需要的是"占位不算成功"）。
+
+---
+
+## 三、C 类：有设计但已决定不做 / 已被推翻（别当成待办）
+
+| 内容 | 文档 | 结论与依据 |
+|---|---|---|
+| **收尾验证门（P1b 判决者版）** | `04-hardening/p1b-verification-design.md` | **结论已被推翻**。346 行硬规则实测三次踩坑（`.bat` 不在豁免名单、只认全量 pytest、"上限 2 次"按轮清零），09-16 退成"只陈述事实"。文档头部已标"结论已被推翻" |
+| **历史层路线 5（原子批次）** | `04-hardening/arch-history-experiment.md` | **技术最优但未采纳**。与"Ctrl+C 保住已完成的工具结果"互斥，而后者是高频操作 |
+| **历史层"落库不变式 / 快照回滚 / 事件溯源"** | 同上 | 三项均"未实现，论证不采纳" |
+| **工具并发执行** | `agent-concurrency-interrupt-survey.md` §12.1 / `interrupt-semantics-plan.md` 阶段四 | 报告结论是"**不推荐现在做**"。前提（冲突判定规则、批次上下文）都没就绪；替代方案是 prompt 里要求"一次只调一个"，零成本、效果待观察 |
+| **知识图谱记忆** | `90-research/knowledge-graph-memory-survey.md` §5.2 | "**现在不该上**"，五条理由（场景不匹配、抽取模型可能不够强、写入成本打在短板上、34 条记忆规模远未到、图不可读）。§5.4 给了最小路径和影子模式，但明确是"如果要做" |
+| **Laya / Jev System 1 小模型** | `system1-and-context-assembly-eval.md` §1.3 | "近期不进主链路"，Jev 不建议引入 |
+| **core 拆多文件** | `architecture-review.md` §4 | 原文"明确不做"，但 12-08 的 next-steps 又建议做 —— **两份文档矛盾**，需要拍板（见 §五） |
+| **`tools/search_files.py`** | `roadmap.md` Phase 1 | 决定不做（terminal 已完全覆盖，10-16） |
+| **多图拼贴 read_image / 看图自动检测** | `phase4-implementation-report.md` §9 | 决定不做（前者降清晰度，后者会变成替模型判断） |
+| **多项目独立记忆/技能** | `phase3-research.md` §7 / `discussion-notes.md` | 明确不做 |
+| **`verify_stop` 的 `[SHELL:` 补丁** | `tool-result-structuring-design.md` §3.6 | 文件已删，随结构化一起消失，无需单独处理 |
+
+**另有一份"非本项目设计"**：`docs/skills-drafts/ad-hoc-verification/SKILL.md` ——
+Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-drafts/`（未跟踪目录），
+**没有装进 `skills/`**。如果要让它生效，复制到 `skills/ad-hoc-verification/` 即可。
+
+---
+
+## 四、D 类：只有一行目标、没有设计文档（不属本次范围，但你可能会问）
+
+`roadmap.md` 与 `SRS §5` 里这些**只有目标、没有方案**，所以没算进上面的清单：
+
+| 项 | 出处 | 备注 |
+|---|---|---|
+| Cron 定时调度 | roadmap Phase 4 | 连"任务表长什么样"都没定 |
+| Gateway（Telegram/Discord/邮件） | roadmap Phase 4 | 同上 |
+| Sub-agent 委派 | roadmap Phase 4 | 同上；`tasks.py` 文档里提过"需要树的场景是子 Agent 委派" |
+| Plugin 系统 | roadmap Phase 4 | 同上 |
+| MCP Client | roadmap Phase 5+ / next-steps P2-2 | next-steps 给了"接入轻量 MCP Client"的方向，无设计 |
+| GUI | roadmap / `interaction_mode.subscribe()` 已预留接口 | 接口在，界面无 |
+| 流式输出 | next-steps P1-2 | 有改法要点（`LLMClient` 加 `stream=True`，累积 tool_calls 分片与 usage），无设计文档 |
+| 树形历史 / 语音 / 桌面端 UI | roadmap Phase 5+ | 一句话 |
+
+**判断**：这八项里，只有"流式输出"和"MCP"在 next-steps 里写到了实施的粒度，
+其余都还是方向。把它们当待办去做，容易重演"为了功能看起来完整而加"的老问题。
+
+---
+
+## 五、本次核实中发现的文档与代码不符（先修标注，再谈实施）
+
+这些不是"未实施的设计"，而是**状态标注本身错了**，会误导后续排期：
+
+| 文档 | 标注 / 说法 | 实际 |
+|---|---|---|
+| `input-architecture-v2-design.md` | "设计阶段，未实施" | 第 1 步已完成、第 2 步抽象已完成 |
+| `interrupt-semantics-plan.md` | "待评审（未动手改代码）" | 正文四个位置全部实施，只剩步骤 5-6 的一半 |
+| `architecture-review.md` | "明确不做：core 拆多文件" | 与 `next-steps` P1-3 直接冲突（后者晚三个月） |
+| `module-guide.md:58` | core "遇 `finish_reason==length` 调 `arg_guard.guard()`" | 全库无 `finish_reason` 引用 |
+| `memory-system.md:91` | "改进设计（**未实现**）→ phase4-step2…" | phase4-step2 **已于 12-07 实现** |
+| `docs/README.md:106` | `interrupt-semantics-plan` = "待实施，含一个真 bug" | 真 bug 已修（真实结果被占位顶掉那处，`core.py:1006-1022`） |
+| `SRS FR-2.4` | 护栏"不越权阻断（**硬停条件除外**）" | 护栏 `action` 只有 `allow` / `report`，无任何硬停（`tool_guardrails.py:149-171`） |
+
+---
+
+## 六、建议的推进顺序
+
+按"改完立刻能感觉到"排序，不按文档年份：
+
+**第一批（各半天到一天，合计约 3 天）**
+1. 持久层占位文案 + `NOOP_MARKERS`（#15，两行）
+2. `finish_reason` 检查（#4，先补一页小设计决定"整批不执行"）
+3. 打断语义阶段二 批次上下文（#3）
+4. 存量超长记忆拆分 + `retention` 接 CLI（#11、#6）
+5. `architecture-review` 第 2、3 项定向重构（#5）
+
+**第二批（各 1-3 天）**
+6. 工具结果结构化（#1）—— 收益最持久，先加字段跑并行对照
+7. 工具确认意图说明 + 会话摘要（#2）—— 直接改善日常手感
+8. 临时产物询问清除（#14）
+9. `screenshot`（#13）
+
+**第三批（需要单独排期和真机验证）**
+10. 跨平台打断（保守版：POSIX `select`+`termios`，见 #12 的 migration-plan 第 3 步）
+11. 输入层 v2 第 3-5 步 / 流式输出
+12. 四区 Context Assembler 的 Zone 4（#9）—— 它解决的是"每轮三次模型调用"里最贵的那次
+13. `.exe` 打包（#10）
+
+**暂不排期**：检查项沉淀（#11 的 check 库）、并发、知识图谱、Cron/Gateway/Sub-agent/Plugin/GUI。
+
+---
+
+## 附：核实方式
+
+对每份文档的"改动清单"逐条 grep 关键字后读源码确认，主要证据：
+`grep -rn "ToolResult|is_error|error_kind"`、`grep -rn "intent|latest_summary|summary_seq|title"`、
+`grep -rn "QueueSource|set_active_app|run_in_terminal|Application("`、
+`grep -rn "termios|select.select|msvcrt.kbhit"`、`grep -rn "finish_reason|max_tokens"`、
+`grep -rn "retention|legacy_images"`、`grep -rn "MISSING_TOOL_REPLY|SKIPPED_TEXT|CANCELLED_TEXT"`，
+以及通读 `core.py`（全 2373 行）、`session_store.py`（schema 段）、`compressor.py`、
+`turn_context.py`、`tools/__init__.py`、`input_source.py`、`ui.py`、`main.py`、`lessons.py`。
+未运行测试（本次只做静态核实）。

@@ -265,22 +265,33 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
     if plan or _looks_like_plan(path):
         return _write_plan(path, content, _confirm=_confirm)
 
-    project_root = os.path.abspath(os.getcwd())
     # ============ 相对路径落点改成 garage(2026-11-02 用户定) ============
     # 原来 `os.path.abspath(path)` 让相对路径跟着进程 cwd 走 ——
     # 但 dummy 可能从任意目录启动,模型写的 "foo.py" 会落到意想不到的地方。
     # 现在:相对路径 → garage/,绝对路径 → 原样(尊重模型的显式指定)。
     full_path = workspace.resolve(path)
 
-    # ---- 路径安全检测（确认由注入的 _confirm 收集输入） ----
+    # ============ 项目根不由 cwd 决定(2026-12-12 修) ============
+    # 原实现:
+    #     project_root = os.path.abspath(os.getcwd())
+    #     in_project   = full_path.startswith(project_root)
     #
-    # ============ 三级判定(2026-11-02 用户定) ============
-    #   ① garage 内          → 直接放行(这是临时工作区,本来就可随时清)
-    #   ② 项目内其他位置      → 确认(可能是交付物,也可能是误写)
-    #   ③ 项目外             → 确认(影响宿主)
-    # 用户原话:"也可以将黑名单范围中的①的范围缩小。"
+    # 两个问题,都已实测:
+    #
+    # ① 根跟着启动目录走 —— 从 D:\ 启动时整个 D 盘都算"项目内",
+    #    从别的目录启动时真项目文件反而算"项目外"。
+    #
+    # ② startswith 是纯字符串前缀 —— D:\Engineering\dummy_old\x.txt
+    #    会被判成 D:\Engineering\dummy 的子路径。实测 7 条路径 5 条误判:
+    #        dummy_old / dummy2 / dummy-backup / dummyX 全部误判为项目内
+    #    后果是**跳过确认直接写**,新建文件时连 diff 确认都没有。
+    #    这不是构造场景 —— 本机工作区旁边就有 dummy.worktrees。
+    #
+    # 现在: 根由 workspace.PROJECT_ROOT(模块自身位置)给出,不该随安装路径变化;
+    #       归属判定走 workspace.is_inside_project()(补分隔符比较)。
+    project_root = workspace.PROJECT_ROOT
     in_garage = workspace.is_inside_garage(full_path)
-    in_project = full_path.startswith(project_root)
+    in_project = workspace.is_inside_project(full_path)
     if not in_garage and not in_project:
         ui.raw(f"   项目: {project_root}")
         ui.raw(f"{paint('⚠️ write_file 试图写到项目目录之外', YELLOW)}:")

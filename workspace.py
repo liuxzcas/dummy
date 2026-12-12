@@ -154,3 +154,71 @@ def listing() -> list[tuple[str, int]]:
             except OSError:
                 out.append((name, 0))
     return out
+
+# ============================================================
+# 项目根与路径归属判定(2026-12-12)
+# ============================================================
+# ============ 项目根必须由模块位置推导,不能取 cwd、更不能写死 ============
+# 要求:同一个仓库 clone 到任何机器、任何路径都要能正确判断"这个文件是不是
+# 项目里的文件"。所以根目录只能从**本文件自己的位置**推导 ——
+# __file__ 是这个模块被加载时 Python 给出的真实路径,天然跟着安装走。
+#
+# 三种错误做法(都实测过):
+#   ① os.getcwd()            —— dummy 从任意目录启动时,根就变了。
+#                               从 D:\ 启动,整个 D 盘都算"项目内"。
+#   ② 写死 "D:/Engineering/dummy" —— 换机器、换目录直接失效。
+#   ③ 纯字符串 startswith    —— D:\Engineering\dummy_old 会被判成
+#                               D:\Engineering\dummy 的子路径(实测)。
+#                               只要目录名以 dummy 开头,兄弟/备份/带版本号
+#                               的目录全部误判为项目内,绕过写入确认。
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def is_inside_project(path: str) -> bool:
+    """判断一个绝对路径是否真的在项目目录内(**不含**同前缀的兄弟目录)。
+
+    ============ 为什么不用 startswith(2026-12-12 实测) ============
+    原实现: full_path.startswith(project_root)
+    实测 7 条路径,5 条误判:
+
+        D:\\Engineering\\dummy\\core.py          True   True    项目内
+        D:\\Engineering\\dummy_old\\x.txt        True   False   <<< 误判
+        D:\\Engineering\\dummy2\\y.txt           True   False   <<< 误判
+        D:\\Engineering\\dummy-backup\\z.txt     True   False   <<< 误判
+        D:\\Engineering\\dummyX\\b.txt           True   False   <<< 误判
+        D:\\Engineering\\other\\a.txt            False  False   项目外
+
+    后果: 写到项目外的兄弟目录时**跳过确认直接写**,新建文件时连 diff 都没有。
+    这不是构造场景 —— 本机工作区旁边就有 dummy.worktrees。
+
+    ============ 修法两种,这里用后者 ============
+    ① pathlib: Path(p).is_relative_to(ROOT)      (需 Python >= 3.9)
+    ② 规范化后比公共前缀再补分隔符: 与 is_inside_garage 同一套写法
+    选 ② 的原因: 本文件已经用这个模式判断 garage,两处保持一致;
+    而且它不需要 Python 3.9(项目虽然跑 3.11,但工具层尽量少依赖新语法)。
+
+    ============ 实测覆盖的边界 ============
+        - 大小写不同(盘符小写)       -> True   正确
+        - 正斜杠/反斜杠混用            -> True   正确
+        - 跨盘符(E:\\ vs D:\\)        -> False  正确(不抛异常)
+        - 相对路径                    -> **False 正确,见下**
+        - 指向项目根目录本身          -> True   正确
+
+    ============ 为什么相对路径直接判 False(2026-12-12) ============
+    os.path.abspath("a.py") 会按 **当前 cwd** 解析 —— 在项目目录下跑就变
+    <root>/a.py,判成项目内;在别处跑又判成项目外。同一个入参两种答案,
+    正是这个函数要消灭的不确定性,所以相对路径一律不认。
+
+    调用方(write_file)传进来的 full_path 已经过 workspace.resolve(),
+    必然是绝对路径;这条防御只影响误用,不影响正常流程。
+    """
+    if not path:
+        return False
+    # 相对路径不解析(cwd 不是判据),直接判外
+    if not os.path.isabs(path):
+        return False
+    root = os.path.normcase(os.path.abspath(PROJECT_ROOT))
+    target = os.path.normcase(os.path.abspath(path))
+    # 等于根本身,或者以 "根 + 分隔符" 开头 —— 后者是堵住 dummy_old 的关键
+    return target == root or target.startswith(root + os.sep)
+
