@@ -214,8 +214,52 @@ class TestLessonMarkersIntegration:
             "NOOP_MARKERS 应含 [结果未知](本次新增)"
 
     def test_placeholders_count_as_non_success(self):
-        """两种占位都不该被算成"工具执行成功"。"""
+        """三种占位都不该被算成"工具执行成功"。
+
+        ============ 为什么要把 MISSING_TOOL_REPLY 加进来(2026-12-13) ============
+        这条测试原来只覆盖 SKIPPED_TEXT 和 CANCELLED_TEXT,漏了第三个占位。
+
+        MISSING_TOOL_REPLY 原来的文案是「[工具结果缺失:该次调用未执行或被中断]」,
+        前缀带冒号、字面也与 NOOP_MARKERS 里的任何一条都不同 —— 于是一个都
+        匹配不上,is_tool_error() 对它返回 False,即**被判成成功**。
+
+        今天没造成实际后果(占位走 history,而 is_tool_error 的调用点拿的是
+        dispatch() 返回值,两条路不交汇),但这是潜在不一致:任何将来"读历史
+        做判定"的消费方都会读错。已改成 [结果未知] 前缀。
+
+        这条断言就是防止有人把文案再改回去的护栏。
+        """
         from lessons import is_tool_error
-        from session_store import SKIPPED_TEXT, CANCELLED_TEXT
+        from session_store import SKIPPED_TEXT, CANCELLED_TEXT, MISSING_TOOL_REPLY
         assert is_tool_error(SKIPPED_TEXT) is True
         assert is_tool_error(CANCELLED_TEXT) is True
+        assert is_tool_error(MISSING_TOOL_REPLY) is True, \
+            "补入的占位被判成成功了 —— 前缀必须落在 NOOP_MARKERS 里"
+
+    def test_missing_reply_prefix_matches_noop_markers(self):
+        """**核心回归**:占位前缀必须真的命中 NOOP_MARKERS 里的某一条。
+
+        只断言 is_tool_error 的返回值不够 —— 它可能有别的分支兜住。
+        直接检查前缀匹配,才锁得住"为什么它算非成功"。
+        """
+        from lessons import NOOP_MARKERS
+        from session_store import MISSING_TOOL_REPLY
+        matched = [m for m in NOOP_MARKERS if m in MISSING_TOOL_REPLY]
+        assert matched, \
+            f"占位文案没有命中任何 NOOP_MARKER,会被判成功。文案: {MISSING_TOOL_REPLY[:40]}"
+
+    def test_missing_reply_does_not_claim_skipped(self):
+        """占位不能用「未执行」前缀 —— 那会声称"一定没有副作用",与事实不符。
+
+        自愈场景的真实处境是"不知道":可能执行了也可能没有。
+        用 [未执行] 会让模型以为可以安全重试,而实际可能已经改了文件。
+        """
+        from session_store import MISSING_TOOL_REPLY, SKIPPED_TEXT
+        assert not MISSING_TOOL_REPLY.startswith("[未执行]"), \
+            "占位用了 [未执行] 前缀,会让模型以为一定没有副作用"
+        assert MISSING_TOOL_REPLY != SKIPPED_TEXT
+
+    def test_missing_reply_prefix_is_result_unknown(self):
+        """前缀应为 [结果未知] —— 与 CANCELLED_TEXT 同族,表达"最坏情况假设"。"""
+        from session_store import MISSING_TOOL_REPLY
+        assert MISSING_TOOL_REPLY.startswith("[结果未知]")
