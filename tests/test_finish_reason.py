@@ -1,0 +1,300 @@
+"""
+tests/test_finish_reason.py — 输出截断检测与拦截(2026-12-13)
+
+============ 为什么需要这个文件 ============
+`max_tokens` 用尽 → 输出被写了一半 → 代码不检查 → 抢救式解析拿到不完整参数
+→ 静默执行。全库此前 `finish_reason` 零引用。
+
+四个盲区(按严重度):
+
+  ① 语义截断:内容写到一半、`"}` 恰好闭合。json.loads 成功,
+     looks_truncated 也看不出问题,工具照跑、写坏文件。
+  ② **白名单挡住拦截**:guard() 原来第一行就是
+     `if tool_name not in TOOLS_WITH_PARTIAL: return None` ——
+     terminal 走正则兜底时连判都不判。长命令参数被切断、引号又刚好配平
+     就静默执行了。**这条比 ① 更容易发生**,因为长命令不触发 write_file
+     那套证据落盘。
+  ③ 多调用批次的静默丢失:finish_reason 是**响应级**的。一批里第 2 条被
+     切断、第 3 条根本没出现时,拿到的是"2 条完整 + 什么都没说"。
+  ④ 纯文本回答被截断:没有 tool_calls,core 直接 append 进 history 并 return,
+     用户看到半句话;更糟的是紧接着的 _extract_memories() 会把这段半截回答
+     当完整上下文抽事实。
+
+============ 本文件锁什么 ============
+检测在 llm.py(读进 last_finish_reason / last_truncated,不改 chat() 返回类型);
+拦截在 core.py 的 tool_call 循环头部,与 arg_guard 同一位置、同一种产出形态。
+
+判据四路:
+  收到 tool_calls 且响应被截断  → 整批不执行,每条都补 tool 消息(配对完整)
+  未截断但参数走了正则兜底      → 该条不执行(arg_guard 现有,白名单已解耦)
+  被截断且没有 tool_calls       → 文本照常返回,提示截断,跳过 _extract_memories
+  provider 不返回 finish_reason → 退回启发式,不假装检测过
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest  # noqa: E402
+
+import arg_guard  # noqa: E402
+import core  # noqa: E402
+import llm as llm_mod  # noqa: E402
+from conftest import ScriptedLLM, pairing_ok, install_fake_terminal  # noqa: E402
+from tools import create_default_registry  # noqa: E402
+
+
+def _make_agent(llm, truncate=None):
+    """造一个 agent;truncate 不为 None 时给替身挂上截断属性。
+
+    ============ 为什么要显式挂 ============
+    ScriptedLLM 是测试替身,不实现 last_truncated —— 生产代码用
+    getattr(..., False) 防御,等价于"没有截断信息"。要测截断路径,
+    必须显式把属性挂上去,模拟真实 LLMClient 的行为。
+    """
+    agent = core.DummyAgent(llm, install_fake_terminal(create_default_registry()))
+    agent.tools.set_confirm_provider(lambda _p="": "y")
+    if truncate is not None:
+        llm.last_truncated = truncate
+        llm.last_finish_reason = "length" if truncate else "stop"
+    return agent
+
+
+class TestFinishReasonDetection:
+    """检测层:llm.py 把 finish_reason 归一成布尔,不改返回类型。"""
+
+    def test_truncation_set_is_normalised(self):
+        """不同 provider 的写法都要认。"""
+        assert "length" in llm_mod.TRUNCATION_FINISH_REASONS
+        assert "max_tokens" in llm_mod.TRUNCATION_FINISH_REASONS
+
+    def test_normal_values_not_in_set(self):
+        """stop / tool_calls / None 都不算截断。"""
+        for v in ("stop", "tool_calls", "function_call", None):
+            assert v not in llm_mod.TRUNCATION_FINISH_REASONS
+
+    def test_default_state_is_not_truncated(self):
+        """新实例默认"没截断",而不是抛 AttributeError。"""
+        client = llm_mod.LLMClient.__new__(llm_mod.LLMClient)
+        # 只验证类属性契约:__init__ 里设了这两个
+        import inspect
+        src = inspect.getsource(llm_mod.LLMClient.__init__)
+        assert "last_finish_reason" in src and "last_truncated" in src
+
+
+class TestBatchBlockedWhenTruncated:
+    """判据一:收到 tool_calls 且响应被截断 → 整批不执行。"""
+
+    def test_truncated_batch_not_executed(self):
+        """**核心断言**:被截断时工具不执行,且每条调用都有 tool 消息。
+
+        配对不完整会让下次请求 400,所以不是"少补几条"而是"每条都补"。
+        """
+        llm = ScriptedLLM([("terminal", {"command": "echo A"}),
+                           ("terminal", {"command": "echo B"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+
+        # 没有任何真实执行记录(工具没跑)
+        assert all("echo A" not in r.summary and "echo B" not in r.summary
+                   for r in agent.turn_context.runs), "被截断的批次仍然执行了"
+        # 配对完整
+        ok, why = pairing_ok(agent.history)
+        assert ok, why
+        # 每条调用都有 tool 回复,内容说明截断
+        tool_msgs = [m for m in agent.history if m.get("role") == "tool"]
+        assert len(tool_msgs) == 2
+        for m in tool_msgs:
+            assert "输出被截断" in m["content"]
+
+    def test_single_call_also_blocked(self):
+        """常见情况(一次一个工具)同样整批不执行。"""
+        llm = ScriptedLLM([("terminal", {"command": "echo A"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+        tool_msgs = [m for m in agent.history if m.get("role") == "tool"]
+        assert len(tool_msgs) == 1
+        assert "输出被截断" in tool_msgs[0]["content"]
+
+    def test_valid_params_but_truncated_still_blocked(self):
+        """**判据是响应级,不是参数级** —— 参数合法但响应被截断,照样不执行。
+
+        这是保守而非精确:可能拦掉一条本来完好的调用。代价写在提示文案里
+        (模型可以原样重发)。
+        """
+        llm = ScriptedLLM([("terminal", {"command": "echo hi"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+        tool_msgs = [m for m in agent.history if m.get("role") == "tool"]
+        assert "输出被截断" in tool_msgs[0]["content"]
+        assert "都没有执行" in tool_msgs[0]["content"]
+
+    def test_not_truncated_runs_normally(self):
+        """finish_reason=stop → 正常执行。"""
+        llm = ScriptedLLM([("terminal", {"command": "echo OK"})])
+        agent = _make_agent(llm, truncate=False)
+        agent.autopilot = True
+        agent.chat("测")
+        outs = [m.get("content", "") for m in agent.history if m.get("role") == "tool"]
+        assert any("OK" in str(o) for o in outs), f"正常批次没执行: {outs}"
+        assert not any("输出被截断" in str(o) for o in outs)
+
+    def test_no_finish_reason_behaves_unchanged(self):
+        """**provider 不返回 finish_reason** → 行为不变(退回启发式)。
+
+        替身根本不挂属性,getattr 默认 False。
+        """
+        llm = ScriptedLLM([("terminal", {"command": "echo X"})])
+        agent = _make_agent(llm)          # truncate=None → 不挂属性
+        agent.autopilot = True
+        agent.chat("测")
+        outs = [str(m.get("content", "")) for m in agent.history if m.get("role") == "tool"]
+        assert any("X" in o for o in outs), f"没有 finish_reason 时应正常执行: {outs}"
+        assert not any("输出被截断" in o for o in outs)
+
+
+class TestWhitelistDecoupled:
+    """判据二:白名单只管"落不落证据",不管"拦不拦"。"""
+
+    def test_terminal_regex_fallback_is_blocked(self):
+        """**这条在修复前是失败的** —— terminal 走正则兜底时会被直接放行。"""
+        raw = '{"command": "find . -name x'      # 截断
+        note = arg_guard.guard("terminal", raw, {"command": "find . -name x"},
+                               parse_strategy="regex")
+        assert note is not None, "terminal 的截断参数被直接放行了"
+        assert "参数被截断" in note
+
+    def test_terminal_does_not_write_partial(self, tmp_path, monkeypatch):
+        """拦归拦,但 terminal 不落证据文件(参数没得续写)。
+
+        断言方式:直接看 save_partial 有没有被调用,而不是数目录文件 ——
+        tmp_path 可能被别的 fixture 塞东西,数文件会误判。
+        """
+        called = {"n": 0}
+        real_save = arg_guard.save_partial
+
+        def spy(*a, **kw):
+            called["n"] += 1
+            return real_save(*a, **kw)
+
+        monkeypatch.setattr(arg_guard, "save_partial", spy)
+        raw = '{"command": "find . -name x'
+        note = arg_guard.guard("terminal", raw, {"command": "x"},
+                               parse_strategy="regex")
+        assert note is not None and "证据未落盘" in note
+        assert called["n"] == 0, "terminal 不该调用 save_partial"
+
+    def test_write_file_still_saves_partial(self, tmp_path, monkeypatch):
+        """write_file 照旧落证据 —— 白名单的语义没变。"""
+        monkeypatch.setattr(arg_guard.workspace, "ensure", lambda: str(tmp_path))
+        raw = '{"path": "a.txt", "content": "写到一半'
+        note = arg_guard.guard("write_file", raw,
+                               {"path": "a.txt", "content": "写到一半"},
+                               parse_strategy="regex")
+        assert note is not None
+        assert "证据未落盘" not in note
+        assert (tmp_path / "_partials").exists(), "write_file 应该落证据文件"
+
+    def test_json_parsed_all_tools_pass(self):
+        """解析成功就不拦 —— 对白名单内外一视同仁。"""
+        for tool in ("terminal", "read_file", "web_search"):
+            assert arg_guard.guard(tool, '{"a": 1}', {"a": 1},
+                                   parse_strategy="json") is None
+
+
+class TestPlainTextTruncation:
+    """判据三:纯文本回答被截断 → 返回但跳过记忆抽取。"""
+
+    def test_truncated_text_skips_memory_extraction(self, monkeypatch):
+        """**核心断言**:半截回答不能被拿去抽记忆。
+
+        抽出来的"事实"是错的,而且会落库、影响后续每一轮。
+        """
+        called = {"n": 0}
+        monkeypatch.setattr(core.DummyAgent, "_extract_memories",
+                            lambda self: called.__setitem__("n", called["n"] + 1))
+
+        llm = ScriptedLLM([], final_text="这是一个被截断的回答")
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+        assert called["n"] == 0, "半截回答仍然被抽成了记忆"
+
+    def test_truncated_text_still_returned(self, monkeypatch):
+        """文字照常返回给用户 —— 不能因为截断就不给了。"""
+        monkeypatch.setattr(core.DummyAgent, "_extract_memories", lambda self: None)
+        llm = ScriptedLLM([], final_text="半截回答")
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        out = agent.chat("测")
+        assert "半截回答" in out
+
+    def test_normal_text_still_extracts(self, monkeypatch):
+        """没截断时照常抽记忆 —— 别把正常路径一起关掉。"""
+        called = {"n": 0}
+        monkeypatch.setattr(core.DummyAgent, "_extract_memories",
+                            lambda self: called.__setitem__("n", called["n"] + 1))
+        llm = ScriptedLLM([], final_text="完整回答")
+        agent = _make_agent(llm, truncate=False)
+        agent.autopilot = True
+        agent.chat("测")
+        assert called["n"] == 1
+
+
+class TestTruncationMessage:
+    """提示文案:陈述事实,不替模型下判断。"""
+
+    def test_says_uncertainty_explicitly(self):
+        """**必须说出"信号证明不了切在哪条"** —— 否则模型会以为代码知道。"""
+        agent = _make_agent(ScriptedLLM([]))
+        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
+        msg = agent._truncation_block_message(fake, "length")
+        assert "证明不了" in msg
+        assert "可能" in msg
+        assert "原样重发" in msg, "要告诉模型可以自己判断后重发"
+
+    def test_mentions_actual_finish_reason(self):
+        agent = _make_agent(ScriptedLLM([]))
+        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
+        assert "length" in agent._truncation_block_message(fake, "length")
+        assert "max_tokens" in agent._truncation_block_message(fake, "max_tokens")
+
+    def test_escalates_on_repeat(self, monkeypatch):
+        """连续截断 ≥2 次 → 升级建议(复用 arg_guard 的阈值与计数)。"""
+        monkeypatch.setattr(arg_guard, "_truncation_streak",
+                            arg_guard.REPEAT_HINT_THRESHOLD)
+        agent = _make_agent(ScriptedLLM([]))
+        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
+        msg = agent._truncation_block_message(fake, "length")
+        assert "连续第" in msg
+        assert "别原样重试" in msg
+
+
+class TestOutputLimitInPrompt:
+    """prompt.py 把"输出上限"这个事实告诉模型。"""
+
+    def test_note_present_with_real_number(self):
+        import prompt
+        note = prompt._output_limit_note()
+        assert note, "上限提示没生成"
+        assert "8192" in note, f"没写具体数字: {note[:80]}"
+        assert "截断" in note
+
+    def test_note_in_system_prompt(self):
+        import prompt
+        sp = prompt.build_system_prompt(["terminal"])
+        assert "单次输出有上限" in sp
+
+    def test_degrades_when_signature_changes(self, monkeypatch):
+        """**插拔式**:取不到默认值就整段不出现,而不是印错数字。"""
+        import inspect
+        import prompt
+        real = inspect.signature
+        monkeypatch.setattr(inspect, "signature",
+                            lambda *_a, **_k: (_ for _ in ()).throw(ValueError("boom")))
+        assert prompt._output_limit_note() == ""
+        monkeypatch.setattr(inspect, "signature", real)

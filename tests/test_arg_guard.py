@@ -192,16 +192,41 @@ def test_streak_counts_up(garage):
     assert "连续第 3 次" in note
 
 
-def test_other_tools_not_saved(garage):
-    """白名单:terminal 等工具不产生 partial(当前边界)。"""
+def test_other_tools_are_guarded_but_not_saved(garage):
+    """白名单只控制**是否落证据文件**,不控制**是否拦**（2026-12-13 改）。
+
+    ============ 这条测试原来锁的是错的边界 ============
+    旧版本:
+        raw = '{"command": "echo hi'          # 截断,但不在白名单
+        assert arg_guard.guard("terminal", raw, {"command": "echo hi"}) is None
+
+    它把"terminal 不产生 partial"记成了"terminal 不拦" —— 而 guard() 当时
+    第一行就是 `if tool_name not in TOOLS_WITH_PARTIAL: return None`,
+    **连判都不判**。后果:一条长命令参数被切断、引号又刚好配平时,
+    结构判据本来能发现,却因为这个白名单直接放行了。
+
+    现在拆成两件事:
+      · 是否拦       → 对所有工具生效
+      · 是否落证据   → 仍只对 write_file(terminal 的参数没得"续写")
+    """
     raw = '{"command": "echo hi'          # 截断,但不在白名单
-    assert arg_guard.guard("terminal", raw, {"command": "echo hi"}) is None
-    assert not (garage / "_partials").exists()
+    note = arg_guard.guard("terminal", raw, {"command": "echo hi"})
+    assert note is not None, "terminal 的参数截断不该被直接放行"
+    assert "参数被截断" in note
+    assert "证据未落盘" in note, "非白名单工具不该产生 partial 文件,但要如实说明"
+    assert not (garage / "_partials").exists(), "terminal 不该落证据文件"
 
 
 def test_non_write_tool_whitelist_is_explicit():
-    """推广边界写死:将来加工具必须显式改白名单。"""
+    """白名单写死:将来加工具必须显式改 —— 但它的语义是"落不落证据",不是"拦不拦"。"""
     assert arg_guard.TOOLS_WITH_PARTIAL == frozenset({"write_file"})
+
+
+def test_json_parsed_tool_is_never_blocked():
+    """解析成功就不拦 —— 对所有工具都成立,包括非白名单的 terminal。"""
+    raw = '{"command": "echo hi"}'
+    assert arg_guard.guard("terminal", raw, {"command": "echo hi"},
+                           parse_strategy="json") is None
 
 
 def test_prune_keeps_bounded(garage, monkeypatch):

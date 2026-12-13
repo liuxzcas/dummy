@@ -163,9 +163,10 @@ def truncation_message(tool_name: str, raw: str, partial_path: str | None,
     断在哪、缺什么、证据在哪、文件没写。怎么办由模型判断。
     """
     tail = raw[-EDGE:].replace("\n", "\\n")
+    # 措辞按"这条调用没执行"来说 —— 对 terminal 说"目标文件未写入"不准确
     lines = [
         f"[参数被截断] {tool_name} 的参数串共 {len(raw)} 字符，结构不完整"
-        "（引号/括号未闭合或结尾无右花括号）。目标文件未写入。",
+        "（引号/括号未闭合或结尾无右花括号）。这次调用**没有执行**。",
         f"  断点尾部: …{tail}",
     ]
     if missing:
@@ -228,19 +229,34 @@ def guard(tool_name: str, raw: str, parsed: dict | None,
         "regex" —— 正则兜底。**只有这条路才真的可能在读半截内容**
         None    —— 调用方没传(老调用方式)。保持原行为,只用启发式。
 
+    ============ 白名单的职责收窄(2026-12-13) ============
+    原来第一行就是 `if tool_name not in TOOLS_WITH_PARTIAL: return None` ——
+    白名单把**整个判定**都关掉了。后果:terminal 这类不在白名单里的工具,
+    走正则兜底(参数串可能真的只写了一半)时**连判都不判**,直接放行。
+
+    实测场景:一条长命令的参数被切断、引号又刚好配平 —— 结构判据看不出来,
+    于是拿半截命令去执行。write_file 有证据落盘那套保护,terminal 什么都没有。
+
+    现在拆成两件事:
+      · **是否放行**(要不要拦这个调用)  → 对所有工具生效
+      · **是否落证据文件**(save_partial) → 仍只对 TOOLS_WITH_PARTIAL
+
+    为什么落文件仍限白名单:那份证据是为了让模型"续写"用的,只对
+    content 型参数有意义;terminal 的参数没得续,落文件没价值。
+
     ============ 这个判据的固有局限(不是本次能解决的) ============
     模型可能输出**语法完整但语义截断**的 JSON —— 比如内容写到一半,
     `"}` 提前闭合了。这种情况 json.loads 也成功,本函数会放行。
     两者都发现不了,只能靠 max_tokens 监控或 finish_reason 检查(另一项待办)。
     """
     global _truncation_streak
-    if tool_name not in TOOLS_WITH_PARTIAL:
-        return None
-    # 解析已经成功 = 结构完整,不用再猜
+    # 解析已经成功 = 结构完整,不用再猜(对所有工具生效)
     if parse_strategy in ("json", "json5"):
         return None
     if not raw or not looks_truncated(raw):
         return None
     _truncation_streak += 1
-    path = save_partial(tool_name, raw, parsed, missing)
+    # 落证据文件仍限白名单;不在白名单的工具只拦不落盘
+    path = (save_partial(tool_name, raw, parsed, missing)
+            if tool_name in TOOLS_WITH_PARTIAL else None)
     return truncation_message(tool_name, raw, path, missing, _truncation_streak)

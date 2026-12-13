@@ -155,6 +155,12 @@ class LLMClient:
         # 供上层显示;不入 history(API 拒收/浪费 token)。
         self.last_reasoning = None
 
+        # last_finish_reason / last_truncated:最近一次响应是否被输出上限截断
+        # (2026-12-13)。None 表示 provider 没返回这个字段 —— 此时
+        # **不能假装检测过**,只能退回 arg_guard 的结构判据。
+        self.last_finish_reason: str | None = None
+        self.last_truncated: bool = False
+
     def chat(
         self,
         messages: list,
@@ -249,6 +255,18 @@ class LLMClient:
         # -------------------------------------------------------
         self.last_usage = getattr(response, "usage", None)
 
+        # ============ 截断检测(2026-12-13) ============
+        # 与 last_usage / last_reasoning 同一个模式:读进实例属性,
+        # **不改 chat() 的返回类型** —— 它有 5 个调用方(主循环、记忆抽取、
+        # 教训生成、expand_query、L2 摘要),返回元组会把旁路调用全牵进去。
+        #
+        # finish_reason 是**响应级**信号,不是调用级:它只说明"这条响应被切了",
+        # 不说明"切在哪条 tool_call 里"。消费方必须按整批处理。
+        # 归一:不同 provider 用不同词表达同一件事(OpenAI/DeepSeek 用 length,
+        # 部分兼容服务用 max_tokens),统一收成一个集合。
+        self.last_finish_reason = getattr(response.choices[0], "finish_reason", None)
+        self.last_truncated = self.last_finish_reason in TRUNCATION_FINISH_REASONS
+
         # 提取思考内容(非标准字段,SDK 可能放 model_extra):
         # reasoning_content 是 DeepSeek 推理模型在最终回答前的思维链。
         message = response.choices[0].message
@@ -324,6 +342,13 @@ def extract_cached_tokens(usage) -> int:
 # 主模型 deepseek-v4-flash 原生窗口 1M,V4 论文确认 128K 内检索性能
 # 稳定,取 128K 作为压缩阈值基准(压缩过早浪费上下文,过晚成本高)。
 DEFAULT_WINDOW_TOKENS = 128000
+
+# ============ 输出被截断时的 finish_reason 取值(2026-12-13) ============
+# 不同 provider 用不同词表达同一件事。归一成一个集合,匹配上就算截断。
+#   "length"     —— OpenAI / DeepSeek 系
+#   "max_tokens" —— 部分 OpenAI 兼容服务
+# 不在这里的值一律当"没截断"(含 None:provider 没返回该字段)。
+TRUNCATION_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
 # 常见本地/第三方部署模型的上下文窗口(token)。
 # 匹配不上时用 DEFAULT_WINDOW_TOKENS(compressor 的 CompressionConfig.window_tokens)。

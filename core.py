@@ -877,6 +877,41 @@ class DummyAgent:
                 # 每个 tool_call 独立执行
                 # -------------------------------------------------------
                 interrupt_triggered = False
+
+                # ============ 响应被截断 → 整批不执行(2026-12-13) ============
+                # 判据:llm.chat() 每次调用后刷新 self.llm.last_truncated
+                # (finish_reason ∈ TRUNCATION_FINISH_REASONS)。
+                #
+                # 为什么整批而不是"只跳过坏的那条":
+                #   finish_reason 是**响应级**信号,代码无法知道切在哪条 tool_call。
+                #   而且被截断时,后面没写完的调用可能在 JSON 里**根本不存在** ——
+                #   不是"某条残缺",是"少了几条"。这时"只跳过残缺那条"会让模型
+                #   以为剩下的都执行了。
+                #   代价只多一次重发;pytest 里 prompt.py 第 4 条本来就要求
+                #   "一次只调用一个工具",实际批次绝大多数是 1 条,两种选法在
+                #   常见情况下等价 —— 那就选更保守的那个。
+                #
+                # 配对必须完整:每条 tool_call 都要有 tool 消息回复,否则下次
+                # 请求 400。所以这里不是 continue 整个循环,而是给每一条补一条
+                # tool 消息(内容相同),然后统一 continue。
+                #
+                # getattr 防御:测试替身(ScriptedLLM)不实现这套属性,
+                # 用默认值 False 意味着"没有截断信息" —— 与 provider 不返回
+                # finish_reason 时的处理一致,不假装检测过。
+                if getattr(self.llm, "last_truncated", False):
+                    _trunc_msg = self._truncation_block_message(
+                        response_message.tool_calls,
+                        getattr(self.llm, "last_finish_reason", None))
+                    for _tc in response_message.tool_calls:
+                        self.history.append({
+                            "role": "tool",
+                            "tool_call_id": _tc.id,
+                            "content": _trunc_msg,
+                        })
+                    self._persist_history()
+                    ui.raw(f"  {paint('✂️ 响应被截断', YELLOW)}: "
+                           f"本批 {len(response_message.tool_calls)} 个调用均未执行")
+                    continue
                 # ============ 批次上下文(2026-12-13,阶段二) ============
                 # 模型一次可能声明多个 tool_call。记下"这一批共几个、当前第几个",
                 # 收尾情况说明就能渲染成 [2/3] 这种 N/M 标记 ——
@@ -1175,6 +1210,19 @@ class DummyAgent:
             self.history.append({"role": "assistant", "content": final_text})
             self._persist_history()
 
+            # ============ 纯文本回答被截断(2026-12-13) ============
+            # 这条路径没有 tool_calls,后面也不会走 tool_call 循环那道拦截,
+            # 所以必须单独判 —— 否则用户看到半句话,而且更糟的是紧接着的
+            # _extract_memories() 会把这段**半截回答**当完整上下文去抽事实,
+            # 抽出错误记忆。
+            if getattr(self.llm, "last_truncated", False):
+                ui.raw(f"\n  {paint('✂️ 回答被截断', YELLOW)}: "
+                       "达到输出上限,以上内容不完整。"
+                       "需要完整内容的话请让我分段说 / 继续说完。")
+                # 跳过记忆抽取(半截内容抽出来的记忆本身就是错的)
+                self._save_conversation_log()
+                return final_text
+
             # Phase 2.4:对话结束抽取记忆(旁路调用,不影响返回)
             self._extract_memories()
 
@@ -1361,6 +1409,48 @@ class DummyAgent:
               f"补 {stats['backfilled']} / 删孤儿 {stats['dropped_orphans']} / "
               f"删重复 {stats['dropped_duplicates']}")
         self._persist_history()
+
+    def _truncation_block_message(self, tool_calls, finish_reason: str | None) -> str:
+        """整批不执行时,给**每一条** tool_call 的回复内容(2026-12-13)。
+
+        为什么不复用 arg_guard.truncation_message:
+        那条讲的是"参数串结构不完整,证据落在哪,怎么续写" —— 面向
+        write_file 的内容续写。这里是"响应撞到输出上限,整批都没执行",
+        性质不同:参数**可能**是完整的,只是无法确认它是不是模型打算发出的
+        最终版本。措辞必须如实说出这种不确定性,不能让代码替模型断言
+        "你这条一定是坏的"。
+
+        连续截断的升级建议复用 arg_guard 那套文案的同一份判断依据
+        (_truncation_streak / REPEAT_HINT_THRESHOLD),不另写一套。
+        """
+        n = len(tool_calls)
+        names = "、".join(
+            getattr(getattr(tc, "function", None), "name", "?") for tc in tool_calls)
+        lines = [
+            f"[输出被截断] 这次响应达到输出上限(finish_reason={finish_reason}),"
+            f"本批 {n} 个调用({names})**都没有执行**。",
+            "",
+            "  需要说清的不确定性:这个信号只证明「这条响应被切了」,"
+            "证明不了「切在哪条参数里」。",
+            "  参数结构**可能**是完整的,但无法确认这就是你打算发出的最终版本 ——"
+            "所以按最保守的方式处理了。",
+            "  如果你确认某个调用本来就是完整的,原样重发即可,这次会被正常执行。",
+            "",
+            "  降低再次发生的办法:",
+            "  · 要写长文件 → 拆成多次 write_file(mode=\"overwrite\") + 后续 append,",
+            "    或先用 terminal 跑脚本生成,而不是让 content 一次性长到撞上限;",
+            "  · 要跑命令 → 精简表达(过长的命令参数最容易在这里被切断)。",
+        ]
+        # 连续截断:复用 arg_guard 已有的阈值与计数
+        streak = getattr(arg_guard, "_truncation_streak", 0)
+        if streak >= arg_guard.REPEAT_HINT_THRESHOLD:
+            lines.extend([
+                "",
+                f"  这是本进程内连续第 {streak} 次因截断被拦。"
+                "别原样重试 —— 换一种表达方式再写:",
+                "  拆成多次调用、改用脚本生成、减少同一行里的引号层数。",
+            ])
+        return "\n".join(lines)
 
     def _backfill_pending_tool_calls(self, tool_calls) -> int:
         """给"已声明但未执行"的 tool_calls 补占位 tool 消息。

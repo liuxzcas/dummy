@@ -149,7 +149,7 @@ SYSTEM_PROMPT_TEMPLATE = """你是 Dummy Agent，一个正在学习工具调用�
    明显超标就分批交付：**每做完一个能用的单元，立刻放进目标目录**，
    不要攒到最后一次性搬。攒着的代价实测过——做了 3 份、全部躺在
    garage 里没交付，轮次用尽时用户手上是空的。
-
+{output_limit_note}
 ## 环境信息
 
 - 操作系统: {os_info}"""
@@ -181,6 +181,45 @@ def _describe_os() -> str:
     if sys.platform == "darwin":
         return f"{sys.platform} (macOS)"
     return f"{sys.platform} (POSIX)"
+
+
+def _output_limit_note() -> str:
+    """告诉模型"你单次输出有 token 上限"(2026-12-13)。
+
+    ============ 为什么值得专门写一句 ============
+    模型不知道自己的输出上限是多少,所以会一次性生成一万多字符的 content,
+    撞到上限被截断 —— 然后整批工具调用都不执行,白一轮。
+
+    这跟 12-03 "它不知道已经用了几轮"是同一类问题:
+    **框架手里有、模型拿不到的事实,摆到它眼前**。
+    摆出来比事后拦截更省 —— 拦截只是补救,预防才是根本。
+
+    ============ 数字从哪来(插拔式) ============
+    取 llm.LLMClient.chat 的 max_tokens 默认值 —— 那是**我们代码自己设的上限**,
+    不是模型能力上限,所以写死在 prompt 里会和配置漂移。
+    取不到(改了签名/换了实现)就返回空串,提示段整段不出现,
+    而不是印一个可能是错的数字。
+    """
+    try:
+        import inspect
+
+        from llm import LLMClient
+        default = inspect.signature(LLMClient.chat).parameters["max_tokens"].default
+        if not isinstance(default, int) or default <= 0:
+            return ""
+    except (ImportError, KeyError, ValueError, TypeError):
+        return ""   # 布局变了就静默降级,不阻塞 prompt 生成
+
+    return (
+        "\n7. **单次输出有上限**。你每次回复最多约 "
+        f"{default} token（约 {default * 2} 汉字/字符）。\n"
+        "   - 写长文件时不要一次性生成全部内容 —— 撞到上限会被截断，"
+        "那一轮的工具调用全部不执行。\n"
+        "   - 更好做法：先用 `write_file(mode=\"overwrite\")` 写开头，"
+        "再用 `mode=\"append\"` 续写；\n"
+        "     或者用 `terminal` 跑脚本生成（模板/重复结构尤其适合）。\n"
+        "   - 长回答同理：分段说，比一口气说到一半被切断好。\n"
+    )
 
 
 def build_system_prompt(tool_names: list[str]) -> str:
@@ -226,4 +265,5 @@ def build_system_prompt(tool_names: list[str]) -> str:
     return SYSTEM_PROMPT_TEMPLATE.format(
         tool_descriptions=tool_descriptions,
         os_info=os_info,
+        output_limit_note=_output_limit_note(),
     )
