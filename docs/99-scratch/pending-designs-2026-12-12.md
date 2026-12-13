@@ -256,6 +256,32 @@
 **规模**：小（一个斜杠命令 + 一次确认）。另外 `garage/` 已 1.4 GB，
 三个旧库备份是主要体积，这件事顺手就能做。
 
+> **✅ 2026-12-13 `retention` 接 CLI 已完成**（工作计划第一批第 4 项的一半）
+>
+> `main.py` 新增 `handle_archive_command()` + 主循环 `/archive` 分支：
+> ```
+> /archive          → 只出计划(dry-run,一个字节都不改)
+> /archive apply    → 二次确认后真执行
+> ```
+> 设计要点：
+> - **纯函数不碰 `input()`**，交互（y/N 确认）留在主循环 —— 这样命令可测
+> - 默认 dry-run，要 `apply` 才动数据（`retention.plan()` 的注释原话：
+>   "删历史不该是黑盒"）
+> - 归档成 `garage/archive/history_YYYYMM.db` 独立库，**不是直接删**，还能回查
+> - `plan()` / `run()` 抛异常都只返回提示，不让 REPL 崩
+>
+> 验证：`tests/test_archive_command.py` 13 条（dry-run 不改数据 / apply 真归档 /
+> 近期会话不误删 / 幂等 / 大小写 / 异常兜底），变异测试 3/3 抓到
+> （dry-run 变执行 2 failed / 预览谎称已执行 1 failed / apply 实际 dry-run 7 failed）。
+> 全量 1087 passed。
+>
+> **尚未做（这一项的另一半）**：
+> - `legacy_images.py` 没有对应 CLI —— 它处理的是"历史内嵌 base64 图片导出"，
+>   与 `/archive` 语义不同，需要单独定一个 `/images export` 之类的命令
+> - **`garage/` 里 1.3 GB 旧备份的清理**：那是历史遗留文件，不是 retention 的
+>   职责范围（retention 管的是数据库里的会话），需要人工确认后手动删
+> - 存量超长记忆拆分（#11）—— 改的是用户数据，需先给分类清单确认
+
 ---
 
 ### 7. 压缩器「每 5 次基于磁盘原文重建摘要」

@@ -79,7 +79,7 @@ from tools import create_default_registry
 from colors import paint, GREEN, GRAY_DIM, WHITE, YELLOW, RED, NEUTRAL, CYAN, PURPLE
 from ui import ui, KIND_SPINNER, KIND_AGENT, KIND_DIVIDER
 from input_layer import (
-    read_input_with_drop, format_drop_message, set_model_name,
+    read_input_with_drop, format_drop_message, set_model_name, read_plain,
 )
 import workspace
 from core import DummyAgent
@@ -138,6 +138,80 @@ def handle_skills_command(user_input: str) -> list[str]:
     for s in skills:
         wf = "[工作流] " if s["type"] == "workflow" else ""
         lines.append(f"  - {wf}{s['name']}: {s['description'][:80]}")
+    lines.append("")
+    return lines
+
+
+def handle_archive_command(user_input: str, session_store,
+                           apply: bool = False) -> list[str]:
+    """/archive 命令处理(纯函数,可测试)。
+
+    ============ 为什么需要它(2026-12-13) ============
+    `retention.py`(211 行)和 `legacy_images.py`(184 行)早就写完了,
+    都带 `apply=False` 的 dry-run 设计,但**没有任何生产调用入口** ——
+    写了不接,等于白写。SRS FR-3.3 一直挂着"CLI 接入待排期"。
+
+    顺带解决体积问题:garage/ 已 1.4 GB,三个旧库备份占 1.3 GB。
+
+    ============ 为什么先 plan 再 apply ============
+    "删历史不该是黑盒" —— `retention.plan()` 的注释原话。
+    这个命令默认只出计划,要显式 `apply` 才动数据。
+
+    用法:
+        /archive            → 只出计划(dry-run,不改任何东西)
+        /archive apply      → 真正执行(归档过期会话 + 清理冷归档)
+
+    apply=True 由调用方在**用户确认之后**传,本函数不做交互
+    (保持纯函数可测;交互在 main 主循环里)。
+    """
+    import retention
+
+    stem = user_input.strip().split()
+    want_apply = apply or (len(stem) > 1 and stem[1].lower() == "apply")
+
+    try:
+        p = retention.plan(session_store)
+    except Exception as e:      # noqa: BLE001 —— 出计划失败不该让 REPL 崩
+        return [f"⚠️ 无法生成归档计划: {e}", ""]
+
+    lines: list[str] = []
+    sessions = p["sessions"]
+    if not sessions and p["archive_rows"] == 0:
+        return ["🧰 没有需要归档的会话,也没有可清理的冷归档。", ""]
+
+    lines.append(f"📦 归档计划(保留最近 {retention.RETENTION_DAYS} 天 / "
+                 f"{retention.MAX_SESSIONS} 个会话):")
+    if sessions:
+        lines.append(f"  待归档会话 {len(sessions)} 个:")
+        for s in sessions[:10]:
+            lines.append(f"    - {s['id'][:12]}  {s['n_messages']} 条消息  "
+                         f"最后活动 {s['updated_at'][:10]}")
+        if len(sessions) > 10:
+            lines.append(f"    … 还有 {len(sessions) - 10} 个")
+    if p["archive_rows"]:
+        lines.append(f"  清理冷归档 {p['archive_rows']} 行")
+    lines.append(f"  预计释放约 {p['freed_estimate_mb']} MB")
+
+    if not want_apply:
+        lines.extend([
+            "",
+            "  这是预览,什么都没改。确认无误后执行: /archive apply",
+            "",
+        ])
+        return lines
+
+    # 真正执行
+    try:
+        r = retention.run(session_store, apply=True)
+    except Exception as e:      # noqa: BLE001
+        return [*lines, f"⚠️ 归档执行失败: {e}", ""]
+
+    lines.extend([
+        "",
+        f"✅ 已归档 {r['archived']} 个会话,清理冷归档 {r['purged']} 行",
+    ])
+    if r.get("archive_file"):
+        lines.append(f"   原文备份: {r['archive_file']}")
     lines.append("")
     return lines
 
@@ -616,6 +690,21 @@ def main():
             if user_input.lower().startswith("/search"):
                 for line in handle_search_command(user_input, agent.session_store):
                     ui.raw(line)
+                continue
+
+            if user_input.lower().startswith("/archive"):
+                # 归档治理:先 plan 预览,/archive apply 才真执行。
+                # 二次确认在主循环里做 —— 纯函数不碰 input(),便于测试。
+                for line in handle_archive_command(user_input, agent.session_store):
+                    ui.raw(line)
+                if user_input.strip().lower().endswith("apply"):
+                    choice = read_plain("  确认执行归档?不可撤销 (y/N): ").strip().lower()
+                    if choice == "y":
+                        for line in handle_archive_command(
+                                user_input, agent.session_store, apply=True):
+                            ui.raw(line)
+                    else:
+                        ui.raw("  已取消,什么都没改。\n")
                 continue
 
             if user_input.lower().startswith("/memories"):
