@@ -42,6 +42,14 @@ from ui import ui
 import workspace
 
 
+def _cleanup_tmp(tmp_path: str) -> None:
+    """删掉写失败时可能留下的 .hermes-tmp 残留(2026-12-15)。"""
+    try:
+        os.remove(tmp_path)
+    except OSError:
+        pass      # 不存在 / 删不掉 都不用管
+
+
 def _show_edit_preview(old: str, new: str, path: str, _confirm) -> bool:
     """展示 old→new 替换的 diff 并确认。返回 True = 用户答 y。
 
@@ -177,6 +185,13 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
 
     new_content = old_content.replace(old_string, new_string, 1)
 
+    # ============ 无变化直接返回(2026-12-15) ============
+    # old_string == new_string 时 new_content 与 old_content 相同 ——
+    # 原来还要走一遍 diff 预览 + 确认 + 重写(写了个一模一样的文件)。
+    # 同 write_file 的「[跳过] 文件内容无变化」。
+    if new_content == old_content:
+        return "[跳过] 文件内容无变化"
+
     # ============ 确认(在改之前,零副作用) ============
     if _confirm is not None:
         if not _show_edit_preview(old_string, new_string, path, _confirm):
@@ -196,7 +211,22 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
         os.replace(tmp_path, full_path)
     except PermissionError:
         return f"[错误] 无权限写入: {path}"
+    except UnicodeEncodeError as e:
+        # ============ 编码写不进去(2026-12-15 加) ============
+        # 目标文件是 GBK(等非 utf-8 编码),而 new_string 带了这个编码
+        # 表示不了的字符(如 emoji)。**UnicodeEncodeError 是 ValueError
+        # 子类,不是 OSError**(except OSError 抓不住)→ 会穿透到
+        # ToolRegistry.dispatch → "[ToolDispatch] edit_file 执行异常: ..."。
+        #
+        # 另外 write 失败时 .hermes-tmp 可能已留下半截 —— 清掉。
+        _cleanup_tmp(tmp_path)
+        return (f"[错误] 写不进 {enc} 编码: {path}\n"
+                f"  new_string 里有 {enc} 表示不了的字符({e.reason})。\n"
+                f"  这个文件是 {enc} 编码的 —— edit_file 不会悄悄改它的编码。\n"
+                f"  (可以改用 write_file 整份重写成 utf-8,或把那个字符换成 "
+                f"{enc} 能表示的)")
     except OSError as e:
+        _cleanup_tmp(tmp_path)
         return f"[错误] 写入失败: {type(e).__name__}: {e}"
 
     # ============ 结果 ============

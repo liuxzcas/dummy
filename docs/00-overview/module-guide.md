@@ -198,13 +198,13 @@ sequenceDiagram
 | **M1** | `input_source.py` | 149 | 异步打断源抽象（`ListenerSource` / `QueueSource`）与 `/p` 解析 | 无内部依赖 | `core` |
 | **M1** | `ui.py` | 589 | 线程安全输出、清屏序列过滤、`Plain`/`Line`/`Silent` 渲染与追踪 | `colors` | `core`, `main`, `stale_locks`, `tools.read_file`, `tools.terminal`, `tools.write_file` |
 | **M1** | `colors.py` | 135 | 24-bit ANSI 调色常量与 `readline` `\001/\002` 宽字符包裹 | 无内部依赖 | `core`, `input_layer`, `main`, `tools.read_file`, `tools.terminal`, `tools.write_file`, `ui` |
-| **M2** | `core.py` | 2565 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
+| **M2** | `core.py` | 2568 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
 | **M2** | `prompt.py` | 273 | 跨轮恒定静态 System Prompt 模板与 `_describe_os()` | `llm` | `core` |
 | **M2** | `llm.py` | 393 | OpenAI 兼容 `LLMClient`、上下文窗口映射与缓存/本地端点判定 | 无内部依赖 | `compressor`, `core`, `input_layer`, `lessons`, `main`, `prompt`, `self_improve` |
-| **M2** | `turn_context.py` | 596 | `_plan` 文件语法/判据解析与本轮客观变更/执行账本 | `workspace` | `core`, `tools.read_file`, `tools.write_file` |
+| **M2** | `turn_context.py` | 600 | `_plan` 文件语法/判据解析与本轮客观变更/执行账本 | `workspace` | `core`, `tools.read_file`, `tools.write_file` |
 | **M2** | `interaction_mode.py` | 132 | Mode A（标注不阻塞）/ Mode B（阻塞询问）状态管理与订阅广播 | 无内部依赖 | `core`, `main` |
-| **M3** | `tool_guardrails.py` | 333 | 工具调用参数签名归一化、重复/连错统计与观察者引导报告 | `lessons` | `core` |
-| **M3** | `arg_guard.py` | 287 | 工具参数 JSON 截断探测、草稿落盘 `garage/_partial_*` 与续写提醒 | `workspace` | `core` |
+| **M3** | `tool_guardrails.py` | 334 | 工具调用参数签名归一化、重复/连错统计与观察者引导报告 | `lessons` | `core` |
+| **M3** | `arg_guard.py` | 291 | 工具参数 JSON 截断探测、草稿落盘 `garage/_partial_*` 与续写提醒 | `workspace` | `core` |
 | **M4** | `session_store.py` | 1671 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
 | **M4** | `compressor.py` | 431 | `ContextCompressor`：L1 工具结果折叠与 L2 LLM 滚动摘要 | `llm` | `core` |
 | **M4** | `text_tokenize.py` | 197 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
@@ -223,8 +223,8 @@ sequenceDiagram
 | **M6** | `tools/tasks.py` | 369 | `TaskRegistry`：跨平台进程树枚举/强杀与残留子进程报告 | 无内部依赖 | `tools.terminal` |
 | **M6** | `env_probe.py` | 105 | 各平台终端编码与路径风格探测，生成 `[SHELL: ...]` 声明 | 无内部依赖 | `tools.terminal` |
 | **M6** | `tools/read_file.py` | 320 | 多编码探测、乱码检查、`.docx`/`.pdf` 解析与 `plan=True` 重定向 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
-| **M6** | `tools/write_file.py` | 438 | 三级安全确认、Diff 预览、`.tmp` 原子写、语法校验与计划写入 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
-| **M6** | `tools/edit_file.py` | 183 | 内容定位替换（`old_string` → `new_string`，须唯一匹配）：改已有文件的局部 | `colors`, `ui`, `workspace` | `tools` |
+| **M6** | `tools/write_file.py` | 471 | 三级安全确认、Diff 预览、`.tmp` 原子写、语法校验与计划写入 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
+| **M6** | `tools/edit_file.py` | 251 | 内容定位替换（`old_string` → `new_string`，须唯一匹配）：改已有文件的局部；沿用原编码与换行 | `colors`, `ui`, `workspace` | `tools` |
 | **M6** | `tools/read_image.py` | 213 | 图片校验缩放、`garage/_img/` 落盘与带防注入提示的多模态块构造 | `workspace` | `tools` |
 | **M6** | `tools/web_search.py` | 120 | Tavily Search HTTP API 检索与结构化摘要格式化 | 无内部依赖 | `tools` |
 | **M6** | `tools/web_extract.py` | 120 | URL 网页抓取、HTML 清洗与正文长度截断 | 无内部依赖 | `tools` |

@@ -285,3 +285,73 @@ class TestNewlinePreserved:
         edit_file_handler(str(p), "b", "B")
         assert p.read_bytes() == b"a\r\nB\r\nc\r\n"
 
+# ============================================================
+# 两个边缘细节(2026-12-15 晚)
+# ============================================================
+class TestNoOpEdit:
+    """old_string == new_string 要直接返回「无变化」,不走预览/重写。
+
+    同 write_file 的「[跳过] 文件内容无变化」。
+    """
+
+    def test_same_string_returns_skip(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "hello\n")
+        out = edit_file_handler(f, "hello", "hello")
+        assert "无变化" in out or "跳过" in out
+
+    def test_same_string_does_not_ask_confirm(self, tmp_path, monkeypatch):
+        """**不触发"确认修改"** —— 无变化就不该让用户答 y/n。
+
+        注:`tmp_path` 是项目外 → 会先问一次「要不要改项目外的文件」
+        (和 write_file 同序:路径外确认在前)。所以这里把 garage 指到
+        tmp_path,让路径在项目内 —— 排除掉那个确认,只看"无变化"这一步。
+        """
+        import workspace
+        monkeypatch.setattr(workspace, "ensure", lambda: str(tmp_path))
+        monkeypatch.setattr(workspace, "GARAGE_DIR", str(tmp_path))
+        f = _write(tmp_path, "a.txt", "hello\n")
+        asked = []
+        def _confirm(prompt):
+            asked.append(prompt)
+            return "y"
+        out = edit_file_handler(f, "hello", "hello", _confirm=_confirm)
+        assert not asked, f"无变化时不该调 _confirm: {asked}"
+        assert "无变化" in out or "跳过" in out
+
+    def test_same_string_does_not_touch_file(self, tmp_path):
+        """**文件 mtime 不变** —— 没重写。"""
+        f = _write(tmp_path, "a.txt", "hello\n")
+        before = (tmp_path / "a.txt").stat().st_mtime_ns
+        edit_file_handler(f, "hello", "hello")
+        after = (tmp_path / "a.txt").stat().st_mtime_ns
+        assert before == after
+
+
+class TestEncodeErrorOnWriteback:
+    """GBK 文件 + new_string 带 GBK 表示不了的字符(如 emoji)。
+
+    UnicodeEncodeError 是 ValueError 子类、不是 OSError ——
+    原 except OSError 抓不住,会穿透到 dispatch。
+    """
+
+    def test_gbk_with_emoji_reports_error_not_crash(self, tmp_path):
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文内容\n".encode("gbk"))
+        out = edit_file_handler(str(p), "中文内容", "新的内容 😀")
+        assert "[错误]" in out
+        assert "gbk" in out.lower()
+
+    def test_file_unchanged_after_encode_error(self, tmp_path):
+        """**写失败,文件不能被改坏**。"""
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文内容\n".encode("gbk"))
+        edit_file_handler(str(p), "中文内容", "新的内容 😀")
+        assert p.read_bytes() == "中文内容\n".encode("gbk")
+
+    def test_no_tmp_leftover_after_encode_error(self, tmp_path):
+        """**不留 .hermes-tmp 残留**。"""
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文内容\n".encode("gbk"))
+        edit_file_handler(str(p), "中文内容", "新的内容 😀")
+        assert not (tmp_path / "gbk.txt.hermes-tmp").exists()
+

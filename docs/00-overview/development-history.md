@@ -612,7 +612,26 @@ write_file 落盘，terminal 的参数没得续写），并给截断提示追加
 测试 23 条，变异 4/5（1 个是不可达变异：count==1 时 `replace(...,1)` 与
 `replace(...)` 等价）。
 
-**这一轮的 benchmark**：测试 1168 → 1195 条。
+**紧接着的两轮修补**（同日，review 抓的）：
+
+· **`turn_context` / `tool_guardrails` 漏接 `edit_file`**（`8c9a6c7`）——
+  `note_tool_result` 只在 `write_file` 时记 `changed`（收尾对照漏掉 edit_file
+  的修改）；`MUTATING_TOOLS` 少了 `edit_file`。
+  顺带找到第四处：`core.py` `_inject_cwd` 的「路径规则:read_file / write_file
+  / terminal」也漏了 `edit_file`。
+· **截断提示与 `prompt.py` 第 7 条自相矛盾**（同 `8c9a6c7`）——
+  `core.py` 的 `_truncation_block_message` 还说「或先用 terminal 跑脚本生成」、
+  一次没提 `edit_file`；`arg_guard.py` 的 `truncation_message` 同理。
+· **`edit_file` 读文件写死 utf-8**（同 `8c9a6c7`）—— GBK 文件抛
+  `UnicodeDecodeError`（ValueError 子类，不是 OSError）→ 穿透到 dispatch。
+  复用 `read_file._try_decode`；写回用**读进来的编码** + 原换行风格。
+  **顺带发现 `write_file` 三个 mode 同款坑** → 抽 `_read_existing()` 共用。
+· **两个边缘细节**：`old_string == new_string` 要直接返回
+  「无变化」（同 `write_file`）不走预览/重写；GBK 文件 + `new_string` 带
+  编码表示不了的字符（emoji）→ `UnicodeEncodeError`（同样不是 OSError）→
+  报可读错误 + 清 `.hermes-tmp` 残留，**文件不被改坏**。
+
+**这一轮的 benchmark**：测试 1168 → 1195 条；三轮修补后 1217 条。
 
 ---
 
