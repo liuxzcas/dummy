@@ -27,7 +27,7 @@
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测 | 10 |
-| [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、验证记录 | 3 |
+| [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 4 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估、意图识别评测、待办清单 | 5 |
 
 **注**：没有 `01-phase0-1/` —— Phase 0/1 的文档极少（原型期的设计文档已归入 `00-overview/design-phase0*.html`）。
@@ -141,6 +141,7 @@
 **看什么**：复盘 —— 做对了什么、做错了什么。
 
 - `verification-gate-rollback-star.md` —— ★ **验证门/护栏被推翻的完整 STAR 复盘**（六条教训）
+- `test-blind-spots.md` —— ★ **1111 条测试为什么没抓住关键 bug**（测试盲区诊断 + 六条用例设计启发）
 - `tool-interrupt-star.md` —— 工具打断功能开发复盘
 - `verification-log.md` —— 关键验证记录
 
