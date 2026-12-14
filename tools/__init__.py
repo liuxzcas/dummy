@@ -8,6 +8,7 @@ from .registry import Tool, ToolRegistry, InterruptSignal
 from .terminal import terminal_handler
 from .read_file import read_file_handler
 from .write_file import write_file_handler
+from .edit_file import edit_file_handler
 from .web_search import web_search_handler
 from .web_extract import web_extract_handler
 from .read_image import read_image_handler
@@ -121,6 +122,38 @@ handler=read_file_handler,
                 required=["path", "content"],
 handler=write_file_handler,
         confirm=True,  # 写入本地文件,需用户确认(diff/行级预览)
+    )
+
+    # ---- edit_file ----
+    registry.register(
+        name="edit_file",
+        description=(
+            "修改已有文件的一段内容：把 old_string 替换成 new_string。"
+            "**修改已有文件一律优先用 edit_file**；"
+            "write_file(overwrite) 只用于新建文件或小文件全覆盖。"
+            "用法：把要改的那段原样抄进 old_string（必须恰好出现一次），"
+            "要换成什么写进 new_string。"
+            "如果 old_string 出现多次、找不到，工具会如实告诉你、不替你猜 —— "
+            "那就把 old_string 写长一点（带上前后几行上下文）。"
+            "改 .py 文件默认自动做语法检查。"
+        ),
+        parameters={
+            "path": {
+                "type": "string",
+                "description": "文件路径（同 write_file：相对路径落到 garage 下）。",
+            },
+            "old_string": {
+                "type": "string",
+                "description": "要被替换的原文。必须在文件里**恰好出现一次**。",
+            },
+            "new_string": {
+                "type": "string",
+                "description": "替换成什么。空字符串 = 删掉这段。",
+            },
+        },
+        required=["path", "old_string", "new_string"],
+        handler=edit_file_handler,
+        confirm=True,  # 修改文件需确认(diff 预览)
     )
 
     # ---- web_search ----

@@ -215,9 +215,13 @@ def _output_limit_note() -> str:
         f"{default} token（约 {default * 2} 汉字/字符）。\n"
         "   - 写长文件时不要一次性生成全部内容 —— 撞到上限会被截断，"
         "那一轮的工具调用全部不执行。\n"
-        "   - 更好做法：先用 `write_file(mode=\"overwrite\")` 写开头，"
-        "再用 `mode=\"append\"` 续写；\n"
+        "   - **改已有文件用 `edit_file`**（传 old_string → new_string 两个小串）"
+        "—— 别整文件重写。\n"
+        "   - 新建或整文件覆盖才用 `write_file(mode=\"overwrite\")`；"
+        "长文件先写开头再用 `mode=\"append\"` 续写；\n"
         "     或者用 `terminal` 跑脚本生成（模板/重复结构尤其适合）。\n"
+        "   - **别用 `terminal` 跑 heredoc（`cat << 'EOF' > ...`）写大文件** —— "
+        "那个参数一样会撞上限，而且被截断时更难恢复。\n"
         "   - 长回答同理：分段说，比一口气说到一半被切断好。\n"
     )
 

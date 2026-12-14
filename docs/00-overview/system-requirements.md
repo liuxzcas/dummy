@@ -43,10 +43,11 @@ Dummy Agent 旨在实现一个兼具**工程教学透明度**与**日常可用�
   - 〔2026-12-14〕新增本条。此前 SRS 完全没有输出截断需求。
 
 ### FR-2 工具系统与安全边界
-- **FR-2.1 工具注册与分发**：统一注册表管理 6 个生产工具（`terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract`）及 1 个占位工具（`screenshot`）；统一完成参数校验、超长截断告警（`arg_guard`）、结果字符串化与超时脱身（`shutdown(wait=False)` 不死等卡死线程）。
+- **FR-2.1 工具注册与分发**：统一注册表管理 7 个生产工具（`terminal`、`read_file`、`write_file`、`edit_file`、`read_image`、`web_search`、`web_extract`）及 1 个占位工具（`screenshot`）；统一完成参数校验、超长截断告警（`arg_guard`）、结果字符串化与超时脱身（`shutdown(wait=False)` 不死等卡死线程）。
   - 〔2026-12-12〕`arg_guard` 的截断判定改为**看解析策略**：标准 `json`/`json5` 解析成功即视为结构完整、直接放行；只有正则兜底路径才用启发式（数引号/花括号）。修复前启发式会把正文含不配平花括号的**合法参数**判成截断（实测 12 场景 3 误判），导致工具不执行、文件不落盘。
 - **FR-2.2 终端执行（`terminal`）**：精确中止超时命令并连带强杀后代进程树（`tools/tasks.py`）；通过异步管道 `read1()` 保留超时前部分输出；按进程隔离的会话级 `cwd` 持久化（`dummy-terminal-cwd-<pid>.txt`）与删目录自愈；自动处理 MSYS `/tmp` 与盘符路径映射。
 - **FR-2.3 文件读写与多模态**：`read_file` 支持分页、UTF-8/GBK/BOM 自动探测与乱码提示，以及 `.docx` / `.pdf` 结构化读取；`write_file` 支持覆盖/追加/行级编辑、原子写入（`.tmp` + rename）、Diff 预览与项目外路径确认；`read_image` 将图片落盘至 `garage/_img/`，消息入库时剥离 base64 数据以免数据库膨胀。
+  - 〔2026-12-15〕新增 **`edit_file(path, old_string, new_string)`** —— 按**内容**定位替换（要求 `old_string` 在文件里恰好出现一次）。"改已有文件优先用 `edit_file`"，`write_file(overwrite)` 只用于新建或整文件覆盖。为什么：`write_file(overwrite)` 改一行也要重写整个文件 → 输出撞上限（12-03 实截断：11,733 字符）；`write_file(mode="line")` 要数绝对行号（模型不擅长，742 次调用里 "行号越界" 16 次）。`edit_file` 只传两个小串。
   - 〔2026-12-12〕"项目外路径确认"的**判定依据已修正**：项目根改为从模块位置推导（`workspace.PROJECT_ROOT`），不再取进程 cwd；归属判断改用补分隔符比较（`workspace.is_inside_project()`），不再用字符串前缀。修复前同前缀兄弟目录（`dummy_old` / `dummy2` / `dummyX`）会被误判为项目内而跳过确认。
 - **FR-2.4 循环护栏观察**：`ToolCallGuardrailController` 按轮统计重复调用与连续错误，仅向工具结果追加引导提示，不越权阻断模型决策。
   - 〔2026-12-13〕删去原文末尾的「（硬停条件除外）」—— 护栏 `action` 只有 `allow` / `report` 两种，无任何硬停路径（`tool_guardrails.py:149-171`）。原表述让人以为还留着一个阻断开关。

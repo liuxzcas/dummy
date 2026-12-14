@@ -134,7 +134,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 
 ---
 
-### 1.9 输出截断：把 `last_truncated` 分支接上 `save_partial`（半天）
+### 1.9 ✅ 已做（12-15，`894820a`） 输出截断：把 `last_truncated` 分支接上 `save_partial`
 
 **为什么**：`finish_reason ∈ {length, max_tokens}` 的拦截走 `core.py:909` 的独立分支
 **直接 `continue`** —— **它从不调 `arg_guard.guard()`，也不调 `save_partial`**。
@@ -156,7 +156,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 
 ---
 
-### 1.10 `edit_file` 工具（你的 P0，1~2 天）
+### 1.10 ✅ 已做（12-15） `edit_file` 工具（`output-truncation-survey` §5 P0）
 
 **为什么**：**从源头减重**。`write_file(mode="line")` 要数绝对行号，模型不擅长；
 `write_file(overwrite)` 整文件重写又容易撞输出上限（12-03 那条 11,733 字符就是它）。
@@ -193,6 +193,8 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 | 15 | 存量记忆拆分 | 12-14 | 34 → 23 条（后清理到 37 条），40 个信息点零丢失 |
 | 16 | 持久层占位文案 | 12-13 | `MISSING_TOOL_REPLY` → `[结果未知]` |
 | 3 | 输入层常驻 App 第 1、2 步 | 12-13 | `ui.raw()` 线程安全完成、`QueueSource` 抽象完成 |
+| — | 输出截断 `save_partial` 接上 | 12-15 | `core.py` 截断分支接 `arg_guard.save_partial`，提示里给证据路径 |
+| — | `edit_file` 工具 | 12-15 | 按内容定位替换（`old_string` 唯一匹配）；tool 数 6 → 7 |
 
 **另有两批不在 `pending-designs` 里但已做完**（见 §4）：
 - 12-14 晚：P1 收尾（garage 瘦身 / 两段内联逻辑抽取 / 第二轮 review 的两个 bug）

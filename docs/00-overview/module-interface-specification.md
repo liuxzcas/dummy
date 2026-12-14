@@ -268,7 +268,7 @@ stateDiagram-v2
 | `ToolRegistry.list_tools` | `(self) -> list[str]` | 返回已注册工具名称列表。 |
 | `ToolRegistry.get_tool_stats` | `(self) -> dict` | 返回按工具名汇总的 `calls`、`errors` 与最近 `error_samples` 统计快照。 |
 | `ToolRegistry.dispatch` | `(self, tool_name: str, arguments: dict) -> str` | 校验存在性与必填参数 → 注入 `_confirm` → 若设 `timeout` 则手动 `ThreadPoolExecutor(1)` 执行并在 `finally` 调用 `executor.shutdown(wait=False, cancel_futures=True)` → `InterruptSignal` 原样重抛，其他异常格式化为 `[ToolDispatch]` 错误串并累计错误统计。 |
-| `tools.create_default_registry` | `() -> ToolRegistry` | 装配 `terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract` 六个生产工具（不含未实现的 `screenshot`）。 |
+| `tools.create_default_registry` | `() -> ToolRegistry` | 装配 `terminal`、`read_file`、`write_file`、`edit_file`、`read_image`、`web_search`、`web_extract` 七个生产工具（不含未实现的 `screenshot`）。 |
 
 ### 5.2 工具处理器、进程管理与环境边界（M6）
 
@@ -286,6 +286,7 @@ stateDiagram-v2
 | `tools.tasks.format_lingering_report` | `(records: list[TaskRecord]) -> str` | 格式化输出超时后仍未退出的残留子进程警告报告。 |
 | `tools.read_file.read_file_handler` | `(path: str = '', offset: int = 1, limit: int \| None = None, plan: bool = False, _confirm=None) -> str` | 多编码探测读取文本（分页行号输出）、解析 `.docx`/`.pdf`；`plan=True` 或命中 `_plan.md` 自动重定向到会话计划文件。 |
 | `tools.write_file.write_file_handler` | `(path: str, content: str, mode: str = 'overwrite', verify: bool = True, line: int \| None = None, line_end: int \| None = None, plan: bool = False, _confirm=None) -> str` | 支持 `overwrite`/`append`/`line`；三级路径安全判定（`garage` 内直放 / 项目内确认 / 项目外二次确认）；`.tmp` + `os.replace()` 原子写；`.py` 语法校验；`plan=True` 强制锁路径并检查四段结构。<br>**〔2026-12-12〕"项目内"判定依据变更**：不再用 `os.getcwd()` 当项目根、不再用 `str.startswith` 判归属；改由 `workspace.PROJECT_ROOT`（`__file__` 推导）与 `workspace.is_inside_project()`（补分隔符比较）提供。原因是旧判定把同前缀兄弟目录（`dummy_old` 等）误判为项目内，跳过确认。 |
+| `tools.edit_file.edit_file_handler` | `(path: str, old_string: str, new_string: str, verify: bool = True, _confirm=None) -> str` | **按内容定位**替换：`old_string` 必须在文件里**恰好出现一次**（0 次 → 报「未找到」不猜；>1 次 → 报告出现次数与行号、要求模型补更多上下文）。`new_string=""` = 删除。确认在前（diff 预览）、原子写（`.hermes-tmp` + `os.replace`）、`.py` 语法检查。〔2026-12-15〕新增：`output-truncation-survey.md` §5 P0 —— 从源头减重。
 | `tools.read_image.read_image_handler` | `(path: str, question: str \| None = None, _confirm=None) -> str \| dict` | 校验格式并缩放（`MAX_SIDE=1568`, `JPEG_QUALITY=85`）存盘 `garage/_img/`，成功返回带 `UNTRUSTED_NOTE` 的 `_multimodal` 字典。 |
 | `tools.web_search.web_search_handler` | `(query: str, limit: int = 5) -> str` | 调用 Tavily Search API 返回结构化标题/URL/摘要；缺密钥或异常返回可读错误串。 |
 | `tools.web_extract.web_extract_handler` | `(url: str, char_limit: int = 10000) -> str` | 抓取网页、剥离脚本样式并按 `char_limit` 截断正文返回。 |

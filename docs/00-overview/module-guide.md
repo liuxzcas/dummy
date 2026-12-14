@@ -198,8 +198,8 @@ sequenceDiagram
 | **M1** | `input_source.py` | 149 | 异步打断源抽象（`ListenerSource` / `QueueSource`）与 `/p` 解析 | 无内部依赖 | `core` |
 | **M1** | `ui.py` | 589 | 线程安全输出、清屏序列过滤、`Plain`/`Line`/`Silent` 渲染与追踪 | `colors` | `core`, `main`, `stale_locks`, `tools.read_file`, `tools.terminal`, `tools.write_file` |
 | **M1** | `colors.py` | 135 | 24-bit ANSI 调色常量与 `readline` `\001/\002` 宽字符包裹 | 无内部依赖 | `core`, `input_layer`, `main`, `tools.read_file`, `tools.terminal`, `tools.write_file`, `ui` |
-| **M2** | `core.py` | 2526 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
-| **M2** | `prompt.py` | 269 | 跨轮恒定静态 System Prompt 模板与 `_describe_os()` | `llm` | `core` |
+| **M2** | `core.py` | 2565 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
+| **M2** | `prompt.py` | 273 | 跨轮恒定静态 System Prompt 模板与 `_describe_os()` | `llm` | `core` |
 | **M2** | `llm.py` | 393 | OpenAI 兼容 `LLMClient`、上下文窗口映射与缓存/本地端点判定 | 无内部依赖 | `compressor`, `core`, `input_layer`, `lessons`, `main`, `prompt`, `self_improve` |
 | **M2** | `turn_context.py` | 596 | `_plan` 文件语法/判据解析与本轮客观变更/执行账本 | `workspace` | `core`, `tools.read_file`, `tools.write_file` |
 | **M2** | `interaction_mode.py` | 132 | Mode A（标注不阻塞）/ Mode B（阻塞询问）状态管理与订阅广播 | 无内部依赖 | `core`, `main` |
@@ -217,13 +217,14 @@ sequenceDiagram
 | **M5** | `skills_manager.py` | 245 | `SKILL.md` YAML frontmatter 解析、前置命令检查与索引生成 | 无内部依赖 | `core`, `main` |
 | **M5** | `lessons.py` | 185 | 用户纠错正则探测、工具错误判定与结构化教训生成 | `llm` | `core`, `tool_guardrails`, `tools.registry` |
 | **M5** | `self_improve.py` | 245 | 故障触发判定、三层目录安全分区、四级验证门链与双保险回退 | `llm` | `core` |
-| **M6** | `tools/__init__.py` | 204 | `create_default_registry()`：装配 6 个生产工具与 Schema | `tools.read_file`, `tools.read_image`, `tools.registry`, `tools.terminal`, `tools.web_extract`, `tools.web_search`, `tools.write_file` | `core`, `main` |
+| **M6** | `tools/__init__.py` | 237 | `create_default_registry()`：装配 7 个生产工具与 Schema | `tools.read_file`, `tools.read_image`, `tools.edit_file`, `tools.registry`, `tools.terminal`, `tools.web_extract`, `tools.web_search`, `tools.write_file` | `core`, `main` |
 | **M6** | `tools/registry.py` | 413 | `ToolRegistry`：Schema 校验、非阻塞超时包装、`_confirm` 与统计 | `lessons` | `core`, `tools`, `tools.terminal` |
 | **M6** | `tools/terminal.py` | 756 | Git Bash/`cygpath` 同源定位、PID 隔离 `cwd`、流式读取与强杀 | `colors`, `env_probe`, `tools.registry`, `tools.tasks`, `ui`, `workspace` | `core`, `tools` |
 | **M6** | `tools/tasks.py` | 369 | `TaskRegistry`：跨平台进程树枚举/强杀与残留子进程报告 | 无内部依赖 | `tools.terminal` |
 | **M6** | `env_probe.py` | 105 | 各平台终端编码与路径风格探测，生成 `[SHELL: ...]` 声明 | 无内部依赖 | `tools.terminal` |
 | **M6** | `tools/read_file.py` | 320 | 多编码探测、乱码检查、`.docx`/`.pdf` 解析与 `plan=True` 重定向 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
 | **M6** | `tools/write_file.py` | 438 | 三级安全确认、Diff 预览、`.tmp` 原子写、语法校验与计划写入 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
+| **M6** | `tools/edit_file.py` | 183 | 内容定位替换（`old_string` → `new_string`，须唯一匹配）：改已有文件的局部 | `colors`, `ui`, `workspace` | `tools` |
 | **M6** | `tools/read_image.py` | 213 | 图片校验缩放、`garage/_img/` 落盘与带防注入提示的多模态块构造 | `workspace` | `tools` |
 | **M6** | `tools/web_search.py` | 120 | Tavily Search HTTP API 检索与结构化摘要格式化 | 无内部依赖 | `tools` |
 | **M6** | `tools/web_extract.py` | 120 | URL 网页抓取、HTML 清洗与正文长度截断 | 无内部依赖 | `tools` |
@@ -307,7 +308,7 @@ sequenceDiagram
 | SRS 需求 | 核心实现模块 | 关键契约与机制落地（对应 MIS） |
 |---|---|---|
 | **FR-1** 核心对话循环与配对收口 | `core`, `session_store`, `input_source`, `llm` | `DummyAgent.chat()`, `repair_tool_pairing()`, `close_interrupted_tool_sequence()`, `InterruptSignal` |
-| **FR-2** 工具执行、超时与安全边界 | `tools/registry`, `tools/terminal`, `tools/tasks`, `tools/write_file`, `tools/read_file`, `tools/read_image`, `tools/web_*`, `arg_guard`, `tool_guardrails`, `env_probe`, `workspace` | `ToolRegistry.dispatch()` 非阻塞超时、`kill_process_tree()`、三级路径确认、原子写、`arg_guard.guard()`、`ToolCallGuardrailController` |
+| **FR-2** 工具执行、超时与安全边界 | `tools/registry`, `tools/terminal`, `tools/tasks`, `tools/write_file`, `tools/edit_file`, `tools/read_file`, `tools/read_image`, `tools/web_*`, `arg_guard`, `tool_guardrails`, `env_probe`, `workspace` | `ToolRegistry.dispatch()` 非阻塞超时、`kill_process_tree()`、三级路径确认、原子写、`arg_guard.guard()`、`ToolCallGuardrailController` |
 | **FR-3** 压缩与多进程持久化 | `compressor`, `session_store`, `stale_locks`, `retention`, `legacy_images` | `ContextCompressor.compress()`（L1/L2）、`tool_result_archive`、`acquire_session_lock()` + `clean_stale_locks()` |
 | **FR-4** FTS5 检索与跨会话记忆 | `session_store`, `text_tokenize`, `memory`, `memory_select`, `confidence` | `fts_en`/`fts_zh` 双表、`search()` + `_restore_snippets()`、`MemoryExtractor`、`memory_select.select()`、`confidence.blend()` |
 | **FR-5** 技能、教训与自我改进 | `skills_manager`, `lessons`, `self_improve`, `core` | `build_skills_index()`、`generate_lesson()`、`verify_change()` 四级门链、`rollback_file()`、`append_improve_log()` |

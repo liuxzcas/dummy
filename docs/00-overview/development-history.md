@@ -575,11 +575,44 @@ review 抓出的三个 bug**。
 （不写后者的后果：新库第一次 `search` 会因为版本号缺失白做一次全量重建）。
 测试 +4 条，变异 3/3。
 
-**这一轮的 benchmark**：测试 1128 → 1168 条。
+**这一轮的 benchmark**：测试 1128 → 1195 条。
 
 **文档同步**：作者本人给 MG/MIS 补了**模块数据流 Block Diagram + Session 时序图 +
 36 模块双向依赖矩阵**，我修正了其中 3 处与实际代码不符的 `finish_reason` 描述
 （还是旧路径：`finish_reason=="length"` 才调 `arg_guard.guard()`）和 9 处过时行数。
+
+### 12-15：输出截断——接上 save_partial + 新增 edit_file
+
+作者 12-14 写的 `90-research/output-truncation-survey.md` 把输出截断从「反复打补丁」
+升级为一个设计问题。核实后发现两点：
+
+- **`last_truncated` 拦截分支连残骸都没存** —— `core.py` 里 grep `save_partial`
+  零命中。走 `arg_guard.guard()` 的另一条路会存 `garage/_partials/`，两条路不对称。
+  实测依据：12-03 唯一一次真实截断（write_file 11,733 字符）走的是 guard 路径，
+  模型看到断点后自己改成分段 append 成功；若走这条分支，模型什么都看不到。
+- **调研的 P3（Schema 参数排布）依据不成立** —— 12-01 的 14,035 字符 write_file
+  是 `content` 在前、12-03 被截断那条是 `path` 在前（同一模型顺序不稳定）；
+  3 个 `_partials` 里 `missing_keys` 全为空（`path` 没丢过）。**不做**。
+
+**A. `last_truncated` 分支接上 `arg_guard.save_partial`（`894820a`）**
+
+截断分支对每条 tool_call 调 `save_partial`（只对 `TOOLS_WITH_PARTIAL` =
+write_file 落盘，terminal 的参数没得续写），并给截断提示追加一句
+「已把这次响应的原始参数存到: <路径>」。新增 `_add_partial_note()`。
+测试 +4，变异 2/2（不调 save_partial 2 failed、不把路径加进消息 1 failed）。
+
+**B. `edit_file` 工具（从源头减重）**
+
+`edit_file(path, old_string, new_string)` —— 按**内容**定位替换。
+设计：`old_string` 必须恰好出现一次（0 次 → 报「未找到」不猜；
+>1 次 → 报告出现次数与行号，让模型补更多上下文）；
+确认在前（diff 预览）、原子写、`.py` 语法检查。
+`prompt.py` 第 7 条改成「改已有文件用 `edit_file`；新建/整文件覆盖才用
+`write_file(overwrite)`」+「别用 `terminal` 跑 heredoc 写大文件」。
+测试 23 条，变异 4/5（1 个是不可达变异：count==1 时 `replace(...,1)` 与
+`replace(...)` 等价）。
+
+**这一轮的 benchmark**：测试 1168 → 1195 条。
 
 ---
 
@@ -635,9 +668,9 @@ Phase 3 起:    每个 Step 有独立验证报告
 ## 当前状态（2026-12-14）
 
 ```
-提交:      259 个
-代码:      ~14,667 行 Python(顶层 + tools,不含测试)
-测试:      1169 条(1168 passed / 1 xfailed)
+提交:      262 个
+代码:      ~14,926 行 Python(顶层 + tools,不含测试)
+测试:      1196 条(1195 passed / 1 xfailed)
 工具:      6 个(terminal / read_file / write_file / web_search / web_extract / read_image)
 分支:      main,已与 origin/main 同步
 测试耗时:  串行 ~140s / 并行 8 worker ~52s

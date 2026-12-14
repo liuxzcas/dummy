@@ -21,12 +21,13 @@
 |------|------|------|
 | `tools/read_file.py` | ✅ 完成 | 支持 offset/limit 翻页；**GBK/BOM 自动识别 + 乱码定位**；**直接读 .docx / .pdf**（按文档结构输出，不截断）—— 2026-12-01 |
 | `tools/write_file.py` | ✅ 完成 | 覆盖/追加/行替换模式、原子写入、Diff 预览、路径安全确认；**`plan=True` 写计划专用模式** |
+| `tools/edit_file.py` | ✅ 完成 | 按**内容**定位替换（`old_string` → `new_string`，须唯一匹配）：改已有文件的局部，从源头减重（2026-12-15） |
 | `tools/read_image.py` | ✅ 完成 | 读图供多模态分析；**图片存盘不进历史**（base64 落 `garage/_img/`，落库只存路径）—— 2026-12-01 |
 | `tools/search_files.py` | ❌ **决定不做** | 搜索文件内容和文件名 —— **terminal 工具已完全覆盖**（`rg` 搜内容、`find` 搜文件名），另做工具属功能重叠（2026-10-16 作者决策） |
 | `tools/web_search.py` | ✅ 完成 | 使用 Tavily Search API 返回结构化网络搜索结果 |
 | `tools/web_extract.py` | ✅ 完成 | 提取网页正文文本，自动补协议、清洗噪音 |
 
-**当前共 6 个工具**（不含 `read_image` 时为 5 个）。
+**当前共 7 个工具**（不含 `read_image` 时为 6 个）。
 
 **dispatch 层加固（已完成/部分完成）：**
 

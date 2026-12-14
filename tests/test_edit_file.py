@@ -1,0 +1,224 @@
+"""tests/test_edit_file.py — edit_file 工具(2026-12-15 新增)
+
+============ 为什么有它 ============
+`docs/90-research/output-truncation-survey.md` §5 P0:从源头减重。
+
+12-03 唯一一次真实截断:write_file 带 11,733 字符 content 撞输出上限。
+根因是粒度 —— write_file(overwrite) 改一行也要重写整个文件;
+write_file(mode="line") 要数绝对行号(模型极不擅长:742 次调用里
+"行号越界: 起始行 0" 出现 16 次)。
+
+edit_file(old_string, new_string):按**内容**定位要改的那段,
+只传两个小串。
+
+============ 本文件锁住什么 ============
+  · 唯一匹配:找不到 → 如实说 0 次;多处 → 列出出现次数与行号、不替你选
+  · 只替一次(replace(..., 1)) —— 不会把不要改的地方也改了
+  · 空 old_string 被拒
+  · 确认在前、零副作用(回 n → 文件内容不变)
+  · 原子写(没有 .hermes-tmp 残留)
+  · .py 语法检查(verify=True 时)
+  · schema required 只含三个真必填参数
+"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tools import create_default_registry        # noqa: E402
+from tools.edit_file import edit_file_handler   # noqa: E402
+
+
+pytestmark = pytest.mark.core
+
+
+def _write(tmp_path, name, text):
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8")
+    return str(p)
+
+
+# ============================================================
+# ① 正常路:唯一匹配、成功替换
+# ============================================================
+class TestHappyPath:
+
+    def test_replace_one_occurrence(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "hello\nworld\n")
+        out = edit_file_handler(f, "world", "there")
+        assert "修改成功" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "hello\nthere\n"
+
+    def test_delete_with_empty_new_string(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "a\nb\nc\n")
+        edit_file_handler(f, "b\n", "")
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "a\nc\n"
+
+    def test_multiline_old_string(self, tmp_path):
+        f = _write(tmp_path, "a.py", "def f():\n    return 1\n\ndef g():\n    return 2\n")
+        out = edit_file_handler(f, "def f():\n    return 1\n", "def f():\n    return 99\n")
+        assert "修改成功" in out
+        assert "return 99" in (tmp_path / "a.py").read_text(encoding="utf-8")
+
+    def test_only_first_of_duplicate_replaced_when_unique(self, tmp_path):
+        """old_string 只出现一次时,替换后不改变其它内容。"""
+        f = _write(tmp_path, "a.txt", "x\nfoo\ny\nbar\n")
+        edit_file_handler(f, "foo", "FOO")
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x\nFOO\ny\nbar\n"
+
+
+# ============================================================
+# ② 唯一性约束(本工具的核心设计)
+# ============================================================
+class TestUniqueness:
+
+    def test_not_found_reports_zero(self, tmp_path):
+        """找不到 → 如实报 0 次,不给模糊匹配建议。"""
+        f = _write(tmp_path, "a.txt", "hello\n")
+        out = edit_file_handler(f, "NOT_THERE", "x")
+        assert "0 次" in out or "未找到" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "hello\n"
+
+    def test_multiple_occurrences_reports_and_refuses(self, tmp_path):
+        """出现多次 → 拒绝修改,并列出出现位置。"""
+        f = _write(tmp_path, "a.txt", "x\ny\nx\ny\n")
+        out = edit_file_handler(f, "x", "Z")
+        assert "不唯一" in out and "2" in out
+        # 文件没变
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x\ny\nx\ny\n"
+
+    def test_multiple_reports_line_numbers(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "a\nfoo\nb\nfoo\nc\n")
+        out = edit_file_handler(f, "foo", "Z")
+        assert "第 2, 4 行" in out
+
+    def test_longer_context_resolves_ambiguity(self, tmp_path):
+        """模型补上下文后能唯一定位 —— 这是它该走的下一步。"""
+        f = _write(tmp_path, "a.txt", "a\nfoo\nb\nfoo\nc\n")
+        out = edit_file_handler(f, "b\nfoo\n", "b\nBAR\n")
+        assert "修改成功" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "a\nfoo\nb\nBAR\nc\n"
+
+    def test_empty_old_string_rejected(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "x\n")
+        out = edit_file_handler(f, "", "y")
+        assert "不能为空" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x\n"
+
+
+# ============================================================
+# ③ 文件状态:不存在 / 目录
+# ============================================================
+class TestFileState:
+
+    def test_missing_file(self, tmp_path):
+        out = edit_file_handler(str(tmp_path / "nope.txt"), "a", "b")
+        assert "不存在" in out
+
+    def test_directory_rejected(self, tmp_path):
+        out = edit_file_handler(str(tmp_path), "a", "b")
+        assert "目录" in out
+
+
+# ============================================================
+# ④ 确认 & 原子写
+# ============================================================
+class TestConfirmAndAtomic:
+
+    def test_confirm_no_keeps_file(self, tmp_path):
+        """回 n → 文件内容不变(确认在前、零副作用)。"""
+        f = _write(tmp_path, "a.txt", "hello\n")
+        out = edit_file_handler(f, "hello", "bye", _confirm=lambda _p: "n")
+        assert "用户拒绝" in out or "取消" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "hello\n"
+
+    def test_confirm_yes_applies(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "hello\n")
+        out = edit_file_handler(f, "hello", "bye", _confirm=lambda _p: "y")
+        assert "修改成功" in out
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "bye\n"
+
+    def test_no_tmp_leftover(self, tmp_path):
+        f = _write(tmp_path, "a.txt", "hello\n")
+        edit_file_handler(f, "hello", "bye", _confirm=lambda _p: "y")
+        assert not (tmp_path / "a.txt.hermes-tmp").exists()
+
+    def test_confirm_none_skips(self, tmp_path):
+        """_confirm=None 时跳过确认(同 write_file 约定)。"""
+        f = _write(tmp_path, "a.txt", "hello\n")
+        edit_file_handler(f, "hello", "bye")
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "bye\n"
+
+
+# ============================================================
+# ⑤ .py 语法检查
+# ============================================================
+class TestPythonVerify:
+
+    def test_broken_python_reports_syntax_error(self, tmp_path):
+        f = _write(tmp_path, "a.py", "x = 1\n")
+        out = edit_file_handler(f, "x = 1", "def f(:", _confirm=lambda _p: "y")
+        assert "语法检查未通过" in out
+
+    def test_valid_python_passes(self, tmp_path):
+        f = _write(tmp_path, "a.py", "x = 1\n")
+        out = edit_file_handler(f, "x = 1", "x = 2", _confirm=lambda _p: "y")
+        assert "修改成功" in out
+        assert "语法检查未通过" not in out
+
+    def test_verify_false_skips_check(self, tmp_path):
+        f = _write(tmp_path, "a.py", "x = 1\n")
+        out = edit_file_handler(f, "x = 1", "def f(:", verify=False,
+                                _confirm=lambda _p: "y")
+        assert "修改成功" in out
+        assert "语法检查未通过" not in out
+
+
+# ============================================================
+# ⑥ 注册:名称 / required / schema 全
+# ============================================================
+class TestRegistration:
+
+    def test_registered_with_name(self):
+        reg = create_default_registry()
+        assert "edit_file" in reg.list_tools()
+
+    def test_required_is_exactly_three(self):
+        reg = create_default_registry()
+        names = {t["function"]["name"] for t in reg.get_tool_definitions()}
+        assert "edit_file" in names
+        schema = next(t["function"] for t in reg.get_tool_definitions()
+                      if t["function"]["name"] == "edit_file")
+        assert set(schema["parameters"]["required"]) == {
+            "path", "old_string", "new_string"}
+
+    def test_description_mentions_prefer_edit(self):
+        """description 里应说明「改已有文件优先用 edit_file」——
+        这是告诉模型该选哪个工具的关键句。"""
+        reg = create_default_registry()
+        schema = next(t["function"] for t in reg.get_tool_definitions()
+                      if t["function"]["name"] == "edit_file")
+        assert "edit_file" in schema["description"]
+        assert "write_file" in schema["description"]
+
+    def test_confirm_flag_true(self):
+        """edit_file 会改文件 → confirm=True(走确认通道)。"""
+        # 用 dispatch 测:没有 confirm provider 时会走 _confirm is None?
+        # 这里只查 schema 上带 confirm 的事实 —— registry 里 confirm 是 Tool 字段
+        reg = create_default_registry()
+        tool = reg._tools["edit_file"]
+        assert tool.confirm is True
+
+
+# ============================================================
+# ⑦ prompt.py 里有没有说清楚用哪个工具
+# ============================================================
+class TestPromptMentions:
+
+    def test_prompt_mentions_edit_file_and_heredoc(self):
+        import prompt
+        out = prompt.build_system_prompt(["edit_file", "write_file", "terminal"])
+        assert "edit_file" in out
+        assert "heredoc" in out.lower() or "EOF" in out
