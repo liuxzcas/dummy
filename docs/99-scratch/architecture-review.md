@@ -118,7 +118,7 @@ skills_manager/self_improve/colors/prompt};功能模块间几乎零互依赖。
 > - `/mode` 单独一个特例（`== or startswith`）
 > - **handler 必须收到原始 `user_input`，不是小写版**
 >
-> ### 顺带：抽两段内联逻辑（还没做，价值最高）
+> ### 顺带：抽两段内联逻辑（✅ 2026-12-14 已做）
 >
 > `main.py` 里真正的复杂度不在扁平 if 链，而在两段内联逻辑：
 > - `/history del` 里的 `_mark_tool_block` —— 按 `tool_calls` **整组增删**，
@@ -126,6 +126,24 @@ skills_manager/self_improve/colors/prompt};功能模块间几乎零互依赖。
 > - `/sessions del` 里的"删当前会话并 `reset()`"
 >
 > 这两处是唯一碰协议不变量的地方，提成函数顺手就测得了。**排在分发表之前。**
+>
+> **已抽出**（2026-12-14）：
+>
+> | 原名 | 新函数 | 签名 |
+> |---|---|---|
+> | `_mark_tool_block`（嵌套在 REPL 里） | `tool_block_indices` | `(history, idx) -> set[int]` |
+> | `/sessions del` 内联分支 | `delete_session_command` | `(agent, session_id) -> list[str]` |
+>
+> 两个关键点写进了 docstring：
+> 1. **整组增删**：删 tool 响应要连带父 `assistant(tool_calls)` **和全部兄弟**，
+>    只删一半会让剩下的成孤儿 → API 400
+> 2. **删除顺序**：先 `delete_session` 再 `reset` —— 反过来会拿不到
+>    `current_session_id`，删错对象
+>
+> 验证：`tests/test_inline_commands_extracted.py` 16 条，
+> 变异测试 4/4 抓到（只删第一条兄弟 3 failed / 不连带父 3 failed /
+> 顺序颠倒 1 failed / 删任何会话都 reset 3 failed）。
+> 全量 1143 passed。
 
 **明确不做**:core 拆多文件(injections.py 等)——编排职责天然集中,
 拆分引入跨文件状态传递,收益一般风险偏高。

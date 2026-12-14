@@ -142,6 +142,97 @@ def handle_skills_command(user_input: str) -> list[str]:
     return lines
 
 
+def tool_block_indices(history: list[dict], idx: int) -> set[int]:
+    """给出删除第 idx 条时**必须一起删**的全部序号。
+
+    ============ 为什么必须整组删(2026-12-14 从 main 里抽出) ============
+    OpenAI API 的配对约束:assistant 里声明了 N 个 tool_calls,
+    后面就必须有 N 条对应 tool 消息。只删其中一半 → 剩下一半成为孤儿,
+    发请求时 400:
+        Messages with role 'tool' must be a response to a preceding message
+        with 'tool_calls'
+
+    所以删一条 tool 消息,必须连带它的父 assistant(tool_calls)
+    **和同组的兄弟响应** —— 整组增删。
+
+    ============ 为什么提出来 ============
+    这段逻辑原来内联在 main() 的 /history del 分支里(嵌套函数 _mark_tool_block
+    + 两个分支的判断)。它是 main.py 里**唯一碰协议不变量**的地方,
+    但没有任何测试 —— 因为它在 REPL 循环里,测不到。
+
+    提成纯函数后:输入 (history, idx),输出应删的序号集合。
+    不碰 ui、不碰 agent —— 可以直接测。
+
+    三种情况的返回:
+      · idx 是 assistant(带 tool_calls) → 它自己 + 名下全部 tool 响应
+      · idx 是 tool 响应               → 父 assistant + 整组兄弟响应 + 自己
+      · 其它(普通 user / 纯文本 assistant)→ 只返回 {idx}
+    """
+    if idx < 0 or idx >= len(history):
+        return set()
+
+    to_delete = {idx}
+    role = history[idx].get("role")
+
+    def _mark(ai: int) -> None:
+        """把 assistant(tool_calls) 与它名下的 tool 响应标记为整组。"""
+        to_delete.add(ai)
+        ids = {tc["id"] for tc in (history[ai].get("tool_calls") or [])}
+        for k in range(ai + 1, len(history)):
+            mk = history[k]
+            if mk.get("role") != "tool":
+                break
+            if mk.get("tool_call_id") in ids:
+                to_delete.add(k)
+
+    if role == "assistant" and history[idx].get("tool_calls"):
+        # assistant(tool_calls):连带删紧随其后的全部 tool 响应
+        _mark(idx)
+    elif role == "tool":
+        # tool 响应:向前找它的父 assistant(tool_calls),
+        # 然后整组标记(父 + 所有兄弟)
+        tc_id = history[idx].get("tool_call_id")
+        for j in range(idx - 1, -1, -1):
+            m = history[j]
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                if any(t["id"] == tc_id for t in m["tool_calls"]):
+                    _mark(j)
+                    break
+            if m.get("role") == "user":
+                break
+    return to_delete
+
+
+def delete_session_command(agent, session_id: str) -> list[str]:
+    """删除一个会话;若删的是当前会话,自动重置(2026-12-14 抽出)。
+
+    ============ 为什么提出来 ============
+    删当前会话有个**顺序陷阱**:
+
+        agent.session_store.delete_session(sid)   # 先把库里的删了
+        agent.reset()                             # 再重置内存里的
+
+    反过来(先 reset 再 delete)会拿不到 current_session_id,删错对象。
+    而且只有 sid == 当前会话时才需要 reset —— 这个判断和两步顺序
+    原来内联在 REPL 里,没有任何测试。
+
+    现在输入 (agent, sid),返回要打印的行 —— 可测。
+    """
+    is_current = (session_id == agent.current_session_id)
+    if is_current:
+        # 顺序不能换:先删库,再重置内存(见 docstring)
+        agent.session_store.delete_session(session_id)
+        agent.reset()
+        return [f"{paint('🗑️ 已删除当前会话', NEUTRAL)} {session_id},"
+                "并已开启新会话。", ""]
+
+    ok = agent.session_store.delete_session(session_id)
+    if ok:
+        return [f"{paint('🗑️ 已删除会话', NEUTRAL)} {session_id}"
+                "(消息/归档/记忆已级联清除)。", ""]
+    return [f"{paint('⚠️ 会话不存在', YELLOW)}: {session_id}", ""]
+
+
 def handle_archive_command(user_input: str, session_store,
                            apply: bool = False) -> list[str]:
     """/archive 命令处理(纯函数,可测试)。
@@ -606,18 +697,9 @@ def main():
                 # /sessions del <id>:删除会话(连带消息/归档/记忆)
                 parts = user_input.split()
                 if len(parts) >= 3 and parts[1].lower() == "del":
-                    sid = parts[2]
-                    if sid == agent.current_session_id:
-                        # 删除当前会话:删库后自动开启新会话,避免悬空
-                        agent.session_store.delete_session(sid)
-                        agent.reset()
-                        ui.raw(f"{paint('🗑️ 已删除当前会话', NEUTRAL)} {sid},并已开启新会话。\n")
-                    else:
-                        ok = agent.session_store.delete_session(sid)
-                        if ok:
-                            ui.raw(f"{paint('🗑️ 已删除会话', NEUTRAL)} {sid}(消息/归档/记忆已级联清除)。\n")
-                        else:
-                            ui.raw(f"{paint('⚠️ 会话不存在', YELLOW)}: {sid}\n")
+                    # 逻辑已提成 delete_session_command(可测)——这里只打印
+                    for line in delete_session_command(agent, parts[2]):
+                        ui.raw(line)
                     continue
                 sessions = agent.session_store.list_sessions()
                 if not sessions:
@@ -685,42 +767,9 @@ def main():
                         ui.raw("不能删除 system prompt(第 0 条)。")
                         ui.raw()
                         continue
-                    to_delete = {idx}
-                    role = agent.history[idx]["role"]
-
-                    def _mark_tool_block(ai: int) -> None:
-                        """把 assistant(tool_calls) 与它名下的 tool 响应标记为整组。
-
-                        整组增删是维持 API 约束的关键:
-                        assistant 里声明了 N 个 tool_calls,后面就必须有 N 条
-                        对应 tool 消息。只删其中一半 → 剩下一半成为孤儿,
-                        发请求时 400 (Messages with role 'tool' must be a
-                        response to a preceding message with 'tool_calls')。
-                        """
-                        to_delete.add(ai)
-                        ids = {tc["id"] for tc in (agent.history[ai].get("tool_calls") or [])}
-                        for k in range(ai + 1, len(agent.history)):
-                            mk = agent.history[k]
-                            if mk["role"] != "tool":
-                                break
-                            if mk.get("tool_call_id") in ids:
-                                to_delete.add(k)
-
-                    if role == "assistant" and agent.history[idx].get("tool_calls"):
-                        # assistant(tool_calls):连带删紧随其后的全部 tool 响应
-                        _mark_tool_block(idx)
-                    elif role == "tool":
-                        # tool 响应:连带删父 assistant(tool_calls),
-                        # 并且**连同它的兄弟响应**一起删(整组增删,避免孤儿)
-                        tc_id = agent.history[idx].get("tool_call_id")
-                        for j in range(idx - 1, -1, -1):
-                            m = agent.history[j]
-                            if m["role"] == "assistant" and m.get("tool_calls"):
-                                if any(t["id"] == tc_id for t in m["tool_calls"]):
-                                    _mark_tool_block(j)
-                                    break
-                            if m["role"] == "user":
-                                break
+                    # 整组增删的判据提成了纯函数 tool_block_indices(可测)。
+                    # 这里只负责:算出集合 → 从大到小弹出 → 落盘 → 打印。
+                    to_delete = tool_block_indices(agent.history, idx)
                     for i in sorted(to_delete, reverse=True):
                         agent.history.pop(i)
                     agent._persist_history()
