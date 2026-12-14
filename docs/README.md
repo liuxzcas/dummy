@@ -25,8 +25,8 @@
 | [`04-hardening/`](#04-hardening) | **架构反转期** ★ | 09-03 ~ 09-16 | 判断权还给模型、历史层选型、冲突审计 | 5 |
 | [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 12-09 | 输出层 / 环境探测 / terminal 超时 / 工具层超时 / 并发打断调研 | 8 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
-| [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
-| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 11 |
+| [`07-phase4-proactive/`](#07-phase4-proactive) | **事实供给期** ★ | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
+| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、**标识符子词实验**、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 12 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 4 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | ★ NEXT-STEPS（待办入口）、体检/评估/排期依据、讨论记录 | 11 |
 
@@ -118,7 +118,8 @@
 - `vision-and-screenshot-design.md` —— **设计调研**：多模态实测、四家同类工具的做法对比（Hermes / Claude Code / OpenCode / DeepSeek Harness）、dummy 的改造方案与待决问题
 
 ### 07-phase4-proactive ★
-**看什么**：Phase 4「计划机制」的完整落地——从设计到实现、从问题到验证。
+**看什么**：**事实供给期（Phase 4）**「计划机制」的完整落地——从设计到实现、从问题到验证。
+> 阶段名在 development-history 里叫「**事实供给期**」：从「给规则」到「给事实」。
 
 - `phase4-step1-plan-criteria-design.md` —— 设计草案 v0.2：开工前写计划与判据、收尾回显
 - `phase4-step2-memory-injection-design.md` —— **记忆注入的选择策略（已实现）**：confidence 五种算分方案对比（结论：模型自评不可校准，改结构规则）、400 字符预算改阈值驱动（三道闸门 + 预算作上限）。§8 记录了实现中踩出的三个设计缺陷。引 MemCredit / Mem0 / AACL 2026 一手材料
@@ -129,6 +130,7 @@
 
 - `memory-research.md` —— Agent 记忆系统调研（多层架构 + 论文）
 - `memory-retrieval-benchmark.md` —— **记忆检索方案对比实验（2026-12-07）**：四方案实测（trigram / 滑窗 / jieba / 向量），LoCoMo 698 条中文查询 + dummy 真实 34 条记忆。结论：中文检索失效的根因是 trigram 的 2 字词盲区，jieba 分词修好后命中率 0% → 100%
+- `identifier-subword-benchmark.md` —— **英文标识符子词检索方案对比实验（2026-12-14）**：porter 切不开驼峰（`HiberbootEnabled` 一个 token）。四方案实测（split_camel / split_all / **dual** / trigram）× 两个语料（Python 标准库 13 万行 + 真实记忆 37 条）。结论：选 dual，子词 R@5 0.373 → 0.700
 - `agent-memory-report.html` —— 深度报告网页版（15 项工作逐一拆解）
 - `knowledge-graph-memory-survey.md` —— 知识图谱式记忆系统调研（Zep/Cognee/Mem0/Letta + ACL 2026 受控实验）
 - `knowledge-graph.html` —— 知识图谱
