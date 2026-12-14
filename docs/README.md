@@ -60,6 +60,9 @@
 | 打断语义改进（**已实施**） | `04-hardening/interrupt-semantics-plan.md` |
 | **Phase 4 计划机制怎么做的** ★ | `07-phase4-proactive/phase4-implementation-report.md`（实现报告） |
 | **面向 dummy 用户的新功能说明** | 仓库根目录 `WHATS-NEW-DEC3.md` |
+| **测试盲区诊断为什么没抓住真 bug** ★ | `91-experiences/test-blind-spots.md` |
+| **输出截断与 `edit_file` 方案调研** | `90-research/output-truncation-survey.md` |
+| **当前唯一待办入口** ★ | `99-scratch/NEXT-STEPS.md` |
 | 记忆系统外部调研 | `90-research/memory-research.md`、`agent-memory-report.html` |
 | 工具结果该怎么结构化 | `90-research/tool-result-*.md`、`research-structured-tool-results.md` |
 
@@ -185,8 +188,12 @@ development-history.md (演进史)
     ├─→ 00-overview/design.html         (当前架构的权威描述)
     ├─→ 04-hardening/                   (转折期的原始材料)
     │      └─→ 91-experiences/verification-gate-rollback-star.md  (为什么推翻)
-    └─→ 05-cross-platform/              (跨平台期的实测记录)
-    └─→ 06-multimodal/                  (多模态期：读图/截屏)
+    ├─→ 05-cross-platform/              (跨平台期的实测记录)
+    ├─→ 06-multimodal/                  (多模态期：读图/截屏)
+    ├─→ 07-phase4-proactive/            (事实供给期：计划与记忆注入)
+    ├─→ 90-research/                    (跨阶段调研与实证实验)
+    ├─→ 91-experiences/                 (STAR 复盘 / 测试盲区诊断)
+    └─→ 99-scratch/NEXT-STEPS.md        (当前唯一待办入口)
 
 roadmap.md (路线图)
     │  记录 Phase 划分 + 已定/待定决策
