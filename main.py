@@ -234,7 +234,9 @@ def delete_session_command(agent, session_id: str) -> list[str]:
 
 
 def handle_archive_command(user_input: str, session_store,
-                           apply: bool = False) -> list[str]:
+                           apply: bool = False,
+                           plan: dict | None = None,
+                           preview_note: bool = True) -> list[str]:
     """/archive 命令处理(纯函数,可测试)。
 
     ============ 为什么需要它(2026-12-13) ============
@@ -265,35 +267,43 @@ def handle_archive_command(user_input: str, session_store,
     """
     import retention
 
-    try:
-        p = retention.plan(session_store)
-    except Exception as e:      # noqa: BLE001 —— 出计划失败不该让 REPL 崩
-        return [f"⚠️ 无法生成归档计划: {e}", ""]
+    if plan is not None:
+        # 调用方已算过 plan(见 run_archive_command) —— 不再重复全表扫描。
+        # retention.plan() 里有两次全表扫描(sessions 的 COUNT + SUM),
+        # 库变大后这一下拉可感知(2026-12-14 修)。
+        p = plan
+    else:
+        try:
+            p = retention.plan(session_store)
+        except Exception as e:      # noqa: BLE001 —— 出计划失败不该让 REPL 崩
+            return [f"⚠️ 无法生成归档计划: {e}", ""]
 
     lines: list[str] = []
     sessions = p["sessions"]
     if not sessions and p["archive_rows"] == 0:
         return ["🧰 没有需要归档的会话,也没有可清理的冷归档。", ""]
 
-    lines.append(f"📦 归档计划(保留最近 {retention.RETENTION_DAYS} 天 / "
-                 f"{retention.MAX_SESSIONS} 个会话):")
-    if sessions:
-        lines.append(f"  待归档会话 {len(sessions)} 个:")
-        for s in sessions[:10]:
-            lines.append(f"    - {s['id'][:12]}  {s['n_messages']} 条消息  "
-                         f"最后活动 {s['updated_at'][:10]}")
-        if len(sessions) > 10:
-            lines.append(f"    … 还有 {len(sessions) - 10} 个")
-    if p["archive_rows"]:
-        lines.append(f"  清理冷归档 {p['archive_rows']} 行")
-    lines.append(f"  预计释放约 {p['freed_estimate_mb']} MB")
-
+    # apply 时**不再重打计划块** —— run_archive_command 已经在确认前打过一遍了。
+    # (原来 print_plan=True 会第二次打印同一份计划,用户看到两遍)
     if not apply:
-        lines.extend([
-            "",
-            "  这是预览,什么都没改。确认无误后执行: /archive apply",
-            "",
-        ])
+        lines.append(f"📦 归档计划(保留最近 {retention.RETENTION_DAYS} 天 / "
+                     f"{retention.MAX_SESSIONS} 个会话):")
+        if sessions:
+            lines.append(f"  待归档会话 {len(sessions)} 个:")
+            for s in sessions[:10]:
+                lines.append(f"    - {s['id'][:12]}  {s['n_messages']} 条消息  "
+                             f"最后活动 {s['updated_at'][:10]}")
+            if len(sessions) > 10:
+                lines.append(f"    … 还有 {len(sessions) - 10} 个")
+        if p["archive_rows"]:
+            lines.append(f"  清理冷归档 {p['archive_rows']} 行")
+        lines.append(f"  预计释放约 {p['freed_estimate_mb']} MB")
+        if preview_note:
+            lines.extend([
+                "",
+                "  这是预览,什么都没改。确认无误后执行: /archive apply",
+            ])
+        lines.append("")
         return lines
 
     # 真正执行
@@ -335,7 +345,21 @@ def run_archive_command(agent, user_input: str, confirm) -> list[str]:
     wants_apply = len(parts) > 1 and parts[1].lower() == "apply"
 
     # 第一步:永远先出计划(apply=False 写死在这里,不靠 user_input 猜)
-    lines = handle_archive_command(user_input, agent.session_store, apply=False)
+    # plan 只算一次,传给后面两步复用 —— retention.plan() 有两次全表扫描,
+    # 原来这条链会跑 3 次(出计划 1 + 执行步 1 + retention.run 内部 1)。
+    # 现在 2 次(本步 1 + run 内部 1,后者在 retention 里改不动)。
+    import retention
+    try:
+        p = retention.plan(agent.session_store)
+    except Exception as e:      # noqa: BLE001 —— 出计划失败不该让 REPL 崩
+        return [f"⚠️ 无法生成归档计划: {e}", ""]
+
+    # 传 preview_note=not wants_apply:
+    #   用户敲 /archive        → 是预览,该提示"确认无误后执行: /archive apply"
+    #   用户敲 /archive apply  → 不是预览,不该再说"确认无误后执行"(他就是要执行)
+    lines = handle_archive_command(user_input, agent.session_store,
+                                   apply=False, plan=p,
+                                   preview_note=not wants_apply)
 
     if not wants_apply:
         return lines
@@ -350,8 +374,9 @@ def run_archive_command(agent, user_input: str, confirm) -> list[str]:
         lines.extend(["  已取消,什么都没改。", ""])
         return lines
 
-    # 第三步:确认之后才执行
-    lines.extend(handle_archive_command(user_input, agent.session_store, apply=True))
+    # 第三步:确认之后才执行(复用同一个 p,不重打计划)
+    lines.extend(handle_archive_command(user_input, agent.session_store,
+                                        apply=True, plan=p))
     return lines
 
 

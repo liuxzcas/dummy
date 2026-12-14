@@ -293,3 +293,69 @@ class TestCommandOrder:
         assert "归档计划" in text
         assert text.index("归档计划") < text.index("已取消")
 
+class TestPlanComputedOnce:
+    """`/archive apply` 的 plan() 只算 2 次(原来 3 次)—— 2026-12-14 修。
+
+    ============ 为什么值得测 ============
+    `retention.plan()` 里有两次全表扫描(sessions 的 COUNT + SUM)。
+    原链路:
+        ① run_archive_command 出计划   → plan()
+        ② handle_archive_command(apply=True) 里又跑一次 → plan()
+        ③ retention.run() 内部再 1 次  → plan()
+    同一份数据扫了三遍。
+
+    现在 ①② 共用同一个 p,只剩 ②(handle 内)和 ③(retention.run 内)。
+    ③ 在 retention 里改不动 —— 那是它的职责(执行前自己确认一次)。
+    """
+
+    def test_plan_called_twice_not_three_times(self, store, monkeypatch):
+        """**核心断言**:plan() 次数从 3 降到 2。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        calls = {"n": 0}
+        real = retention.plan
+
+        def spy(*a, **kw):
+            calls["n"] += 1
+            return real(*a, **kw)
+
+        monkeypatch.setattr(retention, "plan", spy)
+        M.run_archive_command(_FakeAgent(store), "/archive apply",
+                              confirm=lambda: "y")
+        assert calls["n"] == 2, f"plan() 调了 {calls['n']} 次,应为 2"
+
+    def test_plan_block_printed_once(self, store):
+        """计划块只打印一次(原来 apply 时又打了一遍)。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=lambda: "y")
+        n = sum(1 for l in lines if "归档计划" in l)
+        assert n == 1, f"'归档计划' 出现 {n} 次,应为 1"
+
+    def test_no_preview_note_when_applying(self, store):
+        """用户敲的是 /archive apply —— 不该再说「确认无误后执行」"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=lambda: "y")
+        text = "\n".join(lines)
+        assert "这是预览" not in text
+        assert "确认无误后执行" not in text
+
+    def test_preview_note_present_for_plain_archive(self, store):
+        """但 /archive(不带 apply) 是预览,提示要留着 —— 它是给用户的下一步指令。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        lines = M.run_archive_command(_FakeAgent(store), "/archive",
+                                      confirm=lambda: "y")
+        text = "\n".join(lines)
+        assert "这是预览" in text
+        assert "/archive apply" in text
+
+    def test_plan_passed_explicitly_skips_recompute(self, store, monkeypatch):
+        """传入 plan= 时不再调 retention.plan()。"""
+        calls = {"n": 0}
+        real = retention.plan
+        monkeypatch.setattr(retention, "plan",
+                            lambda *a, **kw: calls.__setitem__("n", calls["n"] + 1) or real(*a, **kw))
+        p = real(store)
+        M.handle_archive_command("/archive", store, apply=False, plan=p)
+        assert calls["n"] == 0, "传了 plan= 却还重新算了"
+

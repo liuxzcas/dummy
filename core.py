@@ -1425,7 +1425,7 @@ class DummyAgent:
         self._persist_history()
 
     def _truncation_block_message(self, tool_calls, finish_reason: str | None,
-                                  streak: int | None = None) -> str:
+                                  streak: int = 0) -> str:
         """整批不执行时,给**每一条** tool_call 的回复内容(2026-12-13)。
 
         为什么不复用 arg_guard.truncation_message:
@@ -1435,10 +1435,18 @@ class DummyAgent:
         最终版本。措辞必须如实说出这种不确定性,不能让代码替模型断言
         "你这条一定是坏的"。
 
-        streak:本次是连续第几次截断。**由调用方传进来,不自己读全局**
-        —— 全局值要靠 note_truncation() 递增,而递增点必须和 guard() 共用。
-        早期版本在这里 `getattr(arg_guard, "_truncation_streak", 0)`,
-        但没人递增它,升级文案永远是死代码(2026-12-14 修)。
+        streak:本次是连续第几次截断。**必须由调用方传入** ——
+        默认 0 表示"不是连续",不再回退去读私有全局。
+
+        ============ 为什么删掉了 getattr 兜底(2026-12-14) ============
+        上一版在 streak is None 时 `getattr(arg_guard, "_truncation_streak", 0)`
+        —— 读私有全局。留着不影响正确性(生产路径一定传值),但它让
+        "递增只走 note_truncation()"这条不变量**多了一个例外口子**:
+        谁都可以绕过共用入口、直接从全局读到一个陈旧计数。
+
+        删掉之后,唯一读全局的地方就是 note_truncation() 自己。
+        默认 0 的语义是"没有连续信息" —— 这与 provider 不返回
+        finish_reason 时 getattr(..., False) 的处理一致:不假装检测过。
         """
         n = len(tool_calls)
         names = "、".join(
@@ -1458,9 +1466,7 @@ class DummyAgent:
             "    或先用 terminal 跑脚本生成,而不是让 content 一次性长到撞上限;",
             "  · 要跑命令 → 精简表达(过长的命令参数最容易在这里被切断)。",
         ]
-        # 连续截断的升级建议:streak 由调用方传入(见 docstring)
-        if streak is None:
-            streak = getattr(arg_guard, "_truncation_streak", 0)
+        # 连续截断的升级建议:streak 由调用方传入(见 docstring,不再读全局)
         if streak >= arg_guard.REPEAT_HINT_THRESHOLD:
             lines.extend([
                 "",

@@ -261,6 +261,32 @@ class TestTruncationMessage:
         assert "可能" in msg
         assert "原样重发" in msg, "要告诉模型可以自己判断后重发"
 
+    def test_no_fallback_to_private_global(self):
+        """**不变量**:不传 streak 时不读私有全局(2026-12-14 删掉兜底)。
+
+        上一版在 streak is None 时 `getattr(arg_guard, "_truncation_streak", 0)`。
+        留着不影响正确性(生产路径一定传值),但它让"递增只走
+        note_truncation()"这条不变量多了一个例外口子 ——
+        谁都可以绕过共用入口、直接读到一个陈旧计数。
+
+        删掉之后:默认算 0(不是连续),唯一读全局的地方是 note_truncation() 自己。
+        """
+        agent = _make_agent(ScriptedLLM([]))
+        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
+
+        saved = arg_guard._truncation_streak
+        try:
+            arg_guard._truncation_streak = arg_guard.REPEAT_HINT_THRESHOLD + 5
+            msg = agent._truncation_block_message(fake, "length")   # 不传 streak
+            assert "连续第" not in msg, (
+                "不传 streak 时读到了私有全局 —— 兜底没删干净"
+            )
+            # 显式传值仍然生效
+            msg2 = agent._truncation_block_message(fake, "length", streak=2)
+            assert "连续第" in msg2
+        finally:
+            arg_guard._truncation_streak = saved
+
     def test_mentions_actual_finish_reason(self):
         agent = _make_agent(ScriptedLLM([]))
         fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
