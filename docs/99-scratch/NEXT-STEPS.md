@@ -176,6 +176,12 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 12-01 的 14,035 字符 write_file 是 `content` 在前，12-03 被截断那条是 `path` 在前，
 **同一模型参数顺序不稳定**；3 个 `_partials` 里 `missing_keys` 全为空（path 没丢过）。
 
+**后续两轮修补（同日，review 抓的）**：`turn_context.changed` / `tool_guardrails.MUTATING_TOOLS`
+/ `_inject_cwd` 路径规则漏接 `edit_file`；截断提示与 `prompt.py` 第 7 条不一致（都改了）；
+`edit_file` 读文件写死 utf-8 → 复用 `_try_decode`（`write_file` 三个 mode 同款坑一并抽
+`_read_existing()`）；`old_string == new_string` 早退回「无变化」；`UnicodeEncodeError`
+（GBK 文件 + emoji）报错 + 清 `.hermes-tmp`。
+
 ---
 
 ---

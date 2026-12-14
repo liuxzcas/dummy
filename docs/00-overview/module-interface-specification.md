@@ -78,7 +78,7 @@ stateDiagram-v2
 | `RunRecord.render` | `(self) -> str` | 将单条工具执行摘要与结果格式化为单行观察文本。 |
 | `TurnContext.from_env` | `(cls, ...) -> TurnContext` | 从环境变量读取开关并构造实例（类方法）。 |
 | `TurnContext.reset_for_turn` | `(self) -> None` | 每轮开始前清空 `changed` 与 `runs`。 |
-| `TurnContext.note_tool_result` | `(self, tool_name: str, args: dict[str, Any] \| None, result: str \| None) -> None` | 记录本轮客观发生的文件读写、`terminal` 命令执行与校验结果（只记事实，不做主观裁决）。 |
+| `TurnContext.note_tool_result` | `(self, tool_name: str, args: dict[str, Any] \| None, result: str \| None) -> None` | 记录本轮客观发生的文件读写、`terminal` 命令执行与校验结果（只记事实，不做主观裁决）。<br>**〔2026-12-15〕** `write_file` **和 `edit_file`** 的 `path` 都记入 `self.changed`（原来只认 `write_file` → `edit_file` 改的文件不进收尾对照）；`what` 按工具说「写入 X」/「修改 X」。 |
 | `TurnContext.plan_gate_pending` | `(self) -> list[str] \| None` | 检查当前会话计划文件是否存在未决 `[推断]` 前提；无未决返回 `None`。 |
 | `TurnContext.plan_state` | `(self) -> dict \| None` | 解析当前计划文件的目标、读到事实、推断、步骤与已完成项，返回结构化字典；无计划文件返回 `None`。 |
 | `TurnContext.build_plan_context` | `(self) -> str \| None` | 生成开工计划提醒文本；无激活计划或已完备时返回 `None`。 |
@@ -112,7 +112,7 @@ stateDiagram-v2
 ### 2.1 `tool_guardrails`
 
 - **数据结构**：
-  - `GuardrailConfig(reports_enabled: bool = True, exact_failure_report_after: int = 6, no_progress_report_after: int = 6, idempotent_tools: frozenset[str] = {'read_file','web_search','web_extract'}, mutating_tools: frozenset[str] = {'terminal','write_file'})`
+  - `GuardrailConfig(reports_enabled: bool = True, exact_failure_report_after: int = 6, no_progress_report_after: int = 6, idempotent_tools: frozenset[str] = {'read_file','web_search','web_extract'}, mutating_tools: frozenset[str] = {'terminal','write_file','edit_file'})`
   - `ToolCallSignature(tool_name: str, args_hash: str)`
   - `GuardrailDecision(action: str = 'allow', code: str = 'allow', message: str = '', tool_name: str = '', count: int = 0, signature: ToolCallSignature | None = None)`
 
@@ -134,7 +134,7 @@ stateDiagram-v2
 |---|---|---|
 | `looks_truncated` | `(raw: str) -> bool` | 检查原始工具参数 JSON 串括号平衡与未闭合引号，识别 `max_tokens` 截断。 |
 | `save_partial` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None) -> str \| None` | 针对 `TOOLS_WITH_PARTIAL={'write_file'}` 提取正文草稿（跳过 `EDGE=200` 边界防误截）存至 `garage/_partial_*.txt`，上限 `MAX_PARTIALS=20` 份并滚动清理旧文件。 |
-| `truncation_message` | `(tool_name: str, raw: str, partial_path: str \| None, missing: list[str] \| None = None, streak: int = 1) -> str` | 构造可恢复引导消息；连续截断 `streak >= REPEAT_HINT_THRESHOLD(2)` 时升级强提示要求分段写入。 |
+| `truncation_message` | `(tool_name: str, raw: str, partial_path: str \| None, missing: list[str] \| None = None, streak: int = 1) -> str` | 构造可恢复引导消息；连续截断 `streak >= REPEAT_HINT_THRESHOLD(2)` 时升级强提示要求分段写入。**〔2026-12-15〕**加一条「改已有文件的一小段 → 用 `edit_file`，不用整份重发」（原来只提 `write_file`，与 `prompt.py` 第 7 条不一致）。 |
 | `guard` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None, parse_strategy: str \| None = None) -> str \| None` | 仅当判定截断时返回引导消息；非截断返回 `None`。**〔2026-12-12〕`parse_strategy` 为 `"json"`/`"json5"` 时直接返回 `None`** —— 解析已成功即结构完整，不再用 `looks_truncated()` 启发式；只有 `"regex"`（正则兜底）或未传（`None`，兼容旧调用）才走启发式判定。**〔2026-12-13〕白名单已解耦**：**是否拦**对所有工具生效（`terminal` 原来被白名单整行挡掉、从未受保护）；**是否落证据文件**才看 `TOOLS_WITH_PARTIAL`。 |
 | `note_truncation` | `() -> int` | 递增并返回连续截断计数。**唯一递增入口** —— `guard()` 与 `core.py` 的 `finish_reason` 拦截分支共用它。 |
 | `reset_streak` | `() -> None` | 清零连续截断计数器（`chat()` 每轮开头 + 工具成功调用后）。 |
@@ -285,8 +285,8 @@ stateDiagram-v2
 | `tools.tasks.list_descendants` / `is_alive` | `(root_pid: int) -> list[int]` / `(pid: int) -> bool` | 枚举指定 PID 后代进程；探测单 PID 存活状态。 |
 | `tools.tasks.format_lingering_report` | `(records: list[TaskRecord]) -> str` | 格式化输出超时后仍未退出的残留子进程警告报告。 |
 | `tools.read_file.read_file_handler` | `(path: str = '', offset: int = 1, limit: int \| None = None, plan: bool = False, _confirm=None) -> str` | 多编码探测读取文本（分页行号输出）、解析 `.docx`/`.pdf`；`plan=True` 或命中 `_plan.md` 自动重定向到会话计划文件。 |
-| `tools.write_file.write_file_handler` | `(path: str, content: str, mode: str = 'overwrite', verify: bool = True, line: int \| None = None, line_end: int \| None = None, plan: bool = False, _confirm=None) -> str` | 支持 `overwrite`/`append`/`line`；三级路径安全判定（`garage` 内直放 / 项目内确认 / 项目外二次确认）；`.tmp` + `os.replace()` 原子写；`.py` 语法校验；`plan=True` 强制锁路径并检查四段结构。<br>**〔2026-12-12〕"项目内"判定依据变更**：不再用 `os.getcwd()` 当项目根、不再用 `str.startswith` 判归属；改由 `workspace.PROJECT_ROOT`（`__file__` 推导）与 `workspace.is_inside_project()`（补分隔符比较）提供。原因是旧判定把同前缀兄弟目录（`dummy_old` 等）误判为项目内，跳过确认。 |
-| `tools.edit_file.edit_file_handler` | `(path: str, old_string: str, new_string: str, verify: bool = True, _confirm=None) -> str` | **按内容定位**替换：`old_string` 必须在文件里**恰好出现一次**（0 次 → 报「未找到」不猜；>1 次 → 报告出现次数与行号、要求模型补更多上下文）。`new_string=""` = 删除。确认在前（diff 预览）、原子写（`.hermes-tmp` + `os.replace`）、`.py` 语法检查。〔2026-12-15〕新增：`output-truncation-survey.md` §5 P0 —— 从源头减重。
+| `tools.write_file.write_file_handler` | `(path: str, content: str, mode: str = 'overwrite', verify: bool = True, line: int \| None = None, line_end: int \| None = None, plan: bool = False, _confirm=None) -> str` | 支持 `overwrite`/`append`/`line`；三级路径安全判定（`garage` 内直放 / 项目内确认 / 项目外二次确认）；`.tmp` + `os.replace()` 原子写；`.py` 语法校验；`plan=True` 强制锁路径并检查四段结构。<br>**〔2026-12-12〕"项目内"判定依据变更**：不再用 `os.getcwd()` 当项目根、不再用 `str.startswith` 判归属；改由 `workspace.PROJECT_ROOT`（`__file__` 推导）与 `workspace.is_inside_project()`（补分隔符比较）提供。原因是旧判定把同前缀兄弟目录（`dummy_old` 等）误判为项目内，跳过确认。<br>**〔2026-12-15〕读旧内容改走 `_read_existing()`** —— 三个 mode 原来各自 `open(..., "r", encoding="utf-8")` + 只 catch `(PermissionError, OSError)`；GBK 文件抛 `UnicodeDecodeError`（ValueError 子类、不是 OSError）会穿透到 dispatch。现在复用 `read_file._try_decode`；解不干净 → 返回 `[错误]：读取失败`。 |
+| `tools.edit_file.edit_file_handler` | `(path: str, old_string: str, new_string: str, verify: bool = True, _confirm=None) -> str` | **按内容定位**替换：`old_string` 必须在文件里**恰好出现一次**（0 次 → 报「未找到」不猜；>1 次 → 报告出现次数与行号、要求模型补更多上下文）。`new_string=""` = 删除。确认在前（diff 预览）、原子写（`.hermes-tmp` + `os.replace`）、`.py` 语法检查。<br>**〔2026-12-15〕新增**：`output-truncation-survey.md` §5 P0 —— 从源头减重。<br>**〔2026-12-15〕编码**：读用 `open(..., "rb")` + `read_file._try_decode`（BOM / UTF-16 BOM / GBK）；**写回用读进来的那个编码**（否则 GBK 文件被写成乱码）+ 按原文件换行风格还原；解不干净 → 报 `[错误]` 不写坏内容；非 utf-8 时返回里标 `[编码: gbk]`。<br>**〔2026-12-15〕两条边界**：`new_content == old_content`（`old_string == new_string`）→ 直接 `[跳过] 文件内容无变化`（同 `write_file`），不走预览/重写；`UnicodeEncodeError`（GBK 文件 + 编码表示不了的字符如 emoji，**是 ValueError 子类不是 OSError**）→ 报可读错误 + 清 `.hermes-tmp` 残留，**文件不被改坏**。 |
 | `tools.read_image.read_image_handler` | `(path: str, question: str \| None = None, _confirm=None) -> str \| dict` | 校验格式并缩放（`MAX_SIDE=1568`, `JPEG_QUALITY=85`）存盘 `garage/_img/`，成功返回带 `UNTRUSTED_NOTE` 的 `_multimodal` 字典。 |
 | `tools.web_search.web_search_handler` | `(query: str, limit: int = 5) -> str` | 调用 Tavily Search API 返回结构化标题/URL/摘要；缺密钥或异常返回可读错误串。 |
 | `tools.web_extract.web_extract_handler` | `(url: str, char_limit: int = 10000) -> str` | 抓取网页、剥离脚本样式并按 `char_limit` 截断正文返回。 |

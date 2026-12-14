@@ -288,13 +288,13 @@ sequenceDiagram
 
 | 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
 |---|---|---|
-| `tools/__init__.py` | 默认工具装配清单与 Schema | 装配 `terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract`。 |
+| `tools/__init__.py` | 默认工具装配清单与 Schema | 装配 `terminal`、`read_file`、`write_file`、`edit_file`、`read_image`、`web_search`、`web_extract`。 |
 | `tools/registry.py` | 非阻塞超时、确认注入与统计 | `ThreadPoolExecutor(1)` 在 `finally` 调 `shutdown(wait=False, cancel_futures=True)`；`InterruptSignal` 原样重抛。 |
 | `tools/terminal.py` | Git Bash/`cygpath`、PID 隔离 `cwd` | `DEFAULT_TIMEOUT=120`、`MAX_TIMEOUT=600`；`dummy-terminal-cwd-<pid>.txt`；`_safe_cwd()` 逐级回退；流式 `read1()` + 强杀进程树。 |
 | `tools/tasks.py` | 跨平台进程树强杀与残留审计 | Windows `taskkill /F /T` / POSIX `killpg`；`format_lingering_report()` 汇报未退出子进程。 |
 | `env_probe.py` | 平台终端编码与路径习惯声明 | 生成单行 `[SHELL: ...]` 提示。 |
 | `tools/read_file.py` | 多编码探测、乱码检查与办公文档 | `utf-8-sig` → `utf-8` → `gb18030`/`gbk`；支持 `.docx`/`.pdf` 与 `plan=True` 重定向。 |
-| `tools/write_file.py` | 原子写、Diff 确认与计划收口 | 三级路径确认；`.tmp` + `os.replace()`；`.py` 语法校验；`plan=True` 写 `_plan_<id[:8]>.md`。 |
+| `tools/write_file.py` | 原子写、Diff 确认与计划收口 | 三级路径确认；`.tmp` + `os.replace()`；`.py` 语法校验；`plan=True` 写 `_plan_<id[:8]>.md`；读旧内容走 `_read_existing()`（`_try_decode`，GBK 可读）。 |
 | `tools/read_image.py` | 图片缩放、隔离落盘与防注入块 | `MAX_SIDE=1568`、`JPEG_QUALITY=85`、`garage/_img/`；附加 `UNTRUSTED_NOTE`。 |
 | `tools/web_search.py` | Tavily Search HTTP 协议封装 | 读取 `TAVILY_API_KEY`，默认 `limit=5`。 |
 | `tools/web_extract.py` | 网页正文抓取与长度截断 | 剥离脚本样式并按 `char_limit=10000` 截断。 |
@@ -321,5 +321,5 @@ sequenceDiagram
 
 ## 6. 模块演化与结构债提示
 
-1. **`core.py`（2520 行）与 `session_store.py`（1644 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线（`core.py` 直接依赖 22 个内部模块）。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
+1. **`core.py`（2568 行）与 `session_store.py`（1671 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线（`core.py` 直接依赖 22 个内部模块）。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
 2. **未接入/占位模块**：`tools/screenshot.py` 仍为占位实现；`legacy_images.py` 目前无上游直接引用（独立离线迁移工具），`retention.py` 仅在 `main.py` 中有接口引用尚未暴露为完整定期清理任务。

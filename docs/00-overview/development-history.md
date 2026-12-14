@@ -684,13 +684,13 @@ Phase 3 起:    每个 Step 有独立验证报告
 
 ---
 
-## 当前状态（2026-12-14）
+## 当前状态（2026-12-15）
 
 ```
-提交:      262 个
-代码:      ~14,926 行 Python(顶层 + tools,不含测试)
-测试:      1196 条(1195 passed / 1 xfailed)
-工具:      6 个(terminal / read_file / write_file / web_search / web_extract / read_image)
+提交:      266 个
+代码:      ~15,039 行 Python(顶层 + tools,不含测试)
+测试:      1218 条(1217 passed / 1 xfailed)
+工具:      7 个(terminal / read_file / write_file / edit_file / read_image / web_search / web_extract)
 分支:      main,已与 origin/main 同步
 测试耗时:  串行 ~140s / 并行 8 worker ~52s
 ```
@@ -721,6 +721,14 @@ Phase 3 起:    每个 Step 有独立验证报告
 - **英文标识符 dual（12-14 晚）**：`text_tokenize` 新增 `split_identifier()`，
   驼峰标识符输出「原文 + 拆开副本」（`HiberbootEnabled Hiberboot Enabled`）；
   `search()` 英文片段也查 `fts_zh`。子词 R@5 0.373 → 0.700，完整标识符不退化
+- **输出截断两项（12-15）**：`last_truncated` 分支接上 `arg_guard.save_partial`
+  （原来**连残骸都不存**）；新增 **`edit_file`** 工具（按内容定位替换，
+  从源头减重）—— 工具 6 → 7
+- **`edit_file` 两轮修补（12-15）**：漏接的 `turn_context.changed` /
+  `tool_guardrails.MUTATING_TOOLS` / `_inject_cwd` 路径规则 / 截断提示与
+  `prompt.py` 对齐；读文件写死 utf-8 → 复用 `_try_decode`（`write_file` 同款坑
+  一并修）；`old_string == new_string` 早退回「无变化」；
+  `UnicodeEncodeError`（GBK + emoji）报错并清 `.hermes-tmp`
 
 **在此之前**：
 - **P0 全部收口（12-08）**：两套独立实现对比后取长补短，五项全落地——
