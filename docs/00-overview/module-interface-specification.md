@@ -173,8 +173,8 @@ stateDiagram-v2
 | `SessionStore.archive_tool_results` | `(self, session_id: str, items: list[dict[str, Any]]) -> None` | 批量写入或替换 `tool_result_archive` 原文记录。 |
 | `SessionStore.get_archived_tool_result` | `(self, session_id: str, tool_call_id: str) -> str \| None` | 按 `(session_id, tool_call_id)` 精确检索归档原文；未命中返回 `None`。 |
 | `SessionStore.search` | `(self, query: str, source: str \| None = None, limit: int = 20) -> list[dict[str, Any]]` | 先调 `ensure_search_index()`；中英混合拆段分别查 `fts_en` 与分词后 `OR` 连接的 `fts_zh`，按 `bm25` 升序合并去重；`fts_zh` 命中经 `_restore_snippets()` 回原表取无空格原文（`source=='message'` 联合限定 `session_id` + `sequence`）；捕获 `sqlite3.OperationalError` 返回 `[]`。 |
-| `SessionStore.ensure_search_index` | `(self) -> bool` | 同进程首次查询检查 `meta` 脏标记与索引条数一致性，异常时自动触发 `rebuild_search_index()`。 |
-| `SessionStore.rebuild_search_index` | `(self) -> None` | 清空并全量重建 `fts_en` 与 `fts_zh`，同步清除 `meta` 脏标记。 |
+| `SessionStore.ensure_search_index` | `(self) -> bool` | 同进程首次查询检查 `meta` 脏标记与索引条数一致性，异常时自动触发 `rebuild_search_index()`。**〔2026-12-14〕新增第 4 条判据：`fts_tokenize_version != text_tokenize.TOKENIZE_VERSION`** —— `tokenize()` 切分规则变了但行数没变（原三条判据都检测不到）。改 `tokenize()` 规则时把 `TOKENIZE_VERSION` +1。 |
+| `SessionStore.rebuild_search_index` | `(self) -> None` | 清空并全量重建 `fts_en` 与 `fts_zh`，同步清除 `meta` 脏标记并写入 `fts_tokenize_version` 与 `fts_snapshot`。 |
 | `SessionStore.mark_index_dirty` | `(self) -> None` | 在数据库写入脏标记并同步重置内存 `_index_checked = False`。 |
 | `SessionStore.add_memory` | `(self, session_id: str, fact: str, category: str = 'general', confidence: float = 0.8, replace_id: int \| None = None, source: str = 'unknown') -> int` | 单事务写入或原位替换记忆，并增量同步 `fts_en`/`fts_zh`，返回记忆 ID。 |
 | `SessionStore.list_memories` | `(self) -> list[dict[str, Any]]` | 列出全部记忆条目（含 `source`/`confidence`/`hits`/`updated_at`）。 |
@@ -202,6 +202,7 @@ stateDiagram-v2
 | `ContextCompressor.register_success` / `register_failure` | `(self) -> None` | 记录摘要成功清零失败数，或连续失败达 `max_consecutive_failures(3)` 时触发熔断。 |
 | `strip_meta` | `(history: list[dict]) -> list[dict]` | 剥离压缩器注入的内部元数据字段，确保消息列表可直接发往 OpenAI API。 |
 | `text_tokenize.available` | `() -> bool` | 探测当前环境是否已成功加载 `jieba`。 |
+| `text_tokenize.TOKENIZE_VERSION` | `int`（当前 `2`） | **分词规则版本号**。改 `tokenize()` 的切分规则时 +1；`ensure_search_index()` 比对它决定是否全量重建（`fts_tokenize_version` 这条 meta 是 2026-12-14 加的）。v1 = 只有中文 jieba；v2 = 英文段 dual 输出。 |
 | `text_tokenize.tokenize` | `(text: str) -> str` | `@lru_cache` 加速中文词级切分；无 `jieba` 时原样返回不报错。英文段输出 **dual**：原文 + 驼峰拆开副本（`HiberbootEnabled Hiberboot Enabled`）—— `fts_en` 存原文（精确短语）、`fts_zh` 存 dual（子词），两张都查。 |
 | `text_tokenize.split_identifier` | `(ident: str) -> list[str]` | 按驼峰边界拆标识符（两条规则：`([a-z])([A-Z])` 与 `([A-Z]+)([A-Z][a-z])`）。**数字不拆** —— 拆了 `YL-R1B` 会成 `YL-R 1 B`；标准库 583 个含数字标识符里 65% 数字在中间。 |
 | `text_tokenize.add_word` | `(word: str, freq: int \| None = None) -> bool` | 动态向分词词典注册领域新词。 |

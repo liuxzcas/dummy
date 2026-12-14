@@ -205,9 +205,9 @@ sequenceDiagram
 | **M2** | `interaction_mode.py` | 132 | Mode A（标注不阻塞）/ Mode B（阻塞询问）状态管理与订阅广播 | 无内部依赖 | `core`, `main` |
 | **M3** | `tool_guardrails.py` | 333 | 工具调用参数签名归一化、重复/连错统计与观察者引导报告 | `lessons` | `core` |
 | **M3** | `arg_guard.py` | 287 | 工具参数 JSON 截断探测、草稿落盘 `garage/_partial_*` 与续写提醒 | `workspace` | `core` |
-| **M4** | `session_store.py` | 1653 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
+| **M4** | `session_store.py` | 1671 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
 | **M4** | `compressor.py` | 431 | `ContextCompressor`：L1 工具结果折叠与 L2 LLM 滚动摘要 | `llm` | `core` |
-| **M4** | `text_tokenize.py` | 185 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
+| **M4** | `text_tokenize.py` | 197 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
 | **M4** | `stale_locks.py` | 132 | 跨平台进程存活探测（`os.kill`/WinAPI）与过期会话锁清理 | `ui` | `main` |
 | **M4** | `retention.py` | 211 | 会话保留期限/上限规划、JSONL 归档导出与过期清理 | 无内部依赖 | `main` |
 | **M4** | `legacy_images.py` | 184 | 历史库内嵌 `data:image` base64 导出落盘与路径改写迁移 | 无内部依赖 | —（独立维护脚本） |

@@ -62,6 +62,18 @@ from functools import lru_cache
 _jieba = None
 _jieba_checked = False
 
+# ============ 分词规则版本(2026-12-14) ============
+# FTS 索引里存的是 tokenize() 的输出。**分词规则一变,索引就过期了** ——
+# 但索引的内容和源文本的行数都没变,ensure_search_index() 的行数快照
+# 检测不到。所以在 meta 里记这个版本号,不等就重建全量索引。
+#
+# 改 tokenize() 的**切分规则**时,把这里 +1。
+#   v1: 只有中文 jieba 切分(2026-12-07 ~ 2026-12-14)
+#   v2: 英文段 dual 输出 —— 原文 + 驼峰拆开副本(2026-12-14)
+#       (原因:porter 切不开驼峰,HiberbootEnabled 整体一个 token,
+#        查 Hiberboot/Enabled 都是 0 条。子词 R@5 0.373 → 0.700)
+TOKENIZE_VERSION = 2
+
 # 中文字符段 / 英文数字段(含常见标识符字符) / 其余单字符
 _SEG = re.compile(r"[\u4e00-\u9fff]+|[A-Za-z0-9_][A-Za-z0-9_.\-/\\:]*|[^\s]")
 

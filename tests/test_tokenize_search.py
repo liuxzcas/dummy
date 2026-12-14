@@ -286,3 +286,77 @@ class TestCamelSubstringSearchable:
         assert store.search("教案", source="memory", limit=5)
         assert store.search("版式", source="memory", limit=5)
 
+class TestTokenizeVersionRebuild:
+    """分词规则变了 → 索引必须重建(2026-12-14 加)。
+
+    ============ 为什么需要 ============
+    ensure_search_index() 原来的三条判据(无快照 / 行数快照不一致 / fts_dirty=1)
+    **全都检测不到 tokenize() 规则变化** —— 源文本的行数没变、内容也没变,
+    只是索引里存的 token 不再是新规则下的产物。
+
+    实例:英文段 dual 输出上线后,老索引里 HiberbootEnabled 仍是
+    一个 token,查 Hiberboot 永远 0 条。我在当前库手工 rebuild 过,
+    但**任何别的库(旧库 / 克隆 / 别台机器)**都会静默过期。
+
+    修法:meta 里记 fts_tokenize_version,不等就重建。
+    """
+
+    def test_stale_version_triggers_rebuild(self, tmp_path):
+        """**核心断言**:老索引(无版本号) + 新代码 → 自动重建。"""
+        import sqlite3
+        db = str(tmp_path / "old.db")
+        store = SessionStore(db_path=db)
+        store.add_memory("s1", "快速启动已开启（HiberbootEnabled = 1）")
+        store.rebuild_search_index()
+
+        # 模拟「旧版代码建的」:fts_zh 是旧 token + 没有版本号
+        c = sqlite3.connect(db)
+        c.execute("UPDATE fts_zh SET content = '快速 启动 已 开启 HiberbootEnabled = 1 ）' "
+                  "WHERE content LIKE '%Hiberboot%'")
+        c.execute("DELETE FROM meta WHERE k='fts_tokenize_version'")
+        c.commit(); c.close()
+
+        # 新 Store 实例(等价于新进程)
+        store2 = SessionStore(db_path=db)
+        hits = store2.search("Hiberboot", source="memory", limit=5)
+        assert hits, "老索引没被重建 —— 驼峰子词仍查不到"
+        # 版本号应被写回
+        c = sqlite3.connect(db)
+        v = c.execute("SELECT v FROM meta WHERE k='fts_tokenize_version'").fetchone()
+        c.close()
+        assert v and v[0] == str(text_tokenize.TOKENIZE_VERSION)
+
+    def test_fresh_store_does_not_extra_rebuild(self, tmp_path):
+        """**反面**:新库的增量写入已记版本号 → 第一次 search 不该再全量重建。
+
+        （不记的话,新库第一次 search 会白做一次全量重建。）
+        """
+        db = str(tmp_path / "fresh.db")
+        store = SessionStore(db_path=db)
+        sid = store.create_session()
+        store.save_history(sid, [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "你好"},
+        ])
+        # 增量写入应该已经记了版本号
+        import sqlite3
+        c = sqlite3.connect(db)
+        v = c.execute("SELECT v FROM meta WHERE k='fts_tokenize_version'").fetchone()
+        c.close()
+        assert v and v[0] == str(text_tokenize.TOKENIZE_VERSION), \
+            f"增量写入没记版本号: {v}"
+
+    def test_version_constant_exists(self):
+        """版本常量应存在且是整数。"""
+        assert isinstance(text_tokenize.TOKENIZE_VERSION, int)
+        assert text_tokenize.TOKENIZE_VERSION >= 1
+
+    def test_rebuild_writes_version(self, store):
+        """rebuild_search_index() 应写回版本号。"""
+        import sqlite3
+        store.rebuild_search_index()
+        c = sqlite3.connect(store.db_path)
+        v = c.execute("SELECT v FROM meta WHERE k='fts_tokenize_version'").fetchone()
+        c.close()
+        assert v and v[0] == str(text_tokenize.TOKENIZE_VERSION)
+

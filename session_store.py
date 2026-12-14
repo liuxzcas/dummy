@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from text_tokenize import tokenize
+from text_tokenize import tokenize, TOKENIZE_VERSION
 
 
 # ============================================================
@@ -768,6 +768,11 @@ class SessionStore:
                 "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_snapshot', ?)", (snap,))
             conn.execute(
                 "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '0')")
+            # 增量写入也是按当前 TOKENIZE_VERSION 切的 —— 记上它,否则
+            # 新库第一次 search 会因为「版本号缺失」白做一次全量重建
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_tokenize_version', ?)",
+                (str(TOKENIZE_VERSION),))
         except sqlite3.Error:
             pass          # meta 表缺失时退化为"下次启动全量重建"
 
@@ -928,6 +933,12 @@ class SessionStore:
             conn.execute(
                 "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '0')"
             )
+            # 记下「这份索引是按哪一版分词规则建的」——ensure_search_index()
+            # 靠它检测 tokenize() 规则变化(2026-12-14 加)
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_tokenize_version', ?)",
+                (str(TOKENIZE_VERSION),),
+            )
             conn.commit()
         except Exception:
             conn.rollback()
@@ -1003,6 +1014,11 @@ class SessionStore:
           1. meta 里没有快照 —— 首次或老库
           2. 当前行数快照 != 上次同步时的快照 —— 有漏写的增删
           3. fts_dirty = '1' —— 显式标脏
+          4. **分词规则版本 != TOKENIZE_VERSION** —— tokenize() 的切分规则变了
+             (2026-12-14 加)。前三条都检测不到这种变化:源文本的行数没变、
+             内容也没变,只是索引里存的 token 不再是新规则下的产物。
+             (实例:英文段 dual 输出上线后,老索引里 HiberbootEnabled 仍是
+             一个 token,查 Hiberboot 永远 0 条 —— 实测复现过。)
         """
         if self._index_checked:
             return False
@@ -1010,14 +1026,16 @@ class SessionStore:
         conn = sqlite3.connect(self.db_path)
         try:
             stored = dict(conn.execute(
-                "SELECT k, v FROM meta WHERE k IN ('fts_snapshot', 'fts_dirty')"
+                "SELECT k, v FROM meta WHERE k IN ('fts_snapshot', 'fts_dirty', "
+                "'fts_tokenize_version')"
             ).fetchall())
         except sqlite3.OperationalError:
             stored = {}                       # meta 表还没建(极老库)
         finally:
             conn.close()
         if (stored.get("fts_dirty") != "1"
-                and stored.get("fts_snapshot") == self._source_snapshot()):
+                and stored.get("fts_snapshot") == self._source_snapshot()
+                and stored.get("fts_tokenize_version") == str(TOKENIZE_VERSION)):
             return False
         self.rebuild_search_index()
         return True

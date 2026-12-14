@@ -563,7 +563,19 @@ review 抓出的三个 bug**。
 索引已重建（4.02s）。重建后 `Hiberboot`/`Enabled`/`Effective`/`State`/`Target`
 全部命中，中文查询不退化。测试 +15 条，变异 3/3。
 
-**这一轮的 benchmark**：测试 1128 → 1164 条。
+**紧接着的缺口（第三轮 review 抓到，同日补）**：**存量索引不会自动重建。**
+`ensure_search_index()` 原来只有三条判据（没有快照 / 行数快照不一致 / `fts_dirty=1`）
+—— `tokenize()` 规则变了但行数没变，**三条都检测不到**。我在当前库手工调过
+`rebuild_search_index()`，但任何别的库（旧库 / 克隆 / 别台机器）都会静默过期：
+老索引里 `HiberbootEnabled` 仍是一个 token，查 `Hiberboot` 永远 0 条
+（实测复现过：把 `fts_zh` 改回旧 token 再搜 → 0 条）。
+
+修法：`text_tokenize.TOKENIZE_VERSION = 2` + `meta.fts_tokenize_version` 比对，
+第 4 条判据；`rebuild_search_index()` 与 `_mark_index_synced()` 两处都写版本号
+（不写后者的后果：新库第一次 `search` 会因为版本号缺失白做一次全量重建）。
+测试 +4 条，变异 3/3。
+
+**这一轮的 benchmark**：测试 1128 → 1168 条。
 
 **文档同步**：作者本人给 MG/MIS 补了**模块数据流 Block Diagram + Session 时序图 +
 36 模块双向依赖矩阵**，我修正了其中 3 处与实际代码不符的 `finish_reason` 描述
@@ -623,9 +635,9 @@ Phase 3 起:    每个 Step 有独立验证报告
 ## 当前状态（2026-12-14）
 
 ```
-提交:      257 个
-代码:      ~14,637 行 Python(顶层 + tools,不含测试)
-测试:      1165 条(1164 passed / 1 xfailed)
+提交:      259 个
+代码:      ~14,667 行 Python(顶层 + tools,不含测试)
+测试:      1169 条(1168 passed / 1 xfailed)
 工具:      6 个(terminal / read_file / write_file / web_search / web_extract / read_image)
 分支:      main,已与 origin/main 同步
 测试耗时:  串行 ~140s / 并行 8 worker ~52s
@@ -652,6 +664,8 @@ Phase 3 起:    每个 Step 有独立验证报告
 - **P1 收尾（12-14 晚）**：`garage` 1.4 GB → 48 MB（三个旧库备份与当前库零重叠）；
   抽 `tool_block_indices` / `delete_session_command` 两段内联逻辑（16 条测试，变异 4/4）；
   `_truncation_block_message` 删掉读私有全局的兜底；`/archive apply` 的 `plan()` 3→2 次
+- **索引版本检测（12-14 晚）**：`TOKENIZE_VERSION` + `fts_tokenize_version` ——
+  `ensure_search_index()` 新增第 4 条判据（分词规则变了 → 重建）。
 - **英文标识符 dual（12-14 晚）**：`text_tokenize` 新增 `split_identifier()`，
   驼峰标识符输出「原文 + 拆开副本」（`HiberbootEnabled Hiberboot Enabled`）；
   `search()` 英文片段也查 `fts_zh`。子词 R@5 0.373 → 0.700，完整标识符不退化
