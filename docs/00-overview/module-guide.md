@@ -193,21 +193,21 @@ sequenceDiagram
 
 | 层 | 模块 | 行数 | 核心职责（做什么） | 依赖谁（Imports） | 被谁依赖（Used By） |
 |---|---|---:|---|---|---|
-| **M1** | `main.py` | 875 | CLI 入口、参数解析、REPL 主循环与 `/` 斜杠命令路由 | `colors`, `core`, `input_layer`, `interaction_mode`, `llm`, `retention`, `session_store`, `skills_manager`, `stale_locks`, `tools`, `ui`, `workspace` | —（程序顶层入口） |
+| **M1** | `main.py` | 949 | CLI 入口、参数解析、REPL 主循环与 `/` 斜杠命令路由 | `colors`, `core`, `input_layer`, `interaction_mode`, `llm`, `retention`, `session_store`, `skills_manager`, `stale_locks`, `tools`, `ui`, `workspace` | —（程序顶层入口） |
 | **M1** | `input_layer.py` | 760 | `prompt_toolkit`/`stdin` 输入、大粘贴落盘、文件拖入与图片探测 | `colors`, `llm` | `core`, `main` |
 | **M1** | `input_source.py` | 149 | 异步打断源抽象（`ListenerSource` / `QueueSource`）与 `/p` 解析 | 无内部依赖 | `core` |
 | **M1** | `ui.py` | 589 | 线程安全输出、清屏序列过滤、`Plain`/`Line`/`Silent` 渲染与追踪 | `colors` | `core`, `main`, `stale_locks`, `tools.read_file`, `tools.terminal`, `tools.write_file` |
 | **M1** | `colors.py` | 135 | 24-bit ANSI 调色常量与 `readline` `\001/\002` 宽字符包裹 | 无内部依赖 | `core`, `input_layer`, `main`, `tools.read_file`, `tools.terminal`, `tools.write_file`, `ui` |
-| **M2** | `core.py` | 2520 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
+| **M2** | `core.py` | 2526 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
 | **M2** | `prompt.py` | 269 | 跨轮恒定静态 System Prompt 模板与 `_describe_os()` | `llm` | `core` |
 | **M2** | `llm.py` | 393 | OpenAI 兼容 `LLMClient`、上下文窗口映射与缓存/本地端点判定 | 无内部依赖 | `compressor`, `core`, `input_layer`, `lessons`, `main`, `prompt`, `self_improve` |
 | **M2** | `turn_context.py` | 596 | `_plan` 文件语法/判据解析与本轮客观变更/执行账本 | `workspace` | `core`, `tools.read_file`, `tools.write_file` |
 | **M2** | `interaction_mode.py` | 132 | Mode A（标注不阻塞）/ Mode B（阻塞询问）状态管理与订阅广播 | 无内部依赖 | `core`, `main` |
 | **M3** | `tool_guardrails.py` | 333 | 工具调用参数签名归一化、重复/连错统计与观察者引导报告 | `lessons` | `core` |
 | **M3** | `arg_guard.py` | 287 | 工具参数 JSON 截断探测、草稿落盘 `garage/_partial_*` 与续写提醒 | `workspace` | `core` |
-| **M4** | `session_store.py` | 1644 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
+| **M4** | `session_store.py` | 1653 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
 | **M4** | `compressor.py` | 431 | `ContextCompressor`：L1 工具结果折叠与 L2 LLM 滚动摘要 | `llm` | `core` |
-| **M4** | `text_tokenize.py` | 98 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
+| **M4** | `text_tokenize.py` | 185 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
 | **M4** | `stale_locks.py` | 132 | 跨平台进程存活探测（`os.kill`/WinAPI）与过期会话锁清理 | `ui` | `main` |
 | **M4** | `retention.py` | 211 | 会话保留期限/上限规划、JSONL 归档导出与过期清理 | 无内部依赖 | `main` |
 | **M4** | `legacy_images.py` | 184 | 历史库内嵌 `data:image` base64 导出落盘与路径改写迁移 | 无内部依赖 | —（独立维护脚本） |
@@ -238,7 +238,7 @@ sequenceDiagram
 
 | 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
 |---|---|---|
-| `main.py` | CLI 参数解析与斜杠命令路由 | 启动先清死锁再建 Agent；命令分发后统一在 `finally` 释放会话锁并清理临时文件。会动数据的命令走"计划 → 注入 `confirm` → 执行"三段式（`run_archive_command` 是范例：`confirm` 由参数传入，逻辑可测）。 |
+| `main.py` | CLI 参数解析与斜杠命令路由 | 启动先清死锁再建 Agent；命令分发后统一在 `finally` 释放会话锁并清理临时文件。会动数据的命令走"计划 → 注入 `confirm` → 执行"三段式（`run_archive_command` 是范例：`confirm` 由参数传入，逻辑可测）。**两段内联逻辑已提到模块级**（它们是 `main.py` 里唯一碰协议不变量的地方）：`tool_block_indices(history, idx)` —— 按 `tool_calls` 整组增删（只删一半会留孤儿 → 400）；`delete_session_command(agent, session_id)` —— 删当前会话必须先 `delete_session` 再 `reset`。 |
 | `input_layer.py` | 输入后端、大段粘贴与拖拽识别 | `PASTE_CHAR_THRESHOLD=2000` 转存 `_paste/`；`INLINE_RATIO=0.15` 控制内联 vs 工具读取建议。 |
 | `input_source.py` | 异步打断信号来源抽象 | `INTERRUPT_PREFIXES=('/p', '、p', '／p', '＼p', '。p')`；`ListenerSource` / `QueueSource` 屏蔽运行与测试差异。 |
 | `ui.py` | 线程安全输出、渲染后端与追踪 | `Message` 事件模型；模块级锁 + `_CLEAR_SEQS` 过滤；`DUMMY_OUTPUT_TRACE=1` 记录追踪。 |
@@ -265,9 +265,9 @@ sequenceDiagram
 
 | 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
 |---|---|---|
-| `session_store.py` | SQLite Schema、FTS5 路由与配对自愈 | 6 主表 + `fts_en`/`fts_zh`；混合检索拆段、回表还原无空格原文（`message` 限定 `session_id` + `sequence`）；`repair_tool_pairing()` 幂等修复。 |
+| `session_store.py` | SQLite Schema、FTS5 路由与配对自愈 | 6 主表 + `fts_en`/`fts_zh`；混合检索拆段、回表还原无空格原文（`message` 限定 `session_id` + `sequence`）；`repair_tool_pairing()` 幂等修复。**英文片段同时查两张表**：`fts_en` 存原文（精确短语）、`fts_zh` 存 dual 输出（驼峰子词），并集去重。 |
 | `compressor.py` | 两级压缩策略（L1 折叠 + L2 摘要） | 阈值 `0.7 * window_tokens`；L1 保护最近 `6` 轮并截留头 `200` + 尾 `100` 字归档原文；L2 失败重试 `1` 次、连续 `3` 次熔断。 |
-| `text_tokenize.py` | 中文分词后端与无库降级 | `@lru_cache` 加速 `jieba` 分词；缺库时 `tokenize()` 原样返回不报错。 |
+| `text_tokenize.py` | 中文分词 + 英文标识符 dual 输出 | `@lru_cache` 加速 `jieba` 分词；缺库时 `tokenize()` 原样返回不报错。英文段输出「原文 + 驼峰拆开副本」（`HiberbootEnabled Hiberboot Enabled`）—— porter 切不开驼峰，原文保住完整标识符、副本让子词可查（子词 R@5 0.373→0.700）；`split_identifier()` 只拆驼峰两条规则（`([a-z])([A-Z])` 与 `([A-Z]+)([A-Z][a-z])`），**数字不拆**（拆了 `YL-R1B` 会成 `YL-R 1 B`）。 |
 | `stale_locks.py` | 跨平台进程存活探测与清理 | `_GRACE_SECONDS=60` 保护期内不删新锁。 |
 | `retention.py` | 冷会话归档导出与过期清理 | `RETENTION_DAYS=180`、`MAX_SESSIONS=500`、`ARCHIVE_DAYS=30`；默认 `apply=False` dry-run。 |
 | `legacy_images.py` | 历史内嵌 base64 图片导出迁移 | 导出至 `_img/` 并改写 `messages.payload` 引用；默认 dry-run。 |

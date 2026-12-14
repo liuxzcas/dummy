@@ -1,6 +1,6 @@
 # Dummy Agent 系统需求规格说明书（System Requirements Specification）
 
-> **文档基线**：`main`（`568e7a6`，2026-12-09 更新后基线）  
+> **文档基线**：`main`（`3247cad`，2026-12-14 更新后基线）  
 > **适用范围**：单机多平台（主开发与验证平台为 Windows 11 + Git Bash，兼容 Linux/macOS）个人助理型 AI Agent 系统。  
 > **关联文档**：[设计总文档](./design-zh.html) · [模块指南（MG）](./module-guide.md) · [模块接口规格（MIS）](./module-interface-specification.md)
 
@@ -38,7 +38,9 @@ Dummy Agent 旨在实现一个兼具**工程教学透明度**与**日常可用�
 - **FR-1.1 同步对话循环**：接收用户输入后，按固定前缀稳定顺序组装 system prompt，驱动多轮 `LLM -> tool_calls -> tool -> LLM` 循环直至模型产出最终文本或达到轮次预算上限。
 - **FR-1.2 历史结构单点收口**：在异常退出、中断、崩溃恢复时，通过纯函数 `repair_tool_pairing()` 与 `close_interrupted_tool_sequence()` 保证发往 LLM 的历史严格满足 OpenAI tool_calls 配对协议。
 - **FR-1.3 中断语义**：支持运行期输入 `/p` 与 `Ctrl+C` 中断当前工具循环；已完成的工具结果必须保留并附带中断旁注，未执行的工具不得产生副作用。
-- **FR-1.4 自律模式（Autopilot）**：开启 `/autopilot` 时跳过常规确认门，但保留轮末工作区变更汇报与 `/p` 急停能力。
+- **FR-1.4 自律模式（Autopilot）**：以启动参数 `--autopilot` 开启时跳过常规确认门，但保留轮末工作区变更汇报与 `/p` 急停能力。
+- **FR-1.5 输出截断防护**：当 LLM 响应的 `finish_reason ∈ {length, max_tokens}`（撞到输出上限被截断）时，**整批 `tool_calls` 均不执行** —— 响应级信号证明不了切在哪条参数里，按最保守处理：每条 `tool_call` 补一条 `tool` 消息（配对必须完整，否则下次请求 400）并 `continue`；纯文本截断时跳过记忆抽取。`arg_guard` 的**白名单只控「是否落证据文件」，不控「是否拦」**（`terminal` 原来被白名单整行挡掉、从未受保护）。
+  - 〔2026-12-14〕新增本条。此前 SRS 完全没有输出截断需求。
 
 ### FR-2 工具系统与安全边界
 - **FR-2.1 工具注册与分发**：统一注册表管理 6 个生产工具（`terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract`）及 1 个占位工具（`screenshot`）；统一完成参数校验、超长截断告警（`arg_guard`）、结果字符串化与超时脱身（`shutdown(wait=False)` 不死等卡死线程）。
@@ -52,10 +54,12 @@ Dummy Agent 旨在实现一个兼具**工程教学透明度**与**日常可用�
 ### FR-3 上下文压缩与会话持久化
 - **FR-3.1 两级压缩（L1/L2）**：工具输出超长时触发 L1 折叠并将完整原文归档至 `tool_result_archive`；历史 token 逼近模型窗口阈值时触发 L2 LLM 增量摘要，保留近期窗口原文并记录压缩事件日志。
 - **FR-3.2 多进程安全存储**：SQLite 写操作使用 `BEGIN IMMEDIATE` 与 `busy_timeout`，提供按进程标识的会话锁与启动期遗留锁清理（`stale_locks.py`）。
-- **FR-3.3 生命周期归档（模块已就绪，CLI 接入待排期）**：`retention.py` 提供按时长与体积规划、导出归档及清理过期归档能力。
+- **FR-3.3 生命周期归档**：`retention.py` 提供按时长与体积规划、导出归档及清理过期归档能力；`/archive`（预览）/ `/archive apply`（确认后执行）命令接入。
+  - 〔2026-12-14〕原文写「CLI 接入待排期」—— 已接（`main.py` 的 `/archive` 命令）。
 
 ### FR-4 全文检索与跨会话记忆
 - **FR-4.1 双表全文检索（FTS5）**：`fts_en` 使用 `porter` 词干索引英文与标识符；`fts_zh` 使用 `jieba` 词级分词（`text_tokenize.py`）配合 `porter` 索引中文，并在返回 snippet 时按非空格字符偏移回表（限定 `session_id`）还原无分词空格原文。
+  - 〔2026-12-14〕**英文标识符 dual 输出**：`tokenize()` 对英文段同时输出「原文 + 驼峰拆开副本」（`HiberbootEnabled Hiberboot Enabled`）—— `porter` 分词器只把非字母数字当分隔符，下划线/连字符能切（`read_file` / `YL-R1B` 本就能子词查），**驼峰切不开**（`HiberbootEnabled` 整体一个 token）。`search()` 的英文片段因此**两张表都查**（`fts_en` 原文保精确短语、`fts_zh` 存 dual 补子词），并集去重。实测子词 R@5 0.373 → 0.700，完整标识符不退化（0.893 → 0.897）。**数字不拆**（拆了 `YL-R1B` 会成 `YL-R 1 B`）。
 - **FR-4.2 增量同步与自愈**：`save_history`、`archive_tool_results`、记忆与教训 CRUD 在同事务内增量更新 FTS 与源表行数快照，进程首次检索校验一致性并在异常时全量重建；符号或非法语法查询安全降级返回空列表。
 - **FR-4.3 跨会话记忆注入**：对话结束旁路抽取事实（带 `user_said` / `model_inferred` / `unknown` 来源标记）并去重/冲突更新；每轮注入经三道闸门（相关性 / 结构化置信度 / 近似重复）与字符预算上限筛选，记忆未命中时以历史消息 FTS 检索兜底。
 
@@ -70,7 +74,9 @@ Dummy Agent 旨在实现一个兼具**工程教学透明度**与**日常可用�
 - **FR-6.3 输入输出分层**：`input_layer` 支持多行粘贴、文件拖入探测与 `prompt_toolkit` / 标准输入降级；`UI` 通过 `PlainRenderer` / `LineRenderer` / `SilentRenderer` 与终端配色模块实现线程安全渲染与测试静默捕获。
 
 ### FR-7 CLI 命令与可观测性
-- **FR-7.1 交互指令**：支持 `/help`、`/sessions [del <id>]`、`/resume [id]`、`/search <query>`、`/memories`、`/lessons`、`/skills`、`/improve`、`/workspace`、`/mode a|b`、`/autopilot`、`/usage`、`/clear` 等。
+- **FR-7.1 交互指令**：支持 `/help`、`/sessions [del <id>]`、`/resume [id]`、`/reset`、`/history [del <n>]`、`/search <query>`、`/memories`、`/lessons`、`/skills`、`/tools`、`/improve`、`/workspace`、`/mode a|b`、`/archive [apply]` 与 `/quit`（`/exit` `/q` 别名）。（`--autopilot` 是启动参数不是命令。）
+  - 〔2026-12-14〕删掉原文列出的 `/autopilot`、`/usage`、`/clear` —— 三者都不是斜杠命令（`--autopilot` 是 `sys.argv` 启动参数）；并补上 `/archive`、`/history`、`/tools`、`/reset` 四个实际存在的。
+  - 〔2026-12-14〕`/archive` 走「计划 → 确认 → 执行」三段式：`/archive` 只出计划（dry-run），`/archive apply` 才执行且必须先经 `y/N` 确认。修复前 `apply` 在确认**之前**就执行了（纯函数从 `user_input` 里自己猜出 `"apply"`），选 N 时提示「什么都没改」是假话。
 - **FR-7.2 可观测输出**：统计并展示输入 token、Prompt Cache 命中 token、输出 token、轮次与压缩/改进 JSONL 日志。
 
 ---

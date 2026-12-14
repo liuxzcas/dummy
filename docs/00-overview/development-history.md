@@ -485,6 +485,90 @@ review 抓出的三个 bug**。
 **benchmark**：测试 1007 → 1128 条，改动期间"全绿"的测试对这几个 bug
 **一条都没抓住** —— 这也是那份复盘的由来。
 
+### 12-14 晚：P1 收尾（内联抽取）+ 第二轮 review 修复 + 英文标识符 dual
+
+`pending-designs` 第一批做完，接着按「P1 目标」收尾，然后又被 review 抓出两个问题，
+最后是 `text_tokenize` 的英文 dual。
+
+**P1-1 garage 瘦身（1.4 GB → 48 MB）**
+
+删了三个旧库备份——先核实了内容与当前库**零重叠**（旧库是 11 月「游戏存档」时期的
+数据，146 条记忆，与当前 37 条内容前 30 字无一重复）。其中一个
+`corrupted_20261201` 实测已是 SQLite malformed、打不开。
+剩下的 48 MB 是 `_img` 23M / `cw` 9.7M 等正常工作产物。
+
+**P1-2 抽两段内联逻辑（`9101996`）**
+
+`architecture-review` §3 说"main.py 里真正的复杂度不在扁平 if 链，而在两段内联逻辑"：
+
+| 原来 | 现在 | 签名 |
+|---|---|---|
+| `_mark_tool_block`（嵌套在 REPL 里） | `tool_block_indices` | `(history, idx) -> set[int]` |
+| `/sessions del` 内联分支 | `delete_session_command` | `(agent, session_id) -> list[str]` |
+
+两个关键点写进 docstring：**整组增删**（删 tool 响应要连带父 `assistant(tool_calls)`
+和全部兄弟，只删一半会让剩下的成孤儿 → API 400）、**删除顺序**（先 `delete_session`
+再 `reset`，反过来拿不到 `current_session_id`）。测试 16 条，变异 4/4。
+`P1-3`（拆 `core.py`）按要求**往后放**。
+
+**第二轮 review 抓出的两个 bug + 两个小清理（`583f3dd` / `18074f0`）**
+
+| bug | 修法 |
+|---|---|
+| `/archive apply` **在确认前就执行了** —— 纯函数自己从 `user_input` 猜出 `"apply"`，主循环第一次调用就真执行，之后才问 y/N；选 N 说「什么都没改」是假话（实测会话 1→0） | 去掉文本推断；提成 `run_archive_command(agent, user_input, confirm)` 三段式，`confirm` 注入 |
+| 截断升级建议是**死代码** —— `_truncation_streak` 只在 `guard()` 递增，而 `finish_reason` 拦截在 `core.py:902` 就 `continue` | 抽 `arg_guard.note_truncation()` 共用递增点；`chat()` 开头 `reset_streak()`（"连续"只在同一场对话有意义） |
+
+两个小清理：`_truncation_block_message` 删掉 `streak=None` 时读私有全局的兜底
+（让"递增只走 `note_truncation()`"这条不变量没有例外口子）；`/archive apply`
+的 `plan()` 从 3 次降到 2 次（`plan` 参数复用），顺带修掉"计划块打印两遍"和
+"`/archive apply` 时仍说'这是预览'"两处文案。
+
+**这两个 bug 的共性**：测试都在**证明功能生效**，而不是证伪。已写进
+`test-blind-spots.md` 新增的「五之二」节。
+
+**英文标识符 dual（`3247cad`）—— 解决了"驼峰子词查不到"**
+
+问题：porter 分词器只把非字母数字当分隔符 —— 下划线/连字符能切
+（`read_file` / `YL-R1B` 本就能子词查），**驼峰不能**：`HiberbootEnabled`
+整体是一个 token（`hiberbooten`），查 `Hiberboot` / `Enabled` 都是 0 条。
+
+调研业界：GitHub 代码搜索 / Sourcegraph(Zoekt) 用 **trigram 索引**，不拆标识符。
+但 dummy 12-07 刚因"中文 2 字词 trigram 搜不到（0% 命中）"从 trigram 换成 jieba，
+不能换回去 → 走「**词级 + dual**」这条（业界 openclaw #172093 讨论过的双索引思路）。
+
+三个候选方案实测（Python 标准库 167 文件 / 13 万行，自动生成 217 个子词查询）：
+
+| 方案 | 子词 R@5 | 完整标识符 R@5 |
+|---|---|---|
+| 现状 porter | 0.373 | 0.893 |
+| split_all | 0.755 | **0.750** ⚠️ 完整查询被打坏 |
+| **dual（原文+拆开都写）** | **0.700** | **0.897** |
+| trigram 双索引 | 0.567 | 0.893 |
+
+→ 选 **dual**：HiberbootEnabled → `HiberbootEnabled Hiberboot Enabled`
+（原文保完整标识符、拆开让子词可查）。耗时实测：查询无差别（亚毫秒），
+建索引大规模 2.6×、体积 2.07×——但 dummy 的 37 条记忆库 0.02s→0.01s，无感。
+
+实现要点两处：
+- `text_tokenize.py` 新增 `split_identifier()`，只拆**驼峰**两条规则
+  （`([a-z])([A-Z])` 与 `([A-Z]+)([A-Z][a-z])`）。
+  **第一版还加了数字边界规则，实测砍掉** —— 它把 `YL-R1B` 切成 `YL-R 1 B`、
+  把 `R1B` 切成 `R 1 B`（`[a-z0-9]` 把数字当成小写）。标准库 583 个含数字
+  标识符里 65% 数字在中间（`BOM_UTF16` / `AF_INET6` / `BININT1` / `ROS2`），
+  拆了只产生无意义的单字 token。
+- `session_store.py` 的 `search()` 英文片段**现在也查 `fts_zh`** ——
+  `fts_en` 存原文（精确短语），`fts_zh` 存 dual 输出（子词），两张都查并集去重。
+  不补这一步，dual 输出躺在 `fts_zh` 里但英文查询从不看它。
+
+索引已重建（4.02s）。重建后 `Hiberboot`/`Enabled`/`Effective`/`State`/`Target`
+全部命中，中文查询不退化。测试 +15 条，变异 3/3。
+
+**这一轮的 benchmark**：测试 1128 → 1164 条。
+
+**文档同步**：作者本人给 MG/MIS 补了**模块数据流 Block Diagram + Session 时序图 +
+36 模块双向依赖矩阵**，我修正了其中 3 处与实际代码不符的 `finish_reason` 描述
+（还是旧路径：`finish_reason=="length"` 才调 `arg_guard.guard()`）和 9 处过时行数。
+
 ---
 
 ## 贯穿全程的几条主线
@@ -539,12 +623,12 @@ Phase 3 起:    每个 Step 有独立验证报告
 ## 当前状态（2026-12-14）
 
 ```
-提交:      253 个
-代码:      ~14,460 行 Python(顶层 + tools,不含测试)
-测试:      1128 条(1127 passed / 1 xfailed)
+提交:      257 个
+代码:      ~14,637 行 Python(顶层 + tools,不含测试)
+测试:      1165 条(1164 passed / 1 xfailed)
 工具:      6 个(terminal / read_file / write_file / web_search / web_extract / read_image)
 分支:      main,已与 origin/main 同步
-测试耗时:  串行 ~125s / 并行 8 worker ~52s
+测试耗时:  串行 ~140s / 并行 8 worker ~52s
 ```
 
 **最近完成（12-10 ~ 12-14，按 pending-designs 第一批推进）**：
@@ -565,6 +649,12 @@ Phase 3 起:    每个 Step 有独立验证报告
   1111 条测试为什么没抓住关键 bug（四个盲区面 + 六条用例设计启发）
 - **文档同步（12-14）**：module-guide 补数据流框图与 Session 时序图（作者撰写），
   修正其中 3 处与实际代码不符的 `finish_reason` 描述 + 9 处过时行数
+- **P1 收尾（12-14 晚）**：`garage` 1.4 GB → 48 MB（三个旧库备份与当前库零重叠）；
+  抽 `tool_block_indices` / `delete_session_command` 两段内联逻辑（16 条测试，变异 4/4）；
+  `_truncation_block_message` 删掉读私有全局的兜底；`/archive apply` 的 `plan()` 3→2 次
+- **英文标识符 dual（12-14 晚）**：`text_tokenize` 新增 `split_identifier()`，
+  驼峰标识符输出「原文 + 拆开副本」（`HiberbootEnabled Hiberboot Enabled`）；
+  `search()` 英文片段也查 `fts_zh`。子词 R@5 0.373 → 0.700，完整标识符不退化
 
 **在此之前**：
 - **P0 全部收口（12-08）**：两套独立实现对比后取长补短，五项全落地——

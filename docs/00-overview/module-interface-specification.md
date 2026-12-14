@@ -135,8 +135,9 @@ stateDiagram-v2
 | `looks_truncated` | `(raw: str) -> bool` | 检查原始工具参数 JSON 串括号平衡与未闭合引号，识别 `max_tokens` 截断。 |
 | `save_partial` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None) -> str \| None` | 针对 `TOOLS_WITH_PARTIAL={'write_file'}` 提取正文草稿（跳过 `EDGE=200` 边界防误截）存至 `garage/_partial_*.txt`，上限 `MAX_PARTIALS=20` 份并滚动清理旧文件。 |
 | `truncation_message` | `(tool_name: str, raw: str, partial_path: str \| None, missing: list[str] \| None = None, streak: int = 1) -> str` | 构造可恢复引导消息；连续截断 `streak >= REPEAT_HINT_THRESHOLD(2)` 时升级强提示要求分段写入。 |
-| `guard` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None, parse_strategy: str \| None = None) -> str \| None` | 仅当判定截断时落盘草稿并返回引导消息；非截断返回 `None`。**〔2026-12-12〕`parse_strategy` 为 `"json"`/`"json5"` 时直接返回 `None`** —— 解析已成功即结构完整，不再用 `looks_truncated()` 启发式；只有 `"regex"`（正则兜底）或未传（`None`，兼容旧调用）才走启发式判定。 |
-| `reset_streak` | `() -> None` | 清零连续截断计数器（每轮或成功调用后调用）。 |
+| `guard` | `(tool_name: str, raw: str, parsed: dict \| None, missing: list[str] \| None = None, parse_strategy: str \| None = None) -> str \| None` | 仅当判定截断时返回引导消息；非截断返回 `None`。**〔2026-12-12〕`parse_strategy` 为 `"json"`/`"json5"` 时直接返回 `None`** —— 解析已成功即结构完整，不再用 `looks_truncated()` 启发式；只有 `"regex"`（正则兜底）或未传（`None`，兼容旧调用）才走启发式判定。**〔2026-12-13〕白名单已解耦**：**是否拦**对所有工具生效（`terminal` 原来被白名单整行挡掉、从未受保护）；**是否落证据文件**才看 `TOOLS_WITH_PARTIAL`。 |
+| `note_truncation` | `() -> int` | 递增并返回连续截断计数。**唯一递增入口** —— `guard()` 与 `core.py` 的 `finish_reason` 拦截分支共用它。 |
+| `reset_streak` | `() -> None` | 清零连续截断计数器（`chat()` 每轮开头 + 工具成功调用后）。 |
 
 ---
 
@@ -201,7 +202,8 @@ stateDiagram-v2
 | `ContextCompressor.register_success` / `register_failure` | `(self) -> None` | 记录摘要成功清零失败数，或连续失败达 `max_consecutive_failures(3)` 时触发熔断。 |
 | `strip_meta` | `(history: list[dict]) -> list[dict]` | 剥离压缩器注入的内部元数据字段，确保消息列表可直接发往 OpenAI API。 |
 | `text_tokenize.available` | `() -> bool` | 探测当前环境是否已成功加载 `jieba`。 |
-| `text_tokenize.tokenize` | `(text: str) -> str` | `@lru_cache` 加速中文词级切分；无 `jieba` 时原样返回不报错。 |
+| `text_tokenize.tokenize` | `(text: str) -> str` | `@lru_cache` 加速中文词级切分；无 `jieba` 时原样返回不报错。英文段输出 **dual**：原文 + 驼峰拆开副本（`HiberbootEnabled Hiberboot Enabled`）—— `fts_en` 存原文（精确短语）、`fts_zh` 存 dual（子词），两张都查。 |
+| `text_tokenize.split_identifier` | `(ident: str) -> list[str]` | 按驼峰边界拆标识符（两条规则：`([a-z])([A-Z])` 与 `([A-Z]+)([A-Z][a-z])`）。**数字不拆** —— 拆了 `YL-R1B` 会成 `YL-R 1 B`；标准库 583 个含数字标识符里 65% 数字在中间。 |
 | `text_tokenize.add_word` | `(word: str, freq: int \| None = None) -> bool` | 动态向分词词典注册领域新词。 |
 | `stale_locks.is_alive` | `(owner: str) -> bool` | 解析 `owner` 中的主机名与 PID，跨平台探测持有进程是否存活。 |
 | `stale_locks.clean_stale_locks` | `(store, verbose: bool = False) -> list[dict]` | 扫描过期超过 `_GRACE_SECONDS=60` 且进程已退出的会话锁并清理，返回清理报告列表。 |
