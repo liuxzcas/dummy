@@ -912,6 +912,24 @@ class DummyAgent:
                     # 那是私有变量,两处各加会迟早双计数
                     # (同一响应既跑了 guard() 又跑了拦截的情况)。
                     _streak = arg_guard.note_truncation()
+                    # ============ 证据落盘(2026-12-15) ============
+                    # 原来这条分支**连残骸都不存** —— 直接 continue,模型只看到
+                    # 「都没有执行」四个字。而走 arg_guard.guard() 的另一条路
+                    # (解析走正则兜底 + looks_truncated)是会存 garage/_partials/
+                    # 并给断点尾部的。两条路不对称:被 finish_reason 拦下的那条
+                    # 消息量通常更大(content 型参数,截断就发生在这里)。
+                    # 实测依据:12-03 唯一一次真实截断(write_file 11733 字符)
+                    # 当时走的是 guard 路径,模型看到断点后自己改成分段写成功了;
+                    # 若走这条分支,模型什么都看不到。
+                    # 只对写内容型参数的工具落盘(TOOLS_WITH_PARTIAL),因为那份
+                    # 证据是给"续写"用的 —— terminal 的参数没有续写一说。
+                    _partials: dict[str, str | None] = {}
+                    for _tc in response_message.tool_calls:
+                        _name = getattr(getattr(_tc, "function", None), "name", None)
+                        _raw = getattr(getattr(_tc, "function", None), "arguments", None) or ""
+                        _partials[_tc.id] = (
+                            arg_guard.save_partial(_name, _raw, None)
+                            if _name and _raw else None)
                     _trunc_msg = self._truncation_block_message(
                         response_message.tool_calls,
                         getattr(self.llm, "last_finish_reason", None),
@@ -920,7 +938,7 @@ class DummyAgent:
                         self.history.append({
                             "role": "tool",
                             "tool_call_id": _tc.id,
-                            "content": _trunc_msg,
+                            "content": self._add_partial_note(_trunc_msg, _partials.get(_tc.id)),
                         })
                     self._persist_history()
                     ui.raw(f"  {paint('✂️ 响应被截断', YELLOW)}: "
@@ -1475,6 +1493,27 @@ class DummyAgent:
                 "  拆成多次调用、改用脚本生成、减少同一行里的引号层数。",
             ])
         return "\n".join(lines)
+
+    def _add_partial_note(self, msg: str, partial_path: str | None) -> str:
+        """把「证据落在哪」这行追加到截断提示后面(2026-12-15)。
+
+        partial_path 为 None(非白名单工具 / 落盘失败)时不加这行 ——
+        terminal 这类工具的参数没得续写,落盘没价值(见 TOOLS_WITH_PARTIAL 说明)。
+
+        措辞只陈述事实(路径 + 文件里有断点尾部),不替模型决定怎么办。
+        """
+        if not partial_path:
+            return msg
+        try:
+            rel = os.path.relpath(partial_path, os.getcwd()).replace("\\", "/")
+        except ValueError:          # 跨盘符时 relpath 抛 ValueError
+            rel = partial_path
+        return "\n".join([
+            msg,
+            "",
+            f"  已把这次响应的原始参数存到: {rel}",
+            "  （里面有断点尾部,可以 read_file 看清断在哪 —— 是否续写由你判断）",
+        ])
 
     def _backfill_pending_tool_calls(self, tool_calls) -> int:
         """给"已声明但未执行"的 tool_calls 补占位 tool 消息。

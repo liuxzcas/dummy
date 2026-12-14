@@ -52,6 +52,8 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 
 | 可先做 | 为什么不受影响 |
 |---|---|
+| **§1.9 输出截断接 `save_partial`（半天）** | 只动 `core.py:909` 那个分支 + `arg_guard`，与 core 拆分无关 |
+| **§1.10 `edit_file` 工具（1~2 天）** | 新文件 `tools/edit_file.py` + 注册，不碰 core |
 | §1.4 POSIX 打断（`input_source.py` 加 termios/select） | 只动 `input_source.py`，与 core 无关 |
 | §1.6 的六条小项 | 各自在自己模块里（`screenshot.py` / 临时产物 / 压缩器） |
 | §1.2 工具结果结构化 | 改的是 `tools.registry` 的返回值契约 —— 拆 core 反而会让接口更容易变，现在做也行（但面大） |
@@ -132,6 +134,52 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 
 ---
 
+### 1.9 输出截断：把 `last_truncated` 分支接上 `save_partial`（半天）
+
+**为什么**：`finish_reason ∈ {length, max_tokens}` 的拦截走 `core.py:909` 的独立分支
+**直接 `continue`** —— **它从不调 `arg_guard.guard()`，也不调 `save_partial`**。
+所以参数被截断时**连残骸都不存**（`grep save_partial core.py` 零命中），
+模型只看到「都没有执行」四个字，看不到断在哪。
+
+**与 `arg_guard.guard()` 的对比**：guard 路径（解析走正则兜底 + looks_truncated）
+`存 garage/_partials/` 并给断点尾部；`last_truncated` 路径**什么都没有**。
+这是 12-13 引入的缺口（当时 streak 修了、证据没修）。
+
+**改法**：在 909 分支里对每条 tool_call 调 `arg_guard.save_partial()`，
+把证据落到 `garage/_partials/`，在 `_truncation_block_message` 里加一行「证据在 <路径>」。
+
+**实测依据**：12-03 唯一一次真实截断（write_file，11,733 字符）时，
+`arg_guard.guard()` 那次**有**存 `_partials`（模型看到提示后改成分段写、成功）；
+若那条走的是 last_truncated 分支，模型就什么都看不到了。
+
+**出典**：`90-research/output-truncation-survey.md`（12-14 调研）+ 12-15 核实。
+
+---
+
+### 1.10 `edit_file` 工具（你的 P0，1~2 天）
+
+**为什么**：**从源头减重**。`write_file(mode="line")` 要数绝对行号，模型不擅长；
+`write_file(overwrite)` 整文件重写又容易撞输出上限（12-03 那条 11,733 字符就是它）。
+`edit_file(old_str, new_str)` 只传两小段 —— 把「改几行」从「重写整个文件」变成「两个小串」。
+
+**设计要点**（`output-truncation-survey.md` §5 P0）：
+· `old_str` 必须在目标文件中**唯一匹配**（不唯一或找不到时如实返回上下文错误，不替模型猜位置）
+· 在 `prompt.py` 里写明：改已有文件一律优先 `edit_file`；`write_file(overwrite)` 只用于新建或小文件
+· 顺带把 §5 P1（禁止 heredoc 写大文件）并入 —— 不单独立项
+
+**实测依据**：12-03 那个案例里，模型**看到截断提示后自己就改成了分段 append**（成功）——
+说明它愿意分段写、也知道该用，只是 `mode="line"` 要数行号它做不到。
+
+**出典**：`90-research/output-truncation-survey.md` §3.1 / §5 P0。
+
+**不做**：`output-truncation-survey.md` §5 的 P3（Schema 参数排布）—— 依据不成立。
+12-01 的 14,035 字符 write_file 是 `content` 在前，12-03 被截断那条是 `path` 在前，
+**同一模型参数顺序不稳定**；3 个 `_partials` 里 `missing_keys` 全为空（path 没丢过）。
+
+---
+
+---
+
 ## 2. 已完成（别重复做）
 
 `pending-designs` 的 16 条里，**7 条已做完**（核实到 12-14 晚）：
@@ -192,6 +240,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 | 架构预警线 | `architecture-review.md`（08-21 老文档，有 12-09/12-13 更新标注） |
 | 我做的东西到底能干什么 | `现状说明.md`（白话版，只给作者自己看） |
 | 已经走过的路 | `docs/00-overview/development-history.md`（全文主线） |
+| 输出截断的方案 | `90-research/output-truncation-survey.md`（12-14 调研，§5 四个优先级） |
 
 ---
 

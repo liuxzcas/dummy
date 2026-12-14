@@ -434,3 +434,82 @@ class TestStubFidelity:
         llm._refresh_truncation()
         assert llm.last_finish_reason in llm_mod.TRUNCATION_FINISH_REASONS
 
+class TestPartialSavedOnTruncation:
+    """截断时把原始参数落盘到 garage/_partials/(2026-12-15 加)。
+
+    ============ 为什么需要 ============
+    `finish_reason ∈ {length, max_tokens}` 的拦截走 core.py 的独立分支,
+    **原来直接 continue —— 连残骸都不存**。而走 arg_guard.guard() 的
+    另一条路(解析走正则兜底)是会存 garage/_partials/ 的。
+    两条路不对称。
+
+    实测依据:12-03 唯一一次真实截断(write_file 11733 字符)当时走的是
+    guard 路径,模型看到断点后自己改成分段写、成功了;若走这条分支,
+    模型什么都看不到。
+    """
+
+    def _setup(self, tmp_path, monkeypatch):
+        """把 garage 指到 tmp_path,避免污染真实 garage/_partials。
+
+        ★ 必须 patch `ensure()` 而不是 `GARAGE_DIR` ——
+          conftest 的 autouse fixture `_isolate_plan_file` 已经
+          `monkeypatch.setattr(workspace, "ensure", lambda: str(plan_tmp))`
+          (它同时 patch 了 ensure 和 GARAGE_DIR,但 `arg_guard._partial_dir()`
+          用的是 `workspace.ensure()`,所以只改 GARAGE_DIR 没用 ——
+          实测踩到:测试里 _partials 始终为空)。
+        """
+        import workspace
+        garage = tmp_path / "garage"
+        garage.mkdir()
+        monkeypatch.setattr(workspace, "ensure", lambda: str(garage))
+        monkeypatch.setattr(workspace, "GARAGE_DIR", str(garage))
+        return garage
+
+    def test_write_file_partial_saved(self, tmp_path, monkeypatch):
+        """**核心断言**:write_file 被截断 → 参数落盘,提示里有路径。"""
+        garage = self._setup(tmp_path, monkeypatch)
+        llm = ScriptedLLM([("write_file", {"path": "garage/_x.py",
+                                            "content": "x = 1\n" * 20})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+
+        files = list((garage / "_partials").glob("*.json"))
+        assert files, "截断时 write_file 的残缺参数没有落盘"
+        tool_msgs = [m for m in agent.history if m.get("role") == "tool"]
+        assert any("已把这次响应的原始参数存到" in m["content"] for m in tool_msgs), \
+            "tool 消息里没有告知证据路径"
+
+    def test_terminal_not_saved(self, tmp_path, monkeypatch):
+        """**反向**:terminal 不落盘 —— 它的参数没得续写(TOOLS_WITH_PARTIAL 只圈 write_file)。"""
+        garage = self._setup(tmp_path, monkeypatch)
+        llm = ScriptedLLM([("terminal", {"command": "echo X"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+
+        assert not list((garage / "_partials").glob("*.json")), \
+            "terminal 不该落 partial"
+        tool_msgs = [m for m in agent.history if m.get("role") == "tool"]
+        assert not any("已把这次响应的原始参数存到" in m["content"] for m in tool_msgs)
+
+    def test_partial_has_raw_head_tail(self, tmp_path, monkeypatch):
+        """落盘的文件里有 raw_head / raw_tail(模型靠它看断在哪)。"""
+        import json
+        garage = self._setup(tmp_path, monkeypatch)
+        llm = ScriptedLLM([("write_file", {"path": "garage/_x.py",
+                                            "content": "y = 2\n" * 20})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+
+        files = list((garage / "_partials").glob("*.json"))
+        d = json.load(open(files[0], encoding="utf-8"))
+        assert d.get("raw_head") and d.get("raw_tail")
+        assert d.get("tool") == "write_file"
+
+    def test_add_partial_note_none_returns_same(self):
+        """`_add_partial_note(msg, None)` → 原样返回(不追加任何行)。"""
+        agent = _make_agent(ScriptedLLM([]))
+        assert agent._add_partial_note("hi", None) == "hi"
+
