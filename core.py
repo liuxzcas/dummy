@@ -81,6 +81,7 @@ Agent：terminal("pip install flask") → LLM 看到成功
 import json
 import os
 import re
+import shutil
 import sys
 import datetime
 import threading
@@ -1973,7 +1974,6 @@ class DummyAgent:
             ui.raw("\n  已拒绝,不做修改。")
             return {"status": "rejected", "tool": tool_name}
         # 执行修改(受控区协议:检查 → 备份 → 修改 → 验证 → 回退)
-        import shutil
         for ch in proposal["changes"]:
             file_path = ch["file"]
             ok, reason = _is_allowed_file(file_path)
