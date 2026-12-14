@@ -46,18 +46,22 @@ from tools import create_default_registry  # noqa: E402
 
 
 def _make_agent(llm, truncate=None):
-    """造一个 agent;truncate 不为 None 时给替身挂上截断属性。
+    """造一个 agent;truncate=True 时让替身**每次调用都报截断**。
 
-    ============ 为什么要显式挂 ============
-    ScriptedLLM 是测试替身,不实现 last_truncated —— 生产代码用
-    getattr(..., False) 防御,等价于"没有截断信息"。要测截断路径,
-    必须显式把属性挂上去,模拟真实 LLMClient 的行为。
+    ============ 为什么用 truncate_every_call 而不是直接挂属性 ============
+    第一版是直接 `llm.last_truncated = True` —— 但真实 LLMClient 每次
+    chat() 都会覆盖这个属性,替身不覆盖就不是忠实的替身。结果测出
+    "截断提示出现两次"的假象(第二轮读到上一轮的 True)。
+
+    现在 ScriptedLLM 在 chat() 开头调 _refresh_truncation(),
+    truncate_every_call=True 时每次调用都报截断 —— 与"模型每次都撞上限"
+    的真实场景一致。
     """
     agent = core.DummyAgent(llm, install_fake_terminal(create_default_registry()))
     agent.tools.set_confirm_provider(lambda _p="": "y")
     if truncate is not None:
-        llm.last_truncated = truncate
-        llm.last_finish_reason = "length" if truncate else "stop"
+        llm.truncate_every_call = bool(truncate)
+        llm._refresh_truncation()
     return agent
 
 
@@ -298,3 +302,51 @@ class TestOutputLimitInPrompt:
                             lambda *_a, **_k: (_ for _ in ()).throw(ValueError("boom")))
         assert prompt._output_limit_note() == ""
         monkeypatch.setattr(inspect, "signature", real)
+class TestStubFidelity:
+    """测试替身必须与真实 LLMClient 行为一致(2026-12-14)。
+
+    ============ 为什么需要这组 ============
+    第一版 ScriptedLLM 不刷新 last_truncated —— 测"截断批次"时第二轮
+    仍读到上一次的 True,纯文本分支又触发一次提示。生产环境不会这样
+    (真实 client 每次 chat() 都覆盖这两个属性),所以是**替身失真**。
+
+    替身失真比 bug 更危险:它会让测试通过或失败都失去意义。
+    这组测试锁住"每次 chat() 都必须刷新"这条契约。
+    """
+
+    def test_every_chat_refreshes_truncation(self):
+        """**核心断言**:上一次报截断,下一次必须清掉。"""
+        llm = ScriptedLLM([("terminal", {"command": "echo A"})])
+        llm.truncate_every_call = True
+        llm._refresh_truncation()
+        assert llm.last_truncated is True
+
+        llm.truncate_every_call = False          # 下一次不再截断
+        llm.chat([{"role": "user", "content": "x"}], tools=[{"t": 1}])
+        assert llm.last_truncated is False, \
+            "chat() 没刷新截断状态 —— 替身与真实 client 行为不一致"
+
+    def test_bypass_call_also_refreshes(self):
+        """旁路调用(不带 tools)也必须刷新 —— 真实 client 不分主/旁路。"""
+        llm = ScriptedLLM([])
+        llm.truncate_every_call = True
+        llm._refresh_truncation()
+        assert llm.last_truncated is True
+
+        llm.truncate_every_call = False
+        llm.chat([{"role": "user", "content": "x"}])   # 不带 tools = 旁路
+        assert llm.last_truncated is False
+
+    def test_default_state_is_not_truncated(self):
+        """新建替身默认"没有截断信息" —— 等价于 provider 不返回该字段。"""
+        llm = ScriptedLLM([])
+        assert llm.last_truncated is False
+        assert llm.last_finish_reason is None
+
+    def test_truncate_every_call_reports_length(self):
+        """开启后 finish_reason 必须是集合里的值,不是随意字符串。"""
+        llm = ScriptedLLM([])
+        llm.truncate_every_call = True
+        llm._refresh_truncation()
+        assert llm.last_finish_reason in llm_mod.TRUNCATION_FINISH_REASONS
+

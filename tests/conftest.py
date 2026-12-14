@@ -74,15 +74,37 @@ class ScriptedLLM:
         self.bypass_text, self.raise_on_bypass = bypass_text, raise_on_bypass
         self.i = 0
         self.last_usage, self.last_reasoning = _Usage(), None
+        # 截断状态:与真实 LLMClient 一样,**每次 chat() 都刷新**。
+        # 默认 None/False 表示"provider 不返回 finish_reason",
+        # 消费方 getattr(..., False) 拿到 False,行为与真实 provider 一致。
+        # 设 truncate_every_call=True 时,每次调用都报"被截断"。
+        self.last_finish_reason: str | None = None
+        self.last_truncated: bool = False
+        self.truncate_every_call: bool = False
         self.main_calls = 0
         self.bypass_calls = 0
         self.seen_messages: list[list[dict]] = []
+
+    def _refresh_truncation(self) -> None:
+        """模拟真实 client 的 last_truncated 刷新。
+
+        ★ 为什么必须有(2026-12-14):原来替身不刷新,导致测"截断批次"
+        时第二轮仍然读到上一次的 True,纯文本分支又触发一次提示 ——
+        生产环境不会这样(每次 chat 都覆盖),但替身不刷新就不是忠实的替身。
+        """
+        if getattr(self, "truncate_every_call", False):
+            self.last_finish_reason = "length"
+            self.last_truncated = True
+        else:
+            self.last_finish_reason = None
+            self.last_truncated = False
 
     def get_model_name(self):
         return "fake"
 
     def chat(self, messages, tools=None, temperature=0.7, max_tokens=4096):
         self.seen_messages.append(list(messages))
+        self._refresh_truncation()         # 与真实 client 一致:每次调用都刷新
         if not tools:                      # 旁路调用
             self.bypass_calls += 1
             if self.raise_on_bypass:
