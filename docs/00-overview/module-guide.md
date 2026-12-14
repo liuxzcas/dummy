@@ -6,118 +6,303 @@
 
 ---
 
-## 1. 分层架构与依赖拓扑
+## 1. 模块间数据流框图（Block Diagram）
+
+下图展示全部运行时核心模块之间**真实传递的数据流向与载荷内容**，按“输入接入 → 上下文组装 → LLM 与护栏循环 → 工具执行与环境 → 持久化与旁路学习”划分：
 
 ```mermaid
-flowchart TD
-    UI["M1 入口与人机交互<br/>main / input_layer / input_source / ui / colors"]
-    CORE["M2 核心编排与上下文<br/>core / prompt / llm / turn_context / interaction_mode"]
-    GUARD["M3 护栏与参数防护<br/>tool_guardrails / arg_guard"]
-    LEARN["M5 记忆、技能与自主学习<br/>memory / memory_select / confidence / skills_manager / lessons / self_improve"]
-    MEM["M4 持久化、压缩与检索<br/>session_store / compressor / text_tokenize / stale_locks / retention / legacy_images"]
-    TOOLS["M6 工具执行与环境<br/>tools/* / env_probe / workspace"]
+flowchart LR
+    subgraph M1["M1 入口与交互层"]
+        MAIN["main.py<br/>CLI / REPL / 命令路由"]
+        IN["input_layer.py<br/>输入 / 大粘贴落盘 / 文件拖入"]
+        SRC["input_source.py<br/>异步打断队列 (/p)"]
+        UI["ui.py + colors.py<br/>Message / 渲染器 / 线程安全输出"]
+    end
 
-    UI --> CORE
-    CORE --> GUARD
-    CORE --> LEARN
-    CORE --> MEM
-    CORE --> TOOLS
-    GUARD --> LEARN
-    LEARN --> MEM
-    TOOLS --> MEM
+    subgraph M2["M2 核心编排与上下文层"]
+        CORE["core.py (DummyAgent)<br/>主循环 + history[0] 分段注入"]
+        PROMPT["prompt.py<br/>静态 System 模板"]
+        TURN["turn_context.py<br/>_plan 语法解析 + 本轮运行账本"]
+        MODE["interaction_mode.py<br/>Mode A/B 推断确认策略"]
+        LLM["llm.py (LLMClient)<br/>OpenAI 兼容接口 + token/缓存统计"]
+    end
+
+    subgraph M3["M3 护栏与防护层"]
+        ARG["arg_guard.py<br/>JSON 截断探测 + 草稿落盘"]
+        GUARD["tool_guardrails.py<br/>签名去重 + 连错观察报告"]
+    end
+
+    subgraph M5["M5 记忆、技能与学习层"]
+        SKILLS["skills_manager.py<br/>SKILL.md 索引"]
+        MEM["memory.py<br/>expand_query + 事实蒸馏"]
+        MSEL["memory_select.py + confidence.py<br/>三道闸门 + 混合置信度"]
+        LESS["lessons.py<br/>纠错信号 + pending 教训"]
+        IMPR["self_improve.py<br/>提案 + 四级验证门链 + 回退"]
+    end
+
+    subgraph M4["M4 持久化、压缩与检索层"]
+        DB["session_store.py<br/>SQLite 6表 + fts_en/fts_zh + 配对修复"]
+        TOK["text_tokenize.py<br/>jieba 分词"]
+        COMP["compressor.py<br/>L1 折叠 + L2 摘要"]
+        LOCKS["stale_locks.py<br/>死进程锁清理"]
+    end
+
+    subgraph M6["M6 工具执行与环境层"]
+        REG["tools/registry.py<br/>Schema 校验 + 超时包装 + 统计"]
+        TEXEC["tools/terminal + read_file + write_file<br/>read_image + web_search + web_extract"]
+        TASKS["tools/tasks.py + env_probe.py<br/>进程树强杀 + SHELL 声明"]
+        WS["workspace.py<br/>garage/ 边界 + _plan 会话绑定"]
+    end
+
+    MAIN -->|"启动清理过期锁"| LOCKS
+    MAIN -->|"user_input / 斜杠命令"| CORE
+    IN -->|"文本 + 拖入路径/图片 + 粘贴路径"| MAIN
+    SRC -->|"/p 打断与纠偏文本"| CORE
+    CORE -->|"Message / _confirm 请求"| UI
+    UI -->|"终端渲染 + 追踪日志"| MAIN
+
+    PROMPT -->|"静态头部"| CORE
+    SKILLS -->|"## 可用技能索引"| CORE
+    TURN -->|"开工提醒 / 收尾对照"| CORE
+    MODE -->|"Mode A/B 状态"| CORE
+    CORE -->|"user_input"| MEM
+    MEM -->|"扩展检索词"| DB
+    DB -->|"BM25 候选记忆/历史/教训"| MSEL
+    MSEL -->|"筛选后记忆/教训块"| CORE
+
+    CORE -->|"history + tool_defs"| LLM
+    LLM -->|"reply / tool_calls / usage"| CORE
+    LLM -->|"length 截断原始 JSON"| ARG
+    ARG -->|"草稿路径 + 续写提示"| CORE
+
+    CORE -->|"tool_name + args"| GUARD
+    GUARD -->|"观察者引导报告"| CORE
+    CORE -->|"tool_name + args + _confirm"| REG
+    REG -->|"分发调用"| TEXEC
+    TEXEC -->|"读写 _plan / garage 相对路径"| WS
+    TEXEC -->|"子进程 PID / SHELL 提示"| TASKS
+    TEXEC -->|"文本结果或 _multimodal 图片块"| REG
+    REG -->|"结果 + 错误统计"| CORE
+    REG -->|"calls / errors 统计"| IMPR
+    CORE -->|"note_tool_result"| TURN
+
+    CORE -->|"超窗 history"| COMP
+    COMP -->|"摘要调用"| LLM
+    COMP -->|"L1 折叠原文"| DB
+    CORE -->|"tool 报错 / 用户纠正"| LESS
+    CORE -->|"history + 记忆 + 教训 + usage"| DB
+    DB <-->|"中文分词"| TOK
 ```
-
-### 跨层核心不变量
-1. **Prompt Cache 前缀不变量**：仅 `core.DummyAgent._inject_section()` 可改写 `history[0]`，段间严格以 `\n\n` 分隔、段内仅用 `\n`，固定顺序为：静态提示词 → `cwd` → `workspace` → `## 可用技能` → `已知事实(记忆):` → `相关历史记录:` → `已知教训(规则):` → `当前时间:`。
-2. **输入输出与确认收口**：M2–M6 严禁裸调 `input()` 或未同步的 `print()`，须统一经由 `ui.UI` / `ui.safe_print()`、`InputSource` 及注入的 `_confirm` 回调完成人机交互。
-3. **打断穿透不变量**：`tools.registry.InterruptSignal` 必须穿透 `ToolRegistry` 与工具执行器直达 `DummyAgent.chat()` 主循环，中间层不得吞并转为错误字符串。
-4. **工具配对不变量**：所有发往 `LLMClient.chat()` 与落盘 `SessionStore.save_history()` 的消息序列，必须经过 `repair_tool_pairing()` / `close_interrupted_tool_sequence()` 保证 `assistant(tool_calls)` 与 `tool(tool_call_id)` 严密配对。
 
 ---
 
-## 2. 模块目录与具体实现细节
+## 2. 完整复杂对话 Session 时序与逻辑流程
 
-> 下表各层均与 [MIS](./module-interface-specification.md) 对应章节一一映射，标明了每个模块封装的设计秘密、关键数据结构、核心阈值与具体实现机制。
+下面的时序图展示**一次包含多轮工具调用、JSON 参数截断恢复、文件写确认、`/p` 异步打断、L1/L2 上下文压缩、以及旁路记忆/教训抽取**的完整复杂 Session 生命周期：
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant CLI as main + input_layer + ui
+    participant Core as core.DummyAgent
+    participant Ctx as prompt / skills / memory* / lessons / turn_context
+    participant Store as session_store + text_tokenize + stale_locks
+    participant LLM as llm.LLMClient
+    participant Guard as arg_guard + tool_guardrails
+    participant Tools as tools/registry + tools/* + tasks + workspace
+
+    Note over CLI,Store: 阶段 A：启动与会话准备
+    CLI->>Store: clean_stale_locks() 清理已退出进程的遗留会话锁
+    User->>CLI: 输入指令（可能含 >2000 字粘贴或拖拽文件/图片）
+    CLI->>Core: chat(user_input)
+
+    Note over Core,Store: 阶段 B：单轮初始化与 Prompt Cache 分段组装
+    Core->>Store: 懒创建会话 + acquire_session_lock()
+    Core->>Guard: reset_for_turn() / arg_guard.reset_streak()
+    Core->>Ctx: reset_for_turn() + plan_gate_pending()
+    Ctx->>Store: expand_query() -> FTS5 search(fts_en/fts_zh) -> 还原 snippet
+    Store-->>Ctx: 候选记忆 / 历史兜底 / confirmed 教训
+    Ctx->>Ctx: memory_select.select() 三道闸门 + confidence.blend()
+    Core->>Core: _inject_section() 幂等刷新 history[0]<br/>(静态头 -> cwd -> workspace -> skills -> memories -> lessons -> datetime)
+
+    Note over Core,Tools: 阶段 C：工具循环（含截断自救、确认、护栏与 /p 打断）
+    loop 直到模型不再发起 tool_calls 或用户中止
+        Core->>Store: repair_tool_pairing(history) 保证请求合法
+        Core->>LLM: chat(messages=history, tools=tool_defs)
+        LLM-->>Core: resp (content / tool_calls / finish_reason / usage)
+
+        alt finish_reason ∈ {length, max_tokens}（响应被输出上限截断）
+            Note over Core: 整批不执行 —— 不判断"切在哪条参数里"，<br/>因为响应级信号证明不了这一点。每条 tool_call 都补一条 tool 消息<br/>（配对必须完整，否则下次请求 400），然后 continue。
+            Core->>Store: 补齐本批全部 tool 回复 + _persist_history()
+            Core-->>Core: arg_guard.note_truncation() 记账<br/>（≥2 次时提示"换个表达方式"）
+        else 未截断：正常 tool_calls 批次
+            Note over Core,Guard: 参数串走正则兜底（parse_strategy="regex"）时，<br/>arg_guard.guard() 另判一次 —— 这条路径与 finish_reason 无关
+            Core->>Guard: arg_guard.guard(tool_name, raw_args, parse_strategy)
+            Guard->>Tools: 白名单工具才 save_partial() 写草稿至 garage/_partials/
+            Guard-->>Core: 结构不完整 → 该条不执行，返回可恢复提示（达 2 次升级建议）
+            loop 逐个执行通过判定的 tool_call
+                Core->>Guard: tool_guardrails 检查签名（仅观察记录）
+                Core->>Tools: dispatch(name, args) + 注入 _confirm
+                opt 写入项目内/外或终端危险命令
+                    Tools->>CLI: _confirm() 请求确认 (y/n)
+                    User-->>CLI: 输入确认结果
+                end
+                alt 运行中用户敲 /p（或含新指令）
+                    User->>CLI: 输入 "/p 改用别的方法"
+                    CLI->>Tools: interrupt_probe() 触发 InterruptSignal
+                    Tools->>Tasks: kill_process_tree(pid) 强杀子进程树
+                    Tools-->>Core: 抛出 InterruptSignal（穿透不被吞）
+                    Core->>Store: close_interrupted_tool_sequence() 补齐未完成占位
+                else 工具正常返回或超时
+                    Tools-->>Core: 文本结果 / _multimodal dict / [ToolDispatch] 错误
+                    Core->>Guard: after_call() 累计重复/连错并按需 append_guidance()
+                    Core->>Ctx: note_tool_result() 记入本轮客观账本
+                    opt 工具报错（每轮上限 1 次）
+                        Core->>Ctx: lessons.generate_lesson() 生成 pending 教训入库
+                    end
+                end
+            end
+        end
+
+        opt 上下文超过阈值（window_tokens * 0.7）
+            Core->>Store: compressor.compress() L1 折叠（保留头200+尾100）
+            Core->>Store: archive_tool_results() 归档被折叠原文
+            opt L1 后仍超标
+                Core->>LLM: L2 生成增量摘要（失败重试 1 次，3 次熔断）
+            end
+        end
+    end
+
+    Note over Core,Store: 阶段 D：收尾、旁路学习与持久化
+    Core->>Ctx: build_stop_context() 对照 _plan 与实际 runs/changed
+    opt 用户存在纠错信号（has_correction_signal）
+        Core->>Ctx: lessons.generate_lesson() 存为 pending 教训
+    end
+    Core->>Ctx: MemoryExtractor.extract_from_history() 旁路蒸馏/覆盖冲突事实
+    Core->>Store: save_history() + add_usage()（同事务更新 fts_en/fts_zh）
+    Core->>CLI: cleanup_files(take_round_files()) 清理本轮粘贴临时文件
+    Core-->>CLI: 返回最终答复并渲染输出
+```
+
+---
+
+## 3. 全量 36 模块职责与双向依赖矩阵
+
+> 本矩阵基于全部 36 个源码文件的真实 `import` AST 静态分析生成，精准列出每个模块**做什么**、**依赖谁**以及**被谁依赖**（不含标准库与第三方库）。
+
+| 层 | 模块 | 行数 | 核心职责（做什么） | 依赖谁（Imports） | 被谁依赖（Used By） |
+|---|---|---:|---|---|---|
+| **M1** | `main.py` | 875 | CLI 入口、参数解析、REPL 主循环与 `/` 斜杠命令路由 | `colors`, `core`, `input_layer`, `interaction_mode`, `llm`, `retention`, `session_store`, `skills_manager`, `stale_locks`, `tools`, `ui`, `workspace` | —（程序顶层入口） |
+| **M1** | `input_layer.py` | 760 | `prompt_toolkit`/`stdin` 输入、大粘贴落盘、文件拖入与图片探测 | `colors`, `llm` | `core`, `main` |
+| **M1** | `input_source.py` | 149 | 异步打断源抽象（`ListenerSource` / `QueueSource`）与 `/p` 解析 | 无内部依赖 | `core` |
+| **M1** | `ui.py` | 589 | 线程安全输出、清屏序列过滤、`Plain`/`Line`/`Silent` 渲染与追踪 | `colors` | `core`, `main`, `stale_locks`, `tools.read_file`, `tools.terminal`, `tools.write_file` |
+| **M1** | `colors.py` | 135 | 24-bit ANSI 调色常量与 `readline` `\001/\002` 宽字符包裹 | 无内部依赖 | `core`, `input_layer`, `main`, `tools.read_file`, `tools.terminal`, `tools.write_file`, `ui` |
+| **M2** | `core.py` | 2520 | `DummyAgent` 主控：8 段幂等注入、工具循环、压缩/打断/学习协调 | `arg_guard`, `colors`, `compressor`, `confidence`, `input_layer`, `input_source`, `interaction_mode`, `lessons`, `llm`, `memory`, `memory_select`, `prompt`, `self_improve`, `session_store`, `skills_manager`, `tool_guardrails`, `tools`, `tools.registry`, `tools.terminal`, `turn_context`, `ui`, `workspace` | `main` |
+| **M2** | `prompt.py` | 269 | 跨轮恒定静态 System Prompt 模板与 `_describe_os()` | `llm` | `core` |
+| **M2** | `llm.py` | 393 | OpenAI 兼容 `LLMClient`、上下文窗口映射与缓存/本地端点判定 | 无内部依赖 | `compressor`, `core`, `input_layer`, `lessons`, `main`, `prompt`, `self_improve` |
+| **M2** | `turn_context.py` | 596 | `_plan` 文件语法/判据解析与本轮客观变更/执行账本 | `workspace` | `core`, `tools.read_file`, `tools.write_file` |
+| **M2** | `interaction_mode.py` | 132 | Mode A（标注不阻塞）/ Mode B（阻塞询问）状态管理与订阅广播 | 无内部依赖 | `core`, `main` |
+| **M3** | `tool_guardrails.py` | 333 | 工具调用参数签名归一化、重复/连错统计与观察者引导报告 | `lessons` | `core` |
+| **M3** | `arg_guard.py` | 287 | 工具参数 JSON 截断探测、草稿落盘 `garage/_partial_*` 与续写提醒 | `workspace` | `core` |
+| **M4** | `session_store.py` | 1644 | SQLite 6 主表 + `fts_en`/`fts_zh`、配对自愈、会话锁与检索路由 | `text_tokenize` | `core`, `main` |
+| **M4** | `compressor.py` | 431 | `ContextCompressor`：L1 工具结果折叠与 L2 LLM 滚动摘要 | `llm` | `core` |
+| **M4** | `text_tokenize.py` | 98 | 中文 `jieba` 词级切分（`lru_cache`）与无库降级 | 无内部依赖 | `session_store` |
+| **M4** | `stale_locks.py` | 132 | 跨平台进程存活探测（`os.kill`/WinAPI）与过期会话锁清理 | `ui` | `main` |
+| **M4** | `retention.py` | 211 | 会话保留期限/上限规划、JSONL 归档导出与过期清理 | 无内部依赖 | `main` |
+| **M4** | `legacy_images.py` | 184 | 历史库内嵌 `data:image` base64 导出落盘与路径改写迁移 | 无内部依赖 | —（独立维护脚本） |
+| **M5** | `memory.py` | 292 | `MemoryExtractor`：查询词扩展 `expand_query` 与旁路事实蒸馏 | 无内部依赖 | `core` |
+| **M5** | `memory_select.py` | 239 | BM25 归一化、三道闸门筛选（相关性/置信度/去重）与预算装填 | 无内部依赖 | `core` |
+| **M5** | `confidence.py` | 168 | 结构化客观置信度公式（来源/命中/半衰期）与混合融合 `blend()` | 无内部依赖 | `core` |
+| **M5** | `skills_manager.py` | 245 | `SKILL.md` YAML frontmatter 解析、前置命令检查与索引生成 | 无内部依赖 | `core`, `main` |
+| **M5** | `lessons.py` | 185 | 用户纠错正则探测、工具错误判定与结构化教训生成 | `llm` | `core`, `tool_guardrails`, `tools.registry` |
+| **M5** | `self_improve.py` | 245 | 故障触发判定、三层目录安全分区、四级验证门链与双保险回退 | `llm` | `core` |
+| **M6** | `tools/__init__.py` | 204 | `create_default_registry()`：装配 6 个生产工具与 Schema | `tools.read_file`, `tools.read_image`, `tools.registry`, `tools.terminal`, `tools.web_extract`, `tools.web_search`, `tools.write_file` | `core`, `main` |
+| **M6** | `tools/registry.py` | 413 | `ToolRegistry`：Schema 校验、非阻塞超时包装、`_confirm` 与统计 | `lessons` | `core`, `tools`, `tools.terminal` |
+| **M6** | `tools/terminal.py` | 756 | Git Bash/`cygpath` 同源定位、PID 隔离 `cwd`、流式读取与强杀 | `colors`, `env_probe`, `tools.registry`, `tools.tasks`, `ui`, `workspace` | `core`, `tools` |
+| **M6** | `tools/tasks.py` | 369 | `TaskRegistry`：跨平台进程树枚举/强杀与残留子进程报告 | 无内部依赖 | `tools.terminal` |
+| **M6** | `env_probe.py` | 105 | 各平台终端编码与路径风格探测，生成 `[SHELL: ...]` 声明 | 无内部依赖 | `tools.terminal` |
+| **M6** | `tools/read_file.py` | 320 | 多编码探测、乱码检查、`.docx`/`.pdf` 解析与 `plan=True` 重定向 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
+| **M6** | `tools/write_file.py` | 438 | 三级安全确认、Diff 预览、`.tmp` 原子写、语法校验与计划写入 | `colors`, `turn_context`, `ui`, `workspace` | `tools` |
+| **M6** | `tools/read_image.py` | 213 | 图片校验缩放、`garage/_img/` 落盘与带防注入提示的多模态块构造 | `workspace` | `tools` |
+| **M6** | `tools/web_search.py` | 120 | Tavily Search HTTP API 检索与结构化摘要格式化 | 无内部依赖 | `tools` |
+| **M6** | `tools/web_extract.py` | 120 | URL 网页抓取、HTML 清洗与正文长度截断 | 无内部依赖 | `tools` |
+| **M6** | `tools/screenshot.py` | 67 | 预留平台截图工具占位（当前未实现、未注册） | 无内部依赖 | —（未接入） |
+| **M6** | `workspace.py` | 224 | `garage/` 临时工作区路径解析、安全边界判定与计划会话绑定 | 无内部依赖 | `arg_guard`, `core`, `main`, `tools.read_file`, `tools.read_image`, `tools.terminal`, `tools.write_file`, `turn_context` |
+
+---
+
+## 4. 各层模块核心秘密与实现细节
 
 ### M1 入口与人机交互层（对应 MIS §5.3）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `main.py` | 742 | CLI 参数解析、REPL 主循环与斜杠命令路由 | 启动时加载 `.env`、初始化 `SessionStore` 并先调用 `stale_locks.clean_stale_locks()`；装配 `ToolRegistry`（`create_default_registry()`）与 `DummyAgent`，支持 `--resume` / `--session` 恢复。REPL 分发 `/quit`、`/help`、`/reset`、`/sessions`、`/resume`、`/history`、`/search`、`/memories`、`/lessons`、`/skills`、`/improve`、`/mode`、`/clean`、`/usage`；退出或 `Ctrl+C` 时确保释放当前会话锁并清理本轮临时文件。 |
-| `input_layer.py` | 760 | 输入后端选型、大段粘贴转存与文件拖入探测 | 优先使用 `prompt_toolkit`（历史记录与多行粘贴检测），无库退回 `input()`。超过 `PASTE_CHAR_THRESHOLD=2000` 的多行粘贴落盘至 `_PASTE_DIR`（`garage/_paste/`）并登记到轮次清理表，轮末由 `take_round_files()` + `cleanup_files()` 回收。`detect_file_drop()` 识别引号/转义路径与图片扩展名，按模型上下文比例 `INLINE_RATIO=0.15` 决定直接内联文本或提示改用 `read_file` / `read_image`。 |
-| `input_source.py` | 149 | 异步打断信号来源（键盘线程 vs 测试队列） | 定义统一抽象 `InputSource`（`take/poll/drain`）：`ListenerSource` 包装后台键盘线程 `_InterruptListener`，`QueueSource` 包装 `queue.Queue` 供自动化测试注入。统一识别 `INTERRUPT_PREFIXES=('/p', '、p', '／p', '＼p', '。p')`，并用 `strip_prefix()` 提取紧跟的纠偏文本。 |
-| `ui.py` | 589 | 线程安全输出、渲染器切换与输出追踪 | 定义统一事件结构 `Message(kind, text, tool, args, indent, raw)`；通过模块级锁保护 `safe_print()` 与 `prompt_toolkit` 重绘兼容，并过滤 `_CLEAR_SEQS` 清屏序列防止子进程破坏终端画面；提供 `PlainRenderer`、`LineRenderer`、`SilentRenderer` 三种渲染后端；设置 `DUMMY_OUTPUT_TRACE=1` 时通过 `trace_output()` 将输出事件写入追踪日志。 |
-| `colors.py` | 135 | 24-bit ANSI 调色与 `readline` 宽字符隔离 | 导出真彩色 RGB 常量（`CYAN`、`GREEN`、`YELLOW`、`RED` 等）。探测 `_HAS_READLINE`：存在 `readline` 时 `paint_prompt()` 用 `\001...\002` 包裹控制码防止光标偏移；Windows 无 `readline` 环境直接输出原样序列避免控制符泄漏。 |
-
----
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `main.py` | CLI 参数解析与斜杠命令路由 | 启动先清死锁再建 Agent；命令分发后统一在 `finally` 释放会话锁并清理临时文件。会动数据的命令走"计划 → 注入 `confirm` → 执行"三段式（`run_archive_command` 是范例：`confirm` 由参数传入，逻辑可测）。 |
+| `input_layer.py` | 输入后端、大段粘贴与拖拽识别 | `PASTE_CHAR_THRESHOLD=2000` 转存 `_paste/`；`INLINE_RATIO=0.15` 控制内联 vs 工具读取建议。 |
+| `input_source.py` | 异步打断信号来源抽象 | `INTERRUPT_PREFIXES=('/p', '、p', '／p', '＼p', '。p')`；`ListenerSource` / `QueueSource` 屏蔽运行与测试差异。 |
+| `ui.py` | 线程安全输出、渲染后端与追踪 | `Message` 事件模型；模块级锁 + `_CLEAR_SEQS` 过滤；`DUMMY_OUTPUT_TRACE=1` 记录追踪。 |
+| `colors.py` | 真彩色 ANSI 与 `readline` 光标隔离 | 按 `_HAS_READLINE` 决定 `paint_prompt()` 是否包裹 `\001/\002`。 |
 
 ### M2 核心编排与上下文组装层（对应 MIS §1）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `core.py` | 2387 | 工具循环控制流、Prompt Cache 分段注入与旁路触发 | 暴露 `DummyAgent` 主控：<br>1. **幂等分段注入（`_inject_section`）**：按 `marker` 查找起止并幂等替换或连同前置 `\n\n` 移除，严格维持 8 段顺序。<br>2. **单轮循环（`chat`）**：轮初重置护栏、`TurnContext` 与 `arg_guard.reset_streak()`；检查 `plan_gate_pending()` 注入开工提醒；调用 `LLMClient.chat()` 后经 `arg_guard.guard()` 判断参数串是否截断（**判据是解析策略：只有正则兜底路径才判**，与 `finish_reason` 无关——见下方勘误）；工具调用经 `ToolCallGuardrailController` 评估与记录；报错时旁路生成 `pending` 教训（每轮上限 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1`）；轮询 `InputSource` / 捕获 `InterruptSignal`，中断时调用 `close_interrupted_tool_sequence()` 封口并返回 `INTERRUPTED_TEXT`（带 `/p` 新指令则原地继续）。<br>3. **后台/收尾钩子**：超限调用 `ContextCompressor.compress()` 并由 `store.archive_tool_results()` 归档原文；轮末调用 `MemoryExtractor.extract_from_history()`、纠错教训抽取、`cleanup_files()` 并持久化 `save_history()`。 |
-| `prompt.py` | 229 | 静态 System Prompt 模板与平台特征描述 | `build_system_prompt(tool_names)` 基于 `SYSTEM_PROMPT_TEMPLATE` 动态拼装注册工具清单与 `_describe_os()` 平台描述；进程内恒定输出、严禁写入动态时间，确保 KV-Cache 静态头部命中。 |
-| `llm.py` | 368 | OpenAI 兼容协议适配、窗口映射表与缓存统计 | `LLMClient` 封装同步 `chat.completions.create`，记录最近 `usage` 与 `reasoning_content`。`MODEL_WINDOWS` 映射主流模型上下文上限（默认 `DEFAULT_WINDOW_TOKENS=128000`）；`extract_cached_tokens()` 兼容 OpenAI `prompt_tokens_details.cached_tokens` 与 DeepSeek `prompt_cache_hit_tokens`；`is_local_endpoint()` 识别本机与内网保留地址。 |
-| `turn_context.py` | 536 | 计划文件语法解析与客观运行账本 | 计划文件优先绑定会话 `garage/_plan_<session_id[:8]>.md`（兼容旧 `_plan.md`）。正则解析 `## 目标`、`## 读到的`、`## 推断`/`## 假设`/`## 待确认`、`## 步骤`（判据前缀 `命令:`/`量:`/`计数:`）及 `## 完成情况`（`✅`/`☑`/`[x]`/`✔`/`~~`）。`TurnContext` 维护 `changed` 与最多 `MAX_RUNS=12` 条 `RunRecord(tool, summary, outcome, report)`（单条摘要截断 `MAX_DIGEST=160` 字），生成开工提醒与收尾对照上下文。 |
-| `interaction_mode.py` | 132 | Mode A/B 推断前提确认策略与订阅广播 | 管理进程内全局模式（默认 `MODE_A='a'` 标注不阻塞；可选 `MODE_B='b'` 未确认推断阻塞询问）。`normalise()` 兼容别名；`set()` 去重合法变更并通知 `subscribe()` 回调列表（返回取消订阅闭包）。 |
-
----
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `core.py` | 工具循环、分段注入与旁路触发 | `_inject_section()` 按 `\n\n` 边界幂等替换；工具报错反射上限 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1`。 |
+| `prompt.py` | 静态模板与跨平台环境声明 | `build_system_prompt()` 进程内恒定，禁用动态时间保护 KV-Cache。 |
+| `llm.py` | OpenAI 兼容协议与窗口/缓存统计 | `DEFAULT_WINDOW_TOKENS=128000`；`extract_cached_tokens()` 兼容 OpenAI 与 DeepSeek 字段。 |
+| `turn_context.py` | 计划语法解析与客观运行账本 | `MAX_RUNS=12`、`MAX_DIGEST=160`；识别 `命令:`/`量:`/`计数:` 判据与完成标记。 |
+| `interaction_mode.py` | Mode A/B 策略与订阅广播 | 默认 `MODE_A='a'`，切换 `MODE_B='b'` 通知所有 `subscribe()` 回调。 |
 
 ### M3 护栏与参数防护层（对应 MIS §2）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `tool_guardrails.py` | 333 | 重复工具调用签名归一化与连错旁注规则 | 通过 `canonical_tool_args()` 计算 SHA-256 生成 `ToolCallSignature(tool_name, args_hash)`，配置封装于 `GuardrailConfig`（默认 `exact_failure_report_after=6`、`no_progress_report_after=6`，区分 `IDEMPOTENT_TOOLS` 与 `MUTATING_TOOLS`）。`ToolCallGuardrailController.after_call()`（未传 `failed` 时调 `lessons.is_tool_error()`）统计相同签名重复/连错，产出 `GuardrailDecision` 并通过 `build_report()` / `append_guidance()` 附加观察旁注引导模型换路，**不直接硬拦截执行**；每轮 `reset_for_turn()` 清零，不跨轮连坐。 |
-| `arg_guard.py` | 216 | 不完整 JSON 工具参数截断识别与草稿落盘 | `looks_truncated()` 检查括号平衡与未闭合引号识别 `max_tokens` 截断。对 `TOOLS_WITH_PARTIAL={'write_file'}` 调用 `save_partial()`（跳过前后 `EDGE=200` 边界防误截）落盘至 `garage/_partial_*.txt`（上限 `MAX_PARTIALS=20` 份滚动清理）；连续截断达 `REPEAT_HINT_THRESHOLD=2` 次时，在 `truncation_message()` 中升级强提示要求分段写入。<br>**〔2026-12-12 修〕`guard()` 增加 `parse_strategy` 参数**：传 `"json"`/`"json5"`（标准或 json5 解析成功）时直接放行，不再用 `looks_truncated()` 启发式猜。原因是启发式把**合法参数**判成截断——实测 12 个场景 3 个误判（正文含不配平花括号，写模板/正则/CSS 时常见），后果是工具不执行、文件不落盘。只有 `"regex"`（正则兜底）才保留截断判定。不传该参数时退回旧行为。 |
-
----
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `tool_guardrails.py` | 重复签名归一化与连错旁注规则 | `exact_failure_report_after=6`、`no_progress_report_after=6`；仅出旁注报告不硬拦截；按轮清零。 |
+| `arg_guard.py` | 参数截断识别与半截草稿恢复 | 跳过 `EDGE=200` 边界存至 `garage/_partial_*.txt`（最多 `MAX_PARTIALS=20` 份）；连续 `2` 次升级提示。 |
 
 ### M4 持久化、检索与压缩层（对应 MIS §3）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `session_store.py` | 1615 | SQLite Schema 迁移、FTS5 双表路由与配对修复 | **Schema（6 主表 + 2 虚拟表）**：`sessions`（含 `locked_by`/`locked_at` 与 token 累加）、`messages`（唯一索引 `(session_id, sequence)`，`payload` JSON）、`tool_result_archive`（唯一键 `(session_id, tool_call_id)`）、`memories`、`lessons`、`meta`、`fts_en`（原文 + `porter`）与 `fts_zh`（`jieba` 分词 + `porter`）。<br>**核心机制**：`save_history()`/`add_memory()`/`add_lesson()` 单事务同步增量 FTS；`search()` 先 `ensure_search_index()`，将混合查询按连续中/英文片段拆分，中文分词后 `OR` 查 `fts_zh` 并经 `_restore_snippets()` 回原表取无空格原文（`source=='message'` 联合限定 `(session_id, sequence)` 防跨会话碰撞），`OperationalError` 降级返回 `[]`；纯函数 `repair_tool_pairing()` 与 `close_interrupted_tool_sequence()` 保障工具配对不变量。 |
-| `compressor.py` | 431 | 两级历史压缩策略（L1 折叠 + L2 增量摘要） | 由 `CompressionConfig` 驱动：`should_compress()` 在 `last_prompt_tokens >= window_tokens * threshold_ratio(0.7)` 且未熔断时触发。**L1** 保护最近 `recent_turns_keep=6` 轮与 `history[0]`，将更早超过 `600` 字的 `tool` 结果截留头 `200` + 尾 `100` 字并在 `CompressionResult.folded_originals` 返回原文供归档；**L2** 仍超标时调用 LLM 生成滚动摘要（`summary_max_tokens=1024`，失败重试 `1` 次，连续失败 `3` 次熔断）。压缩全程保持工具配对完整，`strip_meta()` 负责发包前剥除内部元字段。 |
-| `text_tokenize.py` | 98 | 中文词级分词后端与无库降级 | 封装 `jieba` 分词（`@lru_cache` 缓存高频片段）与正则 `_SEG` 中英边界切分；提供 `add_word()` 扩展领域词；环境缺少 `jieba` 时 `available()` 返回 `False`，`tokenize()` 原样返回不抛异常。 |
-| `stale_locks.py` | 132 | 跨平台会话锁存活探测与清理 | `is_alive()` 解析 `locked_by` 主机名与 PID（POSIX `os.kill(pid, 0)` / Windows `OpenProcess`）；`clean_stale_locks()` 在超过 `_GRACE_SECONDS=60` 宽限期后清理死进程遗留锁并返回清理报告列表。 |
-| `retention.py` | 211 | 冷会话归档导出与过期清理策略 | 策略阈值：`RETENTION_DAYS=180`、`MAX_SESSIONS=500`、`ARCHIVE_DAYS=30`、`LOCK_TTL_SECONDS=86400`。`plan()` 计算待处理集合，`archive_sessions()` 导出 JSONL，`purge_archive()` 清理过期归档；`run(..., apply=False)` 默认 dry-run（待接入 CLI 命令）。 |
-| `legacy_images.py` | 184 | 历史库内嵌 `data:image` base64 导出迁移 | `find_legacy()` 扫描 `messages.payload` 中仍内嵌 base64 图片的记录；`export_and_rewrite(..., apply=False)` 导出至 `_img/` 并改写路径引用以瘦身数据库（默认 dry-run）。 |
-
----
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `session_store.py` | SQLite Schema、FTS5 路由与配对自愈 | 6 主表 + `fts_en`/`fts_zh`；混合检索拆段、回表还原无空格原文（`message` 限定 `session_id` + `sequence`）；`repair_tool_pairing()` 幂等修复。 |
+| `compressor.py` | 两级压缩策略（L1 折叠 + L2 摘要） | 阈值 `0.7 * window_tokens`；L1 保护最近 `6` 轮并截留头 `200` + 尾 `100` 字归档原文；L2 失败重试 `1` 次、连续 `3` 次熔断。 |
+| `text_tokenize.py` | 中文分词后端与无库降级 | `@lru_cache` 加速 `jieba` 分词；缺库时 `tokenize()` 原样返回不报错。 |
+| `stale_locks.py` | 跨平台进程存活探测与清理 | `_GRACE_SECONDS=60` 保护期内不删新锁。 |
+| `retention.py` | 冷会话归档导出与过期清理 | `RETENTION_DAYS=180`、`MAX_SESSIONS=500`、`ARCHIVE_DAYS=30`；默认 `apply=False` dry-run。 |
+| `legacy_images.py` | 历史内嵌 base64 图片导出迁移 | 导出至 `_img/` 并改写 `messages.payload` 引用；默认 dry-run。 |
 
 ### M5 记忆、技能与自主学习层（对应 MIS §4）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `memory.py` | 292 | 查询扩展与旁路事实蒸馏 | `MemoryExtractor`：`expand_query()` 提炼 2–4 个 1–8 字名词检索词（失败退回原问句）；`extract_from_history()` 旁路蒸馏长期事实（上限 `MAX_FACT_CHARS=120`，校验 `source ∈ {'user_said','model_inferred','unknown'}`），支持 `replace_id` 原位覆盖冲突事实并返回 `(新增数, 替换数)`；纯函数 `parse_terms()` / `parse_facts_response()` 三级容错解析。 |
-| `memory_select.py` | 239 | 记忆三道闸门筛选与预算装填 | 定义 `Candidate` 与 `Selection`。`normalise_relevance()` 将 FTS5 负 `bm25` 按 `DROP_RANGE=6.0` 归一化到 `[0, 1]`。`select()` 依次过相关性（`>=0.3`）、置信度（`>=0.5`）与 `NEAR_DUP_RATIO=0.8` 近似重复三道闸门（小语料 `corpus_size<=20` 时按 `WEAK_RATIO=1.8` 放宽），按 `relevance*confidence` 降序在 `BUDGET_CHARS=400` / `MAX_ITEMS=8` 上限内装填，`.reason_summary()` 统计落选原因。 |
-| `confidence.py` | 168 | 结构化客观置信度与混合融合公式 | `structural()` 基于来源基线（`user_said=0.9`、`model_inferred=0.6`、`unknown=0.5`）+ 命中加成（`min(hits*0.03, 0.1)`）× 时间衰减（30 天内 `1.0`、30–90 天 `0.9`、>90 天 `0.8`）。`blend()` 以 `MODEL_WEIGHT=0.8` 偏重结构分与模型自评融合，裁剪 `[0.3, 0.95]` 且对 `model_inferred` 强制封顶 `INFERRED_CEILING=0.7`。 |
-| `skills_manager.py` | 245 | `SKILL.md` Frontmatter 解析与技能生命周期 | 扫描 `skills/` 目录（上限 `MAX_SKILLS=15`）解析 YAML frontmatter；`missing_prerequisites()` 用 `shutil.which` 检查 `prerequisites.commands`；`validate_skill()` 校验目录名、必填字段与可执行步骤；`build_skills_index()` 生成单行紧凑 `## 可用技能` 索引注入 system prompt。 |
-| `lessons.py` | 185 | 纠错信号探测与结构化教训生成 | `has_correction_signal()` 正则匹配用户纠正意图；`is_tool_error()` 识别 `[ToolDispatch]`/`[错误]` 并排除 `NOOP_MARKERS`（如 `[用户取消]`、`[未执行]`）；`generate_lesson()` 调用 LLM 抽取含 `applies_when` 的 JSON 教训以 `pending` 状态入库。 |
-| `self_improve.py` | 245 | 错误率触发阈值、三层分区与四级验证门链 | 1. **触发**：`detect_tool_issue()` 要求 `calls >= MIN_ERRORS(3)` 且 `errors/calls > 0.30`。<br>2. **分区与改写**：`_is_allowed_file()` 封锁 `.git` 与项目外路径；`_generate_new_content()` 必须向 LLM 传入原文件全文及行数/字符数锚点。<br>3. **四级验证门链（`verify_change`）**：依次执行 `py_compile` → 相对 `PROJECT_ROOT` 包路径 `import` → `pytest tests/ --ignore=tests/manual -q` → `core.py`/`main.py` 启动门 `from core import DummyAgent`。失败调用 `rollback_file()`（`.bak` + `git checkout --` 双保险），全过程由 `append_improve_log()` 追加至 `logs/self-improve.jsonl`。 |
-
----
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `memory.py` | 查询扩展与旁路事实蒸馏 | `MAX_FACT_CHARS=120`；校验 `source`；支持 `replace_id` 原位更新冲突记忆。 |
+| `memory_select.py` | 三道闸门筛选与预算装填 | `DROP_RANGE=6.0`、`MIN_RELEVANCE=0.3`、`MIN_CONFIDENCE=0.5`、`NEAR_DUP_RATIO=0.8`、`BUDGET_CHARS=400`、`MAX_ITEMS=8`。 |
+| `confidence.py` | 结构化客观置信度与混合公式 | `MODEL_WEIGHT=0.8` 偏重结构分；范围 `[0.3, 0.95]`，`model_inferred` 封顶 `0.7`。 |
+| `skills_manager.py` | `SKILL.md` 解析与技能生命周期 | `MAX_SKILLS=15`；`shutil.which` 查前置命令；紧凑单行索引注入。 |
+| `lessons.py` | 纠错信号探测与教训生成 | `CORRECTION_PATTERNS` + `is_tool_error()`（排除 `NOOP_MARKERS`），默认生成 `pending` 教训。 |
+| `self_improve.py` | 故障阈值、三层分区与四级门链 | `calls>=3` 且 `errors/calls>0.30`；封锁 `.git`/项目外；`verify_change()` 四级门链 + `.bak`/`git checkout` 双回退 + `self-improve.jsonl`。 |
 
 ### M6 工具执行与环境支撑层（对应 MIS §5.1 & §5.2）
 
-| 模块 | 行数 | 隐藏的秘密（Secret） | 核心数据结构与实现细节 |
-|---|---:|---|---|
-| `tools/__init__.py` | 204 | 默认工具装配与 JSON Schema 注册 | `create_default_registry()` 集中定义并注册 `terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract` 六个生产工具及其 Schema、必填项与超时策略（不含未实现的 `screenshot`）。 |
-| `tools/registry.py` | 413 | 非阻塞超时包装、`/confirm` 注入与异常收口 | 定义 `InterruptSignal`、`Tool` 与 `ToolRegistry`。`dispatch()` 校验工具与必填参数、注入 `_confirm` 回调；配置 `timeout` 时手动创建 `ThreadPoolExecutor(1)` 并在 `finally` 中 `executor.shutdown(wait=False, cancel_futures=True)` 防线程挂死；`InterruptSignal` 原样重抛，其余异常统一格式化为 `[ToolDispatch]` 错误文本并累计 `calls`/`errors`/`error_samples` 统计。 |
-| `tools/terminal.py` | 756 | Git Bash/cygpath 定位、MSYS 路径转换与进程隔离 cwd | `terminal_handler()`（`DEFAULT_TIMEOUT=120`, `MAX_TIMEOUT=600`）：`_find_bash()` 绕过 PATH 抢占；`_find_cygpath()` 按与 bash 同目录 → `../usr/bin` → `shutil.which` → `None` 定位，先剥 `/cygdrive/` 再交 `cygpath -w` 转换 `/tmp` 等映射，失败退回盘符正则；`Temp/dummy-terminal-cwd-<os.getpid()>.txt` 实现进程隔离 `cwd`，`_safe_cwd()` 在目录被删时逐级回退；流式 `read1()` 轮询 `interrupt_probe()`，超时/打断调用 `tasks.kill_process_tree()` 并经 `strip_ansi()` 剥除清屏控制符。 |
-| `tools/tasks.py` | 369 | 跨平台进程树强杀与残留子进程审计 | 定义 `TaskRecord(pid, command, started_at, status, descendants)` 与 `TaskRegistry`。Windows 走 `taskkill /F /T` / ctypes，POSIX 走 `os.killpg` 递归强杀；`lingering()` 与 `format_lingering_report()` 在超时后汇报仍存活的残留后代进程。 |
-| `env_probe.py` | 105 | 平台终端编码与路径风格声明 | `describe_environment(shell_name)` 生成单行 `[SHELL: ...]` 平台路径风格与编码提示注入 system prompt。 |
-| `tools/read_file.py` | 320 | 多编码探测、乱码识别与办公文档解析 | `read_file_handler()` 按 `utf-8-sig` → `utf-8` → `gb18030`/`gbk` 探测并检查 `_MOJIBAKE_MARK`；支持 `offset`/`limit` 分页行号；支持 `.docx`/`.pdf` 文本提取；`plan=True` 或命中 `_plan.md` 自动重定向至当前会话计划文件。 |
-| `tools/write_file.py` | 427 | 原子写、行级编辑、Diff 确认与计划模式收口 | `write_file_handler()` 支持 `overwrite`/`append`/`line` 模式；三级路径判定（`garage` 内直放 / 项目内 Diff 确认 / 项目外二次确认）；`.tmp` + `os.replace()` 原子落盘；`.py` 文件默认 `py_compile` 语法校验；`plan=True` 或 `_looks_like_plan()` 强制写入 `garage/_plan_<session_id[:8]>.md` 并校验四段结构（缺段仅告警提示不拒写）。<br>**〔2026-12-12 修〕"项目内"的判定改了**：原来 `project_root = os.getcwd()` + `full_path.startswith(project_root)`，两个都错——根跟着启动目录走；字符串前缀把 `dummy_old` / `dummy2` / `dummyX` 这类兄弟目录判成项目内（实测 7 条路径 5 条误判），导致**跳过确认直接写**。现在根取 `workspace.PROJECT_ROOT`（从 `__file__` 推导，不随安装路径变），归属判定走 `workspace.is_inside_project()`（规范化后补分隔符比较）。 |
-| `tools/read_image.py` | 213 | 图片缩放压缩、安全隔离与多模态内容块构造 | `read_image_handler()` 校验扩展名，缩放至 `MAX_SIDE=1568` 并按 `JPEG_QUALITY=85` 转码保存至 `garage/_img/`；成功返回带 `UNTRUSTED_NOTE`（防图内提示词注入）的 `_multimodal` 多模态块字典。 |
-| `tools/web_search.py` | 120 | Tavily Search API 协议与结果摘要 | `web_search_handler()` 读取 `TAVILY_API_KEY` 请求 Tavily Search，返回结构化标题/URL/摘要；缺密钥或超时返回可读错误串。 |
-| `tools/web_extract.py` | 120 | 网页正文抓取、HTML 清洗与长度截断 | `web_extract_handler()` 抓取 URL、剥离脚本样式并按 `char_limit=10000` 截断返回，捕获网络与编码异常。 |
-| `tools/screenshot.py` | 67 | 预留截图工具占位 | 未实现占位模块，未在 `tools/__init__.py` 中注册。 |
-| `workspace.py` | 156 | `garage/` 临时工作区边界与计划文件绑定 | 管理 `PROJECT_ROOT/garage`：`resolve()` 将相对路径默认映射至 `garage/`（绝对路径保持原样）；`set_plan_session()` 绑定当前会话计划前缀；`clean()` 清理工作区并返回清理统计。 |
+| 模块 | 隐藏的秘密（Secret） | 关键常量与内部实现机制 |
+|---|---|---|
+| `tools/__init__.py` | 默认工具装配清单与 Schema | 装配 `terminal`、`read_file`、`write_file`、`read_image`、`web_search`、`web_extract`。 |
+| `tools/registry.py` | 非阻塞超时、确认注入与统计 | `ThreadPoolExecutor(1)` 在 `finally` 调 `shutdown(wait=False, cancel_futures=True)`；`InterruptSignal` 原样重抛。 |
+| `tools/terminal.py` | Git Bash/`cygpath`、PID 隔离 `cwd` | `DEFAULT_TIMEOUT=120`、`MAX_TIMEOUT=600`；`dummy-terminal-cwd-<pid>.txt`；`_safe_cwd()` 逐级回退；流式 `read1()` + 强杀进程树。 |
+| `tools/tasks.py` | 跨平台进程树强杀与残留审计 | Windows `taskkill /F /T` / POSIX `killpg`；`format_lingering_report()` 汇报未退出子进程。 |
+| `env_probe.py` | 平台终端编码与路径习惯声明 | 生成单行 `[SHELL: ...]` 提示。 |
+| `tools/read_file.py` | 多编码探测、乱码检查与办公文档 | `utf-8-sig` → `utf-8` → `gb18030`/`gbk`；支持 `.docx`/`.pdf` 与 `plan=True` 重定向。 |
+| `tools/write_file.py` | 原子写、Diff 确认与计划收口 | 三级路径确认；`.tmp` + `os.replace()`；`.py` 语法校验；`plan=True` 写 `_plan_<id[:8]>.md`。 |
+| `tools/read_image.py` | 图片缩放、隔离落盘与防注入块 | `MAX_SIDE=1568`、`JPEG_QUALITY=85`、`garage/_img/`；附加 `UNTRUSTED_NOTE`。 |
+| `tools/web_search.py` | Tavily Search HTTP 协议封装 | 读取 `TAVILY_API_KEY`，默认 `limit=5`。 |
+| `tools/web_extract.py` | 网页正文抓取与长度截断 | 剥离脚本样式并按 `char_limit=10000` 截断。 |
+| `tools/screenshot.py` | 预留截图工具占位 | 未实现、未注册。 |
+| `workspace.py` | `garage/` 边界与计划会话绑定 | 相对路径默认映射 `garage/`；`set_plan_session()` 共享计划文件绑定。 |
 
 ---
 
-## 3. 需求 ↔ 模块可追溯矩阵
+## 5. 需求 ↔ 模块可追溯矩阵
 
 | SRS 需求 | 核心实现模块 | 关键契约与机制落地（对应 MIS） |
 |---|---|---|
@@ -133,8 +318,7 @@ flowchart TD
 
 ---
 
-## 4. 模块演化与结构债提示
+## 6. 模块演化与结构债提示
 
-1. **`core.py`（2387 行）与 `session_store.py`（1615 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
-2. **`tools/screenshot.py`**：当前仍为占位实现，不纳入默认工具注册表。
-3. **`retention.py` 与 `legacy_images.py`**：算法与 dry-run 逻辑已完成，目前作为独立维护模块存在，尚未挂载到 `main.py` 斜杠命令。
+1. **`core.py`（2520 行）与 `session_store.py`（1644 行）**：均已超过项目内 `architecture-review.md` 设定的 1500 行警戒线（`core.py` 直接依赖 22 个内部模块）。后续接入 Cron/Gateway 前，宜从 `core.py` 拆出 `injections.py`（system 分段注入）、`interrupt.py`（打断监听）及 `/improve` 闭环编排，并为 `SessionStore` 抽取统一连接上下文辅助函数。
+2. **未接入/占位模块**：`tools/screenshot.py` 仍为占位实现；`legacy_images.py` 目前无上游直接引用（独立离线迁移工具），`retention.py` 仅在 `main.py` 中有接口引用尚未暴露为完整定期清理任务。

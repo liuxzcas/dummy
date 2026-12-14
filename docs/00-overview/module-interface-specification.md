@@ -2,7 +2,7 @@
 
 > **文档基线**：`main`（`568e7a6`）  
 > **约定**：本规格基于当前源码 `inspect.signature` 与 AST 实测核对，统一采用表格形式记录各层导出类/函数精确签名、数据结构字段、持久化 Schema、状态不变量、前置/后置条件与异常降级语义。  
-> **关联文档**：[系统需求规格（SRS）](./system-requirements.md) · [模块指南（MG）](./module-guide.md)
+> **关联文档**：[系统需求规格（SRS）](./system-requirements.md) · [模块指南（MG）](./module-guide.md)（含**模块间数据流 Block Diagram**、**复杂 Session 时序图**及**全量 36 模块双向依赖矩阵**）
 
 ---
 
@@ -16,11 +16,31 @@
   - `history: list[dict[str, Any]]`：非空且 `history[0]` 恒为 `{"role": "system", "content": str}`。`system` 内各注入段严格以 `\n\n` 分隔、段内仅用 `\n`，固定顺序为：静态提示词 → `cwd` → `workspace` → `## 可用技能` → `已知事实(记忆):` → `相关历史记录:` → `已知教训(规则):` → `当前时间:`。
   - `current_session_id: str | None`：首次进入 `chat()` 时若配置了 `session_store` 则懒创建并持有锁；`reset()` 后清零并释放锁。
   - **配对不变量**：每次调用 `llm_client.chat()` 前及每次落盘 `save_history()` 前，`history` 必须满足 `assistant(tool_calls)` 与 `tool(tool_call_id)` 严密配对。
+- **`chat()` 单轮状态流转**：
+
+```mermaid
+stateDiagram-v2
+    [*] --> TurnInit: "chat(user_input)"
+    TurnInit --> AssembleSystem: "重置护栏/TurnContext + 检查计划门"
+    AssembleSystem --> CallLLM: "repair_tool_pairing()"
+    CallLLM --> BatchBlocked: "finish_reason ∈ {length, max_tokens}"
+    BatchBlocked --> CallLLM: "整批不执行：每条 tool_call 补 tool 消息 + continue"
+    CallLLM --> DispatchTools: "收到 tool_calls（未截断）"
+    DispatchTools --> Interrupted: "InterruptSignal / InputSource /p"
+    Interrupted --> CallLLM: "带 /p 新指令原地继续"
+    Interrupted --> PersistAndExit: "纯打断：close_interrupted_tool_sequence()"
+    DispatchTools --> CompressCheck: "全部 tool_calls 完成"
+    CompressCheck --> CallLLM: "L1折叠 / L2摘要归档后继续"
+    CallLLM --> FinalizeTurn: "无 tool_calls（模型给出答复）"
+    FinalizeTurn --> PersistAndExit: "收尾对照 + 记忆/教训旁路抽取 + save_history"
+    PersistAndExit --> [*]
+```
+
 - **导出方法**：
 
 | 方法 | 精确签名 | 实现契约、前后置条件与异常语义 |
 |---|---|---|
-| `chat` | `(self, user_input: str) -> str` | **前置**：`user_input` 为用户指令。<br>**执行流程**：① 每轮调用 `guardrails.reset_for_turn()`、`turn_context.reset_for_turn()`、`arg_guard.reset_streak()`；② 按固定顺序幂等刷新 `history[0]` 各段；③ 若 `turn_context.plan_gate_pending()` 非空，注入开工计划提醒；④ 迭代调用 `llm.chat()`：若 `finish_reason=="length"` 且工具 JSON 截断，调用 `arg_guard.guard()` 落盘草稿并返回续写提示；调用工具前经 `guardrails.build_report()` 评估，执行后由 `guardrails.after_call()` 与 `turn_context.note_tool_result()` 记录；工具报错时（每轮至多 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1` 次）旁路生成 `pending` 教训；⑤ 轮询 `InputSource` 或捕获 `InterruptSignal`，中断时调用 `close_interrupted_tool_sequence()` 封口并返回 `session_store.INTERRUPTED_TEXT`（若含 `/p <指令>` 则原地带新指令继续）；⑥ 上下文达到 `compressor.should_compress()` 阈值时执行 L1/L2 压缩并调用 `store.archive_tool_results()`；⑦ 收尾调用 `MemoryExtractor.extract_from_history()`、纠错教训抽取、`cleanup_files(take_round_files())` 并持久化 `save_history()`。<br>**异常**：API/网络异常时确保已配对修复后仍可安全落盘。 |
+| `chat` | `(self, user_input: str) -> str` | **前置**：`user_input` 为用户指令。<br>**执行流程**：① 每轮调用 `guardrails.reset_for_turn()`、`turn_context.reset_for_turn()`、`arg_guard.reset_streak()`；② 按固定顺序幂等刷新 `history[0]` 各段；③ 若 `turn_context.plan_gate_pending()` 非空，注入开工计划提醒；④ 迭代调用 `llm.chat()`：若 `finish_reason ∈ {length, max_tokens}`（响应被输出上限截断），**整批 tool_calls 均不执行**、每条补一条 `tool` 消息并 `continue`（响应级信号证明不了切在哪条参数里，故按最保守处理）；未截断时才逐条执行，执行前若参数走正则兜底则经 `arg_guard.guard()` 另判一次结构完整性；调用工具前经 `guardrails.build_report()` 评估，执行后由 `guardrails.after_call()` 与 `turn_context.note_tool_result()` 记录；工具报错时（每轮至多 `MAX_TOOL_ERROR_REFLECTIONS_PER_TURN=1` 次）旁路生成 `pending` 教训；⑤ 轮询 `InputSource` 或捕获 `InterruptSignal`，中断时调用 `close_interrupted_tool_sequence()` 封口并返回 `session_store.INTERRUPTED_TEXT`（若含 `/p <指令>` 则原地带新指令继续）；⑥ 上下文达到 `compressor.should_compress()` 阈值时执行 L1/L2 压缩并调用 `store.archive_tool_results()`；⑦ 收尾调用 `MemoryExtractor.extract_from_history()`、纠错教训抽取、`cleanup_files(take_round_files())` 并持久化 `save_history()`。<br>**异常**：API/网络异常时确保已配对修复后仍可安全落盘。 |
 | `resume_session` | `(self, session_id: str) -> bool` | 加载指定会话历史：调用 `_clean_history_controls()` 剥离残留 `\x1b` 控制序列，调用 `repair_tool_pairing()` 自愈残缺配对；若配置了锁且被存活进程占用返回 `False`；同步更新 `workspace.set_plan_session(session_id)`。 |
 | `resume_last_session` | `(self) -> bool` | 查询 `store.get_latest_session_id()` 并委托 `resume_session()`；无历史会话返回 `False`。 |
 | `run_improvement` | `(self, tool_name: str) -> dict` | 读取 `tool_registry.get_tool_stats()` 校验错误阈值 → 调 `self_improve.generate_proposal()` 生成只读提案 → 展示提案并请求用户确认 → 备份 `.bak` 并调 `_generate_new_content()` 改写 → 执行 `verify_change()` 四级门链 → 失败则 `rollback_file()` 并写教训；全程写入 `logs/self-improve.jsonl`。返回 `{"status": "no_data" \| "rejected" \| "blocked" \| "applied" \| "reverted", ...}`。 |
