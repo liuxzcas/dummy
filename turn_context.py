@@ -416,7 +416,7 @@ class TurnContext:
         if tool_name in ("write_file", "edit_file"):
             # 两个都是"改文件"的工具 —— 都要记进 self.changed(本轮改动文件账本)。
             # edit_file 是 2026-12-15 新加的:漏了这一行,收尾对照
-            # build_stop_context() 就看不到它的修改(用户 12-15 发现)。
+            # build_stop_context() 就看不到它的修改(作者 12-15 发现)。
             path = args.get("path")
             if path:
                 self.changed.append(str(path))
