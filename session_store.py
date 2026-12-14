@@ -1068,6 +1068,15 @@ class SessionStore:
             hits: list[dict[str, Any]] = []
             for part in en_parts:
                 hits += self._fts_query(conn, "fts_en", part, source, limit)
+                # ============ 英文也查 fts_zh(2026-12-14) ============
+                # fts_en 存的是**原文** —— 驼峰切不开(HiberbootEnabled
+                # 整体一个 token),查子词 "Hiberboot" 是 0 条。
+                # fts_zh 存的是 tokenize() 的 dual 输出(原文 + 驼峰拆开),
+                # 所以同一个英文词在这里能命中子词。
+                #
+                # 两张都查,并集去重(下面已有)。fts_en 保住精确短语,
+                # fts_zh 补子词 —— 这就是实测里 R@5 0.373 → 0.700 的来源。
+                hits += self._fts_query(conn, "fts_zh", part, source, limit)
             # ============ 中文片段:先分词再查(2026-12-07) ============
             # fts_zh 现在存的是分词后的词序列(空格分隔),分词器是 porter。
             # 所以查询也必须分词,否则整句会被当成一个 token,匹配不上。

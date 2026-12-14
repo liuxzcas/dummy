@@ -161,3 +161,128 @@ def test_degrades_without_jieba(monkeypatch):
 def test_available_reports_true_when_installed():
     """装了 jieba 时 available() 应为 True(本机环境断言)。"""
     assert text_tokenize.available() is True
+
+# ============================================================
+# 英文标识符 dual 输出(2026-12-14)
+# ============================================================
+class TestEnglishDualOutput:
+    """驼峰标识符:原文 + 拆开副本都要出现在 tokenize() 的输出里。
+
+    ============ 为什么 ============
+    porter 分词器只把非字母数字当分隔符 —— 下划线/连字符能切(所以
+    `read_file` / `YL-R1B` 本来就能子词查),**驼峰不能**:
+    `HiberbootEnabled` 整体一个 token(`hiberbooten`),查 `Hiberboot`
+    或 `Enabled` 都是 0 条。
+
+    实测(标准库 167 文件 / 13 万行 / 217 个查询):
+        现状 porter          R@5 = 0.373
+        trigram 双索引       R@5 = 0.567
+        dual(原文+拆开都写)  R@5 = 0.700   ← 选它
+    完整标识符查询不受影响(0.893 → 0.897)。
+    """
+
+    def test_camel_case_both_parts_present(self):
+        """**核心断言**:原文和拆开的子词都在输出里。"""
+        out = text_tokenize.tokenize("HiberbootEnabled")
+        parts = out.split()
+        assert "HiberbootEnabled" in parts, "原文丢了 —— 完整标识符会查不到"
+        assert "Hiberboot" in parts and "Enabled" in parts, "子词没拆出来"
+
+    def test_http_prefix_uppercase_run(self):
+        """大写串 + 小写:`HTTPServer` → HTTP / Server。"""
+        out = text_tokenize.tokenize("HTTPServer").split()
+        assert "HTTP" in out and "Server" in out
+        assert "HTTPServer" in out
+
+    def test_lowercase_first_camel(self):
+        """小写开头:`getHTTPResponseCode` → get / HTTP / Response / Code。"""
+        out = text_tokenize.tokenize("getHTTPResponseCode").split()
+        for w in ("get", "HTTP", "Response", "Code", "getHTTPResponseCode"):
+            assert w in out, f"缺 {w}"
+
+    def test_digits_are_not_split(self):
+        """**数字不拆** —— 第一版拆了,把 YL-R1B 切成 YL-R 1 B。
+
+        标准库 583 个含数字的标识符里 65% 数字在中间
+        (BOM_UTF16 / AF_INET6 / BININT1 / ROS2) ——
+        拆了只产生 1/2/3 这类无意义 token,收益远不及噪声。
+        """
+        for s in ("YL-R1B", "R1B", "A1B2", "ROS2", "power64", "BININT1"):
+            parts = text_tokenize.tokenize(s).split()
+            assert s in parts, f"{s} 的原文丢失"
+            # 不应出现把数字剥出来的单字符 token(1 / 2)
+            assert parts == [s], f"{s} 被拆了: {parts}"
+
+    def test_snake_case_not_split_again(self):
+        """下划线本来 porter 就能切 —— 不重复拆(避免产生重复 token)。"""
+        parts = text_tokenize.tokenize("read_file").split()
+        assert parts == ["read_file"], f"下划线被多拆了: {parts}"
+
+    def test_plain_english_word_untouched(self):
+        """普通单词:无驼峰 → 输出只一个 token。"""
+        assert text_tokenize.tokenize("pytest").split() == ["pytest"]
+        assert text_tokenize.tokenize("python").split() == ["python"]
+
+    def test_chinese_part_unaffected(self):
+        """中文分词不受影响。"""
+        out = text_tokenize.tokenize("快速启动已开启 HiberbootEnabled")
+        parts = out.split()
+        assert "快速" in parts and "启动" in parts
+        assert "HiberbootEnabled" in parts and "Hiberboot" in parts
+
+
+class TestSplitIdentifier:
+    """`split_identifier` 的单元测试(纯函数)。"""
+
+    def test_returns_list_with_original_when_no_boundary(self):
+        assert text_tokenize.split_identifier("plainword") == ["plainword"]
+        assert text_tokenize.split_identifier("read_file") == ["read_file"]
+        assert text_tokenize.split_identifier("YL-R1B") == ["YL-R1B"]
+
+    def test_splits_camel(self):
+        assert text_tokenize.split_identifier("HiberbootEnabled") == [
+            "Hiberboot", "Enabled"]
+
+    def test_splits_acronym_boundary(self):
+        assert text_tokenize.split_identifier("HTTPServer") == ["HTTP", "Server"]
+
+    def test_splits_multiple(self):
+        assert text_tokenize.split_identifier("getHTTPResponseCode") == [
+            "get", "HTTP", "Response", "Code"]
+
+    def test_empty_input_safe(self):
+        assert text_tokenize.split_identifier("") == [""]
+
+
+class TestCamelSubstringSearchable:
+    """端到端:重建索引后,驼峰子词真的能查到了。"""
+
+    def test_subword_hits_after_rebuild(self, store, monkeypatch):
+        """写一条含驼峰的记录 → 重建 → 子词能命中。
+
+        这是 dual 的最终目的 —— 之前 `Hiberboot` 查 `HiberbootEnabled`
+        永远是 0 条。
+        """
+        import session_store as ss
+        store.add_memory("s1", "快速启动已开启（HiberbootEnabled = 1）")
+        store.rebuild_search_index()
+
+        hits = store.search("Hiberboot", source="memory", limit=5)
+        assert hits, "驼峰子词 Hiberboot 仍查不到"
+        hits2 = store.search("Enabled", source="memory", limit=5)
+        assert hits2, "驼峰子词 Enabled 仍查不到"
+
+    def test_full_identifier_still_searchable(self, store):
+        """完整标识符也不能丢(这是 dual 里"原文"那份的作用)。"""
+        store.add_memory("s1", "快速启动已开启（HiberbootEnabled = 1）")
+        store.rebuild_search_index()
+        hits = store.search("HiberbootEnabled", source="memory", limit=5)
+        assert hits, "完整标识符查不到了 —— dual 的原文部分丢了"
+
+    def test_chinese_unaffected_by_dual(self, store):
+        """中文 2 字词仍然可查(jieba 场景不能被 dual 弄坏)。"""
+        store.add_memory("s1", "教案第二页的版式规格")
+        store.rebuild_search_index()
+        assert store.search("教案", source="memory", limit=5)
+        assert store.search("版式", source="memory", limit=5)
+
