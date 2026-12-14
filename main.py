@@ -151,23 +151,28 @@ def handle_archive_command(user_input: str, session_store,
     都带 `apply=False` 的 dry-run 设计,但**没有任何生产调用入口** ——
     写了不接,等于白写。SRS FR-3.3 一直挂着"CLI 接入待排期"。
 
-    顺带解决体积问题:garage/ 已 1.4 GB,三个旧库备份占 1.3 GB。
-
     ============ 为什么先 plan 再 apply ============
     "删历史不该是黑盒" —— `retention.plan()` 的注释原话。
     这个命令默认只出计划,要显式 `apply` 才动数据。
 
-    用法:
-        /archive            → 只出计划(dry-run,不改任何东西)
-        /archive apply      → 真正执行(归档过期会话 + 清理冷归档)
+    ============ 这里**不解析 user_input**(2026-12-14 修) ============
+    原实现有一行:
+        want_apply = apply or (len(stem) > 1 and stem[1].lower() == "apply")
 
-    apply=True 由调用方在**用户确认之后**传,本函数不做交互
-    (保持纯函数可测;交互在 main 主循环里)。
+    它让纯函数自己从文本里"猜"意图 —— 于是主循环第一次调用
+    (本意是出计划)就已经执行了归档,**之后才问 y/N**。
+    用户选 N 时那句"已取消,什么都没改"是假话。
+
+    教训:**纯函数不该猜意图。** 要不要执行由调用方明确传入
+    `apply=True`,不许从字符串反推。user_input 现在只用于判断子命令外观
+    (实际上已不需要,保留参数是为了和其他 handle_*_command 签名一致)。
+
+    ============ 注意:它不清理 garage/ 里的旧备份 ============
+    本条只管**数据库里的会话**(retention 的职责)。
+    `garage/` 下那几个 1.3 GB 的 `session.db.bak_*` 是历史遗留文件,
+    不归 retention 管,需要人工确认后手工删。
     """
     import retention
-
-    stem = user_input.strip().split()
-    want_apply = apply or (len(stem) > 1 and stem[1].lower() == "apply")
 
     try:
         p = retention.plan(session_store)
@@ -192,7 +197,7 @@ def handle_archive_command(user_input: str, session_store,
         lines.append(f"  清理冷归档 {p['archive_rows']} 行")
     lines.append(f"  预计释放约 {p['freed_estimate_mb']} MB")
 
-    if not want_apply:
+    if not apply:
         lines.extend([
             "",
             "  这是预览,什么都没改。确认无误后执行: /archive apply",
@@ -213,6 +218,49 @@ def handle_archive_command(user_input: str, session_store,
     if r.get("archive_file"):
         lines.append(f"   原文备份: {r['archive_file']}")
     lines.append("")
+    return lines
+
+
+def run_archive_command(agent, user_input: str, confirm) -> list[str]:
+    """`/archive` 的完整流程:出计划 → (可选)确认 → 执行。
+
+    ============ 为什么单独提出来(2026-12-14) ============
+    原来这段直接内联在 main() 的 REPL 循环里,于是"谁先谁后"这件事
+    **没有任何测试能覆盖** —— 纯函数的测试锁不住调用顺序。
+
+    实测的 bug:主循环第一句就调了会执行的版本(因为 handle_archive_command
+    自己从文本认出了 "apply"),**然后才问 y/N**;用户选 N,
+    提示却说"什么都没改"—— 而数据已经改了。
+
+    把它搬出 REPL、把 `confirm` 作为参数注入(和 tools 的 _confirm 同一套做法),
+    "顺序"本身就成了被测对象:
+        confirm 返回 "n" → 数据必须不变,且输出里不能有 ✅
+        confirm 返回 "y" → 数据必须变
+
+    confirm 是零参可调用对象,返回字符串;"y" 表示同意。
+    本函数不 import input,不碰终端 —— 测试可以传假的。
+    """
+    parts = user_input.strip().split()
+    wants_apply = len(parts) > 1 and parts[1].lower() == "apply"
+
+    # 第一步:永远先出计划(apply=False 写死在这里,不靠 user_input 猜)
+    lines = handle_archive_command(user_input, agent.session_store, apply=False)
+
+    if not wants_apply:
+        return lines
+
+    # 计划为空就不必问 —— 免得让人确认一件无事可做的事
+    if any("没有需要归档" in l for l in lines):
+        return lines
+
+    # 第二步:确认(这一步必须在执行之前)
+    choice = str(confirm()).strip().lower()
+    if choice != "y":
+        lines.extend(["  已取消,什么都没改。", ""])
+        return lines
+
+    # 第三步:确认之后才执行
+    lines.extend(handle_archive_command(user_input, agent.session_store, apply=True))
     return lines
 
 
@@ -343,6 +391,8 @@ def print_help():
       /lessons restore <id> 恢复已退役的教训
       /lessons -a           列出全部（含已退役）
       /improve <工具名>   自我改进：分析该工具错误并提案修复
+      /archive          查看归档计划（过期会话，dry-run 不改任何东西）
+      /archive apply    确认后归档过期会话（原文备份到 garage/archive/）
       /quit     退出 (/exit /q 也可)
 
     用法: 直接输入你的问题或指令，Agent 会自动决定是否调用工具。
@@ -693,18 +743,12 @@ def main():
                 continue
 
             if user_input.lower().startswith("/archive"):
-                # 归档治理:先 plan 预览,/archive apply 才真执行。
-                # 二次确认在主循环里做 —— 纯函数不碰 input(),便于测试。
-                for line in handle_archive_command(user_input, agent.session_store):
+                # 归档治理:计划 → 确认 → 执行,顺序在 run_archive_command 里,
+                # 这里只负责把 confirm 接到真实终端上。
+                for line in run_archive_command(
+                        agent, user_input,
+                        lambda: read_plain("  确认执行归档?不可撤销 (y/N): ")):
                     ui.raw(line)
-                if user_input.strip().lower().endswith("apply"):
-                    choice = read_plain("  确认执行归档?不可撤销 (y/N): ").strip().lower()
-                    if choice == "y":
-                        for line in handle_archive_command(
-                                user_input, agent.session_store, apply=True):
-                            ui.raw(line)
-                    else:
-                        ui.raw("  已取消,什么都没改。\n")
                 continue
 
             if user_input.lower().startswith("/memories"):

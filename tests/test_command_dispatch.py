@@ -32,6 +32,7 @@ test_main_bootstrap.py 只锁 load_dotenv 顺序和 traceback,handle_* 那四个
 import ast
 import os
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -248,3 +249,66 @@ class TestAllCommandsReachable:
         assert len(cmds) == 16, (
             f"命令分支数从 16 变成 {len(cmds)} —— 若是有意新增/删除,"
             "请同时更新 print_help() 和本测试")
+
+# ============================================================
+# 不变量:命令必须在三个地方都登记(2026-12-14)
+# ============================================================
+class TestCommandRegistryConsistency:
+    """新加命令必须同步三处:分派分支 / print_help / input_layer.KNOWN_COMMANDS。
+
+    ============ 为什么需要这组 ============
+    这已经是**第三次**加命令忘了同步 KNOWN_COMMANDS 了:
+    /workspace(11-02)、/mode(12-01)、/archive(12-13) 都没进。
+
+    后果不是崩溃,是**静默降级**:
+    `is_known_command()` 认不出 → 落到 `looks_like_path()`
+    (`/` 开头一律返回 True)→ 走进拖拽路径检测 → 靠 `isfile` 兜底
+    才没出事。每次敲这三个命令都多做一次无谓的文件系统判定,
+    而且将来若拖拽逻辑改动,这里的假设会静默失效。
+
+    ============ 为什么不做"集合 == 分支首词"的严格断言 ============
+    `/quit` `/exit` `/q` 是**一个分支对三个别名** ——
+    严格相等会误报。所以只断言单向包含:
+    每个分支里出现的命令字面量,都必须在 KNOWN_COMMANDS 里。
+    """
+
+    def test_every_dispatch_command_is_known(self):
+        """分派链里出现的每个命令字面量,都必须在 KNOWN_COMMANDS 里。"""
+        from input_layer import KNOWN_COMMANDS
+
+        missing = []
+        for _, seg, _ in _dispatch_conditions():
+            for lit in re.findall(r'"(\/[a-z]+)"', seg):
+                if lit not in KNOWN_COMMANDS:
+                    missing.append(lit)
+        assert not missing, (
+            f"这些命令在分派链里存在但没登记到 KNOWN_COMMANDS: {sorted(set(missing))}"
+            "\n后果:敲它时会走拖拽路径检测,靠 isfile 兜底才没崩")
+
+    def test_every_command_in_help(self):
+        """每个命令都要能在 /help 里看到 —— 否则等于不可发现。"""
+        help_src = MAIN.read_text(encoding="utf-8")
+        # 只取 print_help 那段
+        i = help_src.find("def print_help")
+        j = help_src.find("def main(", i)
+        block = help_src[i:j]
+
+        missing = []
+        for _, seg, _ in _dispatch_conditions():
+            for lit in re.findall(r'"(\/[a-z]+)"', seg):
+                if lit not in block:
+                    missing.append(lit)
+        assert not missing, (
+            f"这些命令没有出现在 print_help() 里: {sorted(set(missing))}")
+
+    def test_known_commands_all_have_a_branch(self):
+        """反向:KNOWN_COMMANDS 里的每条都应有对应分支(防止残留死条目)。"""
+        from input_layer import KNOWN_COMMANDS
+
+        all_literals = set()
+        for _, seg, _ in _dispatch_conditions():
+            all_literals.update(re.findall(r'"(\/[a-z]+)"', seg))
+
+        orphan = sorted(KNOWN_COMMANDS - all_literals)
+        assert not orphan, f"KNOWN_COMMANDS 里有但没有任何分支: {orphan}"
+

@@ -138,14 +138,30 @@ class TestCommandParsing:
         M.handle_archive_command("/archive", store, apply=True)
         assert _count_sessions(store) == 0
 
-    def test_apply_keyword_in_text(self, store):
+    def test_apply_keyword_in_text_does_not_execute(self, store):
+        """**这条锁的是修好之后才对的行为**（2026-12-14 修）。
+
+        ============ 它原来是全项目最糟的一条测试 ============
+        旧版本叫 test_apply_keyword_in_text，写的是：
+
+            M.handle_archive_command("/archive apply", store)     # apply 默认 False
+            assert _count_sessions(store) == 0                   # 断言已经执行了
+
+        它把 bug 测成了规格 —— 主循环第一句正是这么调的（当时还没问 y/N），
+        于是"确认前就执行"这个 bug 永远不会红。
+
+        现在的契约：**文本里出现 apply 不构成执行理由**。
+        执行只能由调用方传 apply=True。
+        """
         _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
-        M.handle_archive_command("/archive apply", store)
-        assert _count_sessions(store) == 0
+        M.handle_archive_command("/archive apply", store)      # apply=False
+        assert _count_sessions(store) == 1, "纯函数不该自己从文本里猜出要执行"
 
     def test_case_insensitive(self, store):
+        """大小写不影响子命令识别 —— 但要走完整流程(确认之后才执行)。"""
         _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
-        M.handle_archive_command("/ARCHIVE APPLY", store)
+        M.run_archive_command(_FakeAgent(store), "/ARCHIVE APPLY",
+                              confirm=lambda: "y")
         assert _count_sessions(store) == 0
 
 
@@ -164,3 +180,116 @@ class TestRobustness:
                             lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")))
         lines = M.handle_archive_command("/archive apply", store, apply=True)
         assert any("归档执行失败" in l for l in lines), lines
+
+# ============================================================
+# 顺序契约:计划 → 确认 → 执行(2026-12-14)
+# ============================================================
+class _FakeAgent:
+    def __init__(self, store):
+        self.session_store = store
+
+
+class TestCommandOrder:
+    """**这组测的是"谁先谁后",不是纯函数返回值。**
+
+    ============ 为什么必须单独一组 ============
+    12-13 那版把"出计划 → 确认 → 执行"内联在 main() 的 REPL 里,
+    纯函数的测试锁不住调用顺序。实测的 bug:
+
+        main.py  第一句 handle_archive_command(user_input, store)  ← 本意是出计划
+          └─ 函数内部从文本认出了 "apply" → 真的执行了
+        main.py  然后才问 "确认执行归档? (y/N)"
+          └─ 选 N → 输出「已取消,什么都没改」← 假话,数据早就改了
+
+    提成 run_archive_command(agent, user_input, confirm) 之后,
+    顺序成了被测对象:confirm 注入,数据状态可断言。
+    """
+
+    def test_confirm_no_keeps_data(self, store):
+        """**核心断言**:选 N → 会话必须还在,且不能出现 ✅ 已归档。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        assert _count_sessions(store) == 1
+
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=lambda: "n")
+        assert _count_sessions(store) == 1, "用户选了 N,数据却被改了"
+        text = "\n".join(lines)
+        assert "✅ 已归档" not in text, "选了 N 却报告已归档"
+        assert "已取消,什么都没改" in text
+
+    def test_confirm_no_message_is_truthful(self, store):
+        """「什么都没改」这句话必须与事实一致 —— 这正是 bug 1 骗人的地方。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        before = _count_sessions(store)
+        M.run_archive_command(_FakeAgent(store), "/archive apply",
+                              confirm=lambda: "n")
+        assert _count_sessions(store) == before, \
+            "提示说『什么都没改』,但数据变了"
+
+    def test_confirm_yes_executes(self, store):
+        """选 y → 数据从 1 变 0。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        assert _count_sessions(store) == 1
+
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=lambda: "y")
+        assert _count_sessions(store) == 0
+        assert any("✅ 已归档" in l for l in lines)
+
+    def test_confirm_not_called_without_apply(self, store):
+        """/archive（不带 apply）不该问确认 —— 没有要执行的东西。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        asked = {"n": 0}
+
+        def _confirm():
+            asked["n"] += 1
+            return "y"
+
+        M.run_archive_command(_FakeAgent(store), "/archive", confirm=_confirm)
+        assert asked["n"] == 0, "只是预览却问了确认"
+        assert _count_sessions(store) == 1
+
+    def test_confirm_not_called_when_nothing_to_do(self, store):
+        """计划为空时不问确认 —— 别让人确认一件无事可做的事。"""
+        asked = {"n": 0}
+
+        def _confirm():
+            asked["n"] += 1
+            return "y"
+
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=_confirm)
+        assert asked["n"] == 0, "没有待归档项却问了确认"
+        assert any("没有需要归档" in l for l in lines)
+
+    def test_confirm_variants(self, store):
+        """只有 'y' 算同意;空回车、'yes'、'Y!' 一律当拒绝(保守)。"""
+        for answer in ("", "n", "no", "随便", "yes"):
+            _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+            M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                  confirm=lambda a=answer: a)
+            assert _count_sessions(store) == 1, f"{answer!r} 被当成了同意"
+            # 清理,给下一轮
+            import sqlite3 as _s
+            c = _s.connect(store.db_path)
+            c.execute("DELETE FROM sessions")
+            c.commit()
+            c.close()
+
+    def test_plan_shown_before_confirm(self, store):
+        """计划必须先于确认输出 —— 用户得先看见要删什么才能决定。"""
+        _add_session(store, "old-0001", days_ago=retention.RETENTION_DAYS + 10)
+        order = []
+
+        def _confirm():
+            order.append("confirm")
+            return "n"
+
+        lines = M.run_archive_command(_FakeAgent(store), "/archive apply",
+                                      confirm=_confirm)
+        # 计划行在返回列表里,且确认被调用过
+        assert order == ["confirm"]
+        text = "\n".join(lines)
+        assert "归档计划" in text
+        assert text.index("归档计划") < text.index("已取消")
+

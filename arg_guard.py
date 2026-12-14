@@ -67,13 +67,37 @@ REPEAT_HINT_THRESHOLD = 2
 # 单进程内的截断计数(成功一次就清零)。
 # 为什么用进程级而不是会话级:同类内容重复失败都发生在**同一次 chat 轮**里
 # (模型被打断后立刻重试),进程级足够,也避免把计数写进 DB 增加耦合。
+#
+# ★ 2026-12-14:在 chat() 开头也 reset 一次(见 core),理由同
+#   guardrails.reset_for_turn() —— "连续"只在同一场对话里有意义。
+#   上午撞一次、下午撞一次不该算"连续第 2 次",那会让模型以为自己陷入循环。
 _truncation_streak = 0
 
 
 def reset_streak() -> None:
-    """工具成功执行后调用,清零连续截断计数。"""
+    """清零连续截断计数(工具成功执行后 / 每轮对话开始时调)。"""
     global _truncation_streak
     _truncation_streak = 0
+
+
+def note_truncation() -> int:
+    """记一次截断,返回累计次数。
+
+    ============ 为什么必须共用这一个递增点(2026-12-14) ============
+    原来递增只写在 guard() 里(arg_guard.py:258)。而 finish_reason 的拦截
+    在 core.py:902 就 continue 了 —— 那一轮根本走不到 guard()。
+    结果 `_truncation_streak` 永远是 0,`_truncation_block_message()` 里
+    那段"这是连续第 N 次,别原样重试"的升级建议**永远不会出现**。
+
+    讽刺的是,它恰恰在最需要它的场景里失效:模型撞上限 → 收到同一条消息
+    → 原样重发 → 再撞上限,可以一直循环到轮次预算耗尽。
+
+    现在两条路径都走这里:guard()(参数结构截断)和 core 的 finish_reason
+    拦截。各自 `+= 1` 会迟早出现"同一响应既跑了 guard 又跑了拦截"的双计数。
+    """
+    global _truncation_streak
+    _truncation_streak += 1
+    return _truncation_streak
 
 
 def _partial_dir() -> str:
@@ -255,8 +279,9 @@ def guard(tool_name: str, raw: str, parsed: dict | None,
         return None
     if not raw or not looks_truncated(raw):
         return None
-    _truncation_streak += 1
+    # 递增走共用入口(finish_reason 拦截也走它,见 note_truncation 的说明)
+    streak = note_truncation()
     # 落证据文件仍限白名单;不在白名单的工具只拦不落盘
     path = (save_partial(tool_name, raw, parsed, missing)
             if tool_name in TOOLS_WITH_PARTIAL else None)
-    return truncation_message(tool_name, raw, path, missing, _truncation_streak)
+    return truncation_message(tool_name, raw, path, missing, streak)

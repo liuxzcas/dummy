@@ -750,6 +750,13 @@ class DummyAgent:
 
     def _chat_impl(self, user_input: str) -> str:
         """chat() 的本体(工具循环)。调用方负责收口,见 chat()。"""
+        # ============ 每轮开头清零连续截断计数(2026-12-14) ============
+        # "连续 N 次"只在**同一场对话里反复撞墙**时才有意义。
+        # 不清零的话它是进程级的:上午撞一次上限、下午再撞一次,
+        # 第二条消息就会说"这是连续第 2 次" —— 而两次之间毫无关系,
+        # 模型会以为自己陷入了循环。(同 guardrails.reset_for_turn 的理由)
+        arg_guard.reset_streak()
+
         # ============ autopilot:轮开始前拍一份 garage 快照 ============
         # 轮末 _report_garage_changes 用差集算出"本轮新增了什么"。
         # 只在 autopilot 下拍 —— 普通模式不需要这份报告,
@@ -900,9 +907,15 @@ class DummyAgent:
                 # 用默认值 False 意味着"没有截断信息" —— 与 provider 不返回
                 # finish_reason 时的处理一致,不假装检测过。
                 if getattr(self.llm, "last_truncated", False):
+                    # 先记账再渲染 —— 渲染要用这次的计数。
+                    # 走 arg_guard.note_truncation() 而不是自己 += 1:
+                    # 那是私有变量,两处各加会迟早双计数
+                    # (同一响应既跑了 guard() 又跑了拦截的情况)。
+                    _streak = arg_guard.note_truncation()
                     _trunc_msg = self._truncation_block_message(
                         response_message.tool_calls,
-                        getattr(self.llm, "last_finish_reason", None))
+                        getattr(self.llm, "last_finish_reason", None),
+                        streak=_streak)
                     for _tc in response_message.tool_calls:
                         self.history.append({
                             "role": "tool",
@@ -1411,7 +1424,8 @@ class DummyAgent:
               f"删重复 {stats['dropped_duplicates']}")
         self._persist_history()
 
-    def _truncation_block_message(self, tool_calls, finish_reason: str | None) -> str:
+    def _truncation_block_message(self, tool_calls, finish_reason: str | None,
+                                  streak: int | None = None) -> str:
         """整批不执行时,给**每一条** tool_call 的回复内容(2026-12-13)。
 
         为什么不复用 arg_guard.truncation_message:
@@ -1421,8 +1435,10 @@ class DummyAgent:
         最终版本。措辞必须如实说出这种不确定性,不能让代码替模型断言
         "你这条一定是坏的"。
 
-        连续截断的升级建议复用 arg_guard 那套文案的同一份判断依据
-        (_truncation_streak / REPEAT_HINT_THRESHOLD),不另写一套。
+        streak:本次是连续第几次截断。**由调用方传进来,不自己读全局**
+        —— 全局值要靠 note_truncation() 递增,而递增点必须和 guard() 共用。
+        早期版本在这里 `getattr(arg_guard, "_truncation_streak", 0)`,
+        但没人递增它,升级文案永远是死代码(2026-12-14 修)。
         """
         n = len(tool_calls)
         names = "、".join(
@@ -1442,8 +1458,9 @@ class DummyAgent:
             "    或先用 terminal 跑脚本生成,而不是让 content 一次性长到撞上限;",
             "  · 要跑命令 → 精简表达(过长的命令参数最容易在这里被切断)。",
         ]
-        # 连续截断:复用 arg_guard 已有的阈值与计数
-        streak = getattr(arg_guard, "_truncation_streak", 0)
+        # 连续截断的升级建议:streak 由调用方传入(见 docstring)
+        if streak is None:
+            streak = getattr(arg_guard, "_truncation_streak", 0)
         if streak >= arg_guard.REPEAT_HINT_THRESHOLD:
             lines.extend([
                 "",

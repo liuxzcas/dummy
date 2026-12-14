@@ -350,3 +350,26 @@ class TestParseToolArgumentsReturnsStrategy:
         args, strategy = self._parse("完全不是 JSON")
         assert strategy == "failed" and "_error" in args
 
+def test_guard_uses_shared_increment(garage, monkeypatch):
+    """guard() 的递增必须走 note_truncation()（2026-12-14）。
+
+    ============ 为什么要有这条 ============
+    finish_reason 的拦截和 guard() 都要记"连续第几次截断"。
+    两处各自 `_truncation_streak += 1` 会迟早出现双计数
+    （一次响应既跑 guard 又跑拦截）。
+
+    所以递增只保留一个入口。这条测试锁住"guard 确实调了它" ——
+    直接改私有变量、绕过入口的写法会红。
+    """
+    arg_guard.reset_streak()
+    calls = {"n": 0}
+    real = arg_guard.note_truncation
+
+    def spy():
+        calls["n"] += 1
+        return real()
+
+    monkeypatch.setattr(arg_guard, "note_truncation", spy)
+    arg_guard.guard("write_file", '{"content": "x', {}, ["path"])
+    assert calls["n"] == 1, "guard 没走共用递增入口 note_truncation()"
+

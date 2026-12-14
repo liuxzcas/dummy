@@ -296,6 +296,34 @@
 > （dry-run 变执行 2 failed / 预览谎称已执行 1 failed / apply 实际 dry-run 7 failed）。
 > 全量 1087 passed。
 >
+> **⚠️ 2026-12-14 修复一个严重缺陷：上面那版"确认前就执行了"**
+>
+> 上面写的"确认后执行"是**假的**。实际链路：
+> ```
+> main.py:698  handle_archive_command(user_input, store)   ← apply 默认 False
+>   └─ 函数内部 want_apply = apply or stem[1]=="apply"     ← 自己从文本认出了 apply
+>     └─ 于是第一次调用就执行了归档
+> main.py:700  然后才问 "确认执行归档? (y/N)"
+>   └─ 选 N → 「已取消,什么都没改」                        ← 假话,数据早就改了
+> ```
+> 实测：会话数 1 → 0，用户还没被问。
+>
+> **根因：纯函数越界** —— `handle_archive_command` 既出计划又执行，
+> 还从 `user_input` 里猜意图。更糟的是 `test_apply_keyword_in_text`
+> **把这个 bug 测成了规格**（断言"文本里有 apply 就执行"），
+> 所以它永远绿。
+>
+> **修法**（2026-12-14）：
+> - `handle_archive_command` 去掉文本推断，`apply` 只由调用方显式传
+> - 新增 `run_archive_command(agent, user_input, confirm)`，三段式
+>   **计划 → 确认 → 执行**，`confirm` 注入（同 tools 的 `_confirm` 做法）
+> - 主循环只负责把 `confirm` 接到真实终端
+> - `test_apply_keyword_in_text` → `test_apply_keyword_in_text_does_not_execute`
+> - 新增 `TestCommandOrder` 7 条，锁**顺序**而不只是纯函数返回值
+>
+> 变异验证 3/3：退回"纯函数自己猜 apply"(4 failed) /
+> "先执行再问确认"(4 failed) / "确认结果被无视"(4 failed)。
+>
 > **尚未做（这一项的另一半）**：
 > - `legacy_images.py` 没有对应 CLI —— 它处理的是"历史内嵌 base64 图片导出"，
 >   与 `/archive` 语义不同，需要单独定一个 `/images export` 之类的命令

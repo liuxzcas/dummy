@@ -267,15 +267,73 @@ class TestTruncationMessage:
         assert "length" in agent._truncation_block_message(fake, "length")
         assert "max_tokens" in agent._truncation_block_message(fake, "max_tokens")
 
-    def test_escalates_on_repeat(self, monkeypatch):
-        """连续截断 ≥2 次 → 升级建议(复用 arg_guard 的阈值与计数)。"""
-        monkeypatch.setattr(arg_guard, "_truncation_streak",
-                            arg_guard.REPEAT_HINT_THRESHOLD)
-        agent = _make_agent(ScriptedLLM([]))
-        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
-        msg = agent._truncation_block_message(fake, "length")
-        assert "连续第" in msg
-        assert "别原样重试" in msg
+    def test_escalates_on_repeat(self):
+        """**同一次对话内**连续撞两次 → 第二次带升级建议。
+
+        ============ 这条原来是"伪造前提"的典型 ============
+        旧版本:
+            monkeypatch.setattr(arg_guard, "_truncation_streak",
+                                arg_guard.REPEAT_HINT_THRESHOLD)
+            msg = agent._truncation_block_message(fake, "length")
+            assert "连续第" in msg
+
+        它直接把手搓计数器设成阈值,只测了**渲染**分支 ——
+        而当时的真 bug 恰恰是"没有任何代码递增这个计数器",
+        升级文案在真实路径上是死代码。测试永远绿。
+
+        现在:真跑,不伪造。但注意"连续"的语义边界 ——
+        `_chat_impl` 每轮开头会 `reset_streak()`,所以**两次独立 chat()
+        之间不累计**。要触发升级,必须在**同一次 chat 里**连撞两次。
+        """
+        # 一个脚本:第一次吐工具调用(截断),重试后还是吐工具调用(再截断)
+        llm = ScriptedLLM([("terminal", {"command": "echo A"}),
+                           ("terminal", {"command": "echo B"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("测")
+
+        tool_msgs = [m["content"] for m in agent.history if m.get("role") == "tool"]
+        assert len(tool_msgs) >= 2, f"应至少两次拦截,实际 {len(tool_msgs)}"
+        assert "连续第" not in tool_msgs[0], "第 1 次不该有升级建议"
+        assert "连续第" in tool_msgs[1], (
+            "同一轮里连续两次截断,第二次没有升级建议 —— "
+            "note_truncation() 没被调用"
+        )
+        assert "别原样重试" in tool_msgs[1]
+
+    def test_streak_resets_between_turns(self):
+        """**跨对话不累计**:两次独立 chat() 各算第 1 次。
+
+        这是 2026-12-14 的设计修正:之前 streak 是纯进程级,
+        上午撞一次、下午撞一次会说"这是连续第 2 次" ——
+        而两次之间毫无关系,模型会以为自己陷入了循环。
+        """
+        llm = ScriptedLLM([("terminal", {"command": "echo A"})])
+        agent = _make_agent(llm, truncate=True)
+        agent.autopilot = True
+        agent.chat("第一次")
+
+        # 第二轮:重新造个替身,但 agent 复用 —— 测的是 _chat_impl 里的 reset
+        llm2 = ScriptedLLM([("terminal", {"command": "echo B"})])
+        agent.llm = llm2
+        llm2.truncate_every_call = True
+        llm2._refresh_truncation()
+        agent.chat("第二次")
+
+        last = [m["content"] for m in agent.history if m.get("role") == "tool"][-1]
+        assert "连续第" not in last, \
+            "跨对话仍累计了 streak —— 每轮开头没 reset"
+
+    def test_note_truncation_is_the_only_increment(self):
+        """递增必须走 note_truncation() —— guard() 和拦截共用同一个入口。
+
+        直接 `+= 1` 私有变量会迟早双计数(同一响应既跑 guard 又跑拦截)。
+        """
+        arg_guard.reset_streak()
+        assert arg_guard.note_truncation() == 1
+        assert arg_guard.note_truncation() == 2
+        arg_guard.reset_streak()
+        assert arg_guard._truncation_streak == 0
 
 
 class TestOutputLimitInPrompt:

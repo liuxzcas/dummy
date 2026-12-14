@@ -253,6 +253,93 @@ grep "反复失败\|完全相同内容失败" *.py      # 代码注释里的"已
 
 ---
 
+## 五之二、两个更典型的例子（2026-12-14 外部 review 抓到的）
+
+这份文档写完之后不到一天，同一个仓库里又出现了两个同款错误。
+它们比上面那些例子**更典型**，因为**测试主动伪造了前提**。
+
+### 例子 A：测试把 bug 测成了规格（`/archive`）
+
+```python
+# tests/test_archive_command.py（错误版本）
+def test_apply_keyword_in_text(self, store):
+    _add_session(store, "old-0001", days_ago=...)
+    M.handle_archive_command("/archive apply", store)   # apply 默认 False
+    assert _count_sessions(store) == 0                  # 断言已执行
+```
+
+这条测试断言的正是 bug 行为：纯函数**从文本里自己猜出** `"apply"` 并执行了。
+而主循环第一句正是这么调的 —— **那时用户还没被问 y/N**。
+
+用户选 N 后提示「已取消，什么都没改」，但数据早已改变（实测会话数 1→0）。
+
+**这条测试为什么永远绿**：它测的是"功能生效"（执行了），
+而不是"功能没越界"（没确认就不该执行）。
+
+**修完之后的断言反过来**：
+
+```python
+def test_apply_keyword_in_text_does_not_execute(self, store):
+    M.handle_archive_command("/archive apply", store)   # apply=False
+    assert _count_sessions(store) == 1, "纯函数不该自己从文本里猜出要执行"
+```
+
+### 例子 B：测试伪造前提（`_truncation_streak`）
+
+```python
+# tests/test_finish_reason.py（错误版本）
+def test_escalates_on_repeat(self, monkeypatch):
+    monkeypatch.setattr(arg_guard, "_truncation_streak",
+                        arg_guard.REPEAT_HINT_THRESHOLD)   # ← 手搓前提
+    msg = agent._truncation_block_message(fake, "length")
+    assert "连续第" in msg
+```
+
+它直接把计数器设成阈值，**只测了渲染分支**。
+
+而当时真正的 bug 是：**没有任何代码递增这个计数器** ——
+`finish_reason` 拦截在 `core.py:902` 就 `continue`，那一轮走不到
+`guard()`（唯一的递增点）。于是升级文案在真实路径上是死代码。
+
+**恰好在这个功能最需要它的场景里失效**：模型撞上限 → 收到同一条消息
+→ 原样重发 → 再撞上限，可以一直循环到轮次预算耗尽。
+
+**修完之后的断言**：
+
+```python
+def test_escalates_on_repeat(self):
+    # 真跑：同一轮里连撞两次
+    agent.chat("测")
+    tool_msgs = [m["content"] for m in agent.history if m.get("role") == "tool"]
+    assert "连续第" not in tool_msgs[0]
+    assert "连续第" in tool_msgs[1]      # ← 没递增就红
+```
+
+### 这两个例子的共同点
+
+| | 例子 A | 例子 B |
+|---|---|---|
+| 测试在证明 | 执行了（功能生效） | 渲染了（功能生效） |
+| 实际该证明 | 没确认不该执行（边界） | 计数真的递增了（机制） |
+| 为什么永远绿 | 断言的正是 bug | 前提被手工伪造 |
+
+**共同点不是"粗心"，是它们都在证明功能生效，而不是证伪。**
+
+### 可复用的动作
+
+每新增一道"门"（拦截、暂停、驳回、确认），**顺手在注释里写一行**：
+
+```
+把 <哪一行> 删掉 → <哪条测试> 会红
+```
+
+写不出来，说明这道门没有测试守着。
+
+12-12 那三个 bug 就是靠变异测试抓出来的，这套习惯已经验证过有效 ——
+只是当时没用到新写的门上。
+
+---
+
 ## 六、如果只记三条
 
 1. **边界输入要和正确输入一样多**
