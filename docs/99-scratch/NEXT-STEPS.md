@@ -1,0 +1,175 @@
+# 下一步做什么 —— 唯一待办入口（2026-12-14 整理）
+
+> **这份文档是"接下来要做什么"的唯一入口。**
+> 原来这件事分散在 6 份文档里（`next-steps-2026-12-08` / `quality-review-2026-12-12` /
+> `pending-designs-2026-12-12` / `work-plan-2026-12-13` / `product-direction-v2-2026-12-13` /
+> `architecture-review`），读一遍要翻 6 份、还要自己做交叉比对。现在**只在这里看待办**。
+>
+> **旧文档不删**——它们是"为什么这么排"的依据（证据、勘误、被推翻的方案都在原文里）。
+> 本文每一行都标了出典，要细节就跳过去。
+
+---
+
+## 0. 现在是什么状态
+
+```
+测试      1164 passed / 1 xfailed（串行 ~140s；并行 -n 8 -m "not timing" ~52s）
+代码      ~14,637 行（顶层 + tools，不含测试）
+提交      257 个   git HEAD = b859ae6
+core.py   2526 行（architecture-review 自己的预警线 1500，超 68%）
+garage/   48 MB（12-14 从 1.4 GB 瘦身）
+记忆库    37 条（清理后）
+```
+
+---
+
+## 1. 该做的（未完成）
+
+按「收益/风险」排序。每项都带**为什么**和**出典**。
+
+### 1.1 拆 `core.py`（3~5 天，风险最高）
+
+**为什么**：`architecture-review.md` 自己定的预警线是「> 1500 行 → 再考虑拆」，
+现在 **2526 行**（超 68%），条件早已成立。下批计划（Cron / Gateway / Sub-agent）也要往这里挂。
+
+**方案**（`quality-review` §2.2）：
+```
+injections.py   六段注入与缓存顺序
+interrupt.py    监听器 + 检查点 + InputSource
+learning.py     纠正/错误反思钩子
+runtime.py      锁 / 用量 / 落库 / 日志
+core.py         只留循环与编排，目标 800 行以内
+```
+
+**风险与做法**：先只拆 `injections.py`（改动面最小、被 `test_skills.py` 等覆盖最好），
+验证一轮再决定要不要继续。
+
+**状态**：⏸ **按用户要求往后放（12-14 晚）** —— 不是不做。
+
+---
+
+### 1.2 工具结果结构化（中，`pending-designs` #1）
+
+**为什么**：`is_tool_error` 至今仍是**字符串判定**（前缀匹配 `[ToolDispatch]`/`[错误]`）。
+结构化返回值（`ToolResult` 对象）能让"成功/失败"不再靠猜字符串。
+
+**当前核实**：`ToolResult` 零命中，`is_tool_error` 4 处消费方。
+**文档**：`90-research/tool-result-structuring-design.md`
+
+---
+
+### 1.3 确认意图说明 + 会话摘要（中，`pending-designs` #2）
+
+**为什么**：确认框只显示"要写文件"，不说明**为什么写**；会话也没有主题摘要。
+**当前核实**：无 `intent` 参数、无三列 schema。
+**文档**：`07-phase4-proactive/ux-intent-and-session-summary-design.md`
+
+---
+
+### 1.4 POSIX 打断补全（中，`pending-designs` #8）
+
+**为什么**：`input_source.py` 里没有 `termios`/`select` —— **Linux/macOS 上 `/p` 打断失效**。
+**文档**：`05-cross-platform/prompt-toolkit-migration-plan.md` 第 3 步
+
+---
+
+### 1.5 四区 Context Assembler（大，`pending-designs` #12）
+
+**为什么**：现在是全局静态前缀（Prompt Cache 友好），但"每轮选哪些历史/记忆"没有独立装配层。
+**文档**：`90-research/system1-and-context-assembly-eval.md` §2.3
+
+---
+
+### 1.6 其它小项（各自 0.5~1 天）
+
+| 项 | 为什么 | 出典 |
+|---|---|---|
+| `screenshot` 工具 | `read_image` 已做，`screenshot` 仍是占位（未注册） | `pending-designs` #4 |
+| 临时产物「询问清除」 | 现在只报告"garage 新增 N 项"，没升级成"一键清除" | `pending-designs` #7 |
+| 压缩器「每 5 次重建摘要」 | 无重建计数，长期压缩会漂 | `pending-designs` #10 |
+| 检查项沉淀（check 库） | 文档自己写「等跑出真实条目再建」 | `pending-designs` #11 |
+| `.exe` 打包 / 自动更新 | 先有稳定交付流再说 | `pending-designs` #13 |
+| 输入层常驻 Application 第 3-5 步 | 第 1、2 步已做 | `pending-designs` #3 |
+
+---
+
+### 1.7 旁路调用优化（`quality-review` §3 第一优先，2~3 天）
+
+**为什么**：`expand_query` 每轮都调模型；记忆抽取也在返回路径上。
+**方案**：①记忆抽取移出返回路径 ②`expand_query` 改成"先本地 jieba 检索，零命中才调模型"。
+**风险**：动的是主循环时序，需要仔细测。**建议等 1.1 拆完后再做**（`expand_query` 在 `core.py` 里）。
+
+---
+
+## 2. 已完成（别重复做）
+
+`pending-designs` 的 16 条里，**7 条已做完**（核实到 12-14 晚）：
+
+| # | 项 | 何时 | 结果 |
+|---|---|---|---|
+| 5 | 打断阶段二三 | 12-13 | 阶段二（批次上下文 N/M）完成；阶段三未做 |
+| 6 | 批次上下文 + `finish_reason` | 12-13 | `finish_reason ∈ {length, max_tokens}` → 整批不执行 |
+| 9 | 两项定向重构 | 12-13~14 | `import shutil` 提顶部；分发表**评估后不做**，改补 26 条契约测试 |
+| 14 | `retention` 接 CLI | 12-13 | `/archive` + `/archive apply`（计划→确认→执行三段式） |
+| 15 | 存量记忆拆分 | 12-14 | 34 → 23 条（后清理到 37 条），40 个信息点零丢失 |
+| 16 | 持久层占位文案 | 12-13 | `MISSING_TOOL_REPLY` → `[结果未知]` |
+| 3 | 输入层常驻 App 第 1、2 步 | 12-13 | `ui.raw()` 线程安全完成、`QueueSource` 抽象完成 |
+
+**另有两批不在 `pending-designs` 里但已做完**（见 §4）：
+- 12-14 晚：P1 收尾（garage 瘦身 / 两段内联逻辑抽取 / 第二轮 review 的两个 bug）
+- 12-14 晚：英文标识符 dual（驼峰子词可查）
+
+---
+
+## 3. 明确不做的（别翻出来当待办）
+
+| 项 | 理由 | 出典 |
+|---|---|---|
+| `main.py` 命令分发表 | 收益小、风险落点差（含 2 条动数据分支且零测试）、成本 0.5h→2-3h | `work-plan` ④ → 评估后改 5b' |
+| 工具结果结构化（**排 core 拆分之后**） | 先拆文件，再改返回值契约 | `work-plan` §5 |
+| 工具并发执行 | 调研结论明确「不推荐现在做」 | `work-plan` §5 |
+| 知识图谱记忆 | 自己的调研已否掉 | `work-plan` §5 |
+| Cron / Gateway / Sub-agent / Plugin / GUI | 只有目标没有设计，`core.py` 没拆完前没地方挂 | `work-plan` §5 |
+| Zone 4 / 输入层 v2 | 大重构，依赖 core 拆分 | `work-plan` §5 |
+| 记忆加 `kind` 字段 | **观察项**：如果清理后又攒出十几条「任务进度」型记忆才做 | 12-14 讨论 |
+
+---
+
+## 4. 已完成的活动（12-08 之后，按时间）
+
+> 这一段是「免得重复做」的对照表。详细经过在 `development-history.md`。
+
+| 时间 | 内容 |
+|---|---|
+| 12-08 | **P0 五项全部收口**（session_store 三 bug / Prompt Cache 顺序 / `/improve` 三 bug / cygpath / 工具超时） |
+| 12-09 | **测试提速** 165s → 52s（`-n 8`） |
+| 12-10 ~ 12-11 | 文档同步三轮 |
+| 12-12 | 修 `quality-review` 三缺陷（`write_file` 前缀误判 / `arg_guard` 误杀 / `Any` 未导入） |
+| 12-13 | `pending-designs` 第一批 5 项（`MISSING_TOOL_REPLY` / 批次上下文 / `finish_reason` / `/archive` / 测试盲区复盘） |
+| 12-14 | 记忆库清理 34→23；第二轮 review 抓的 2 个 bug（`/archive` 确认前执行、截断升级建议死代码）；P1 收尾（garage 瘦身 / 内联抽取）；英文标识符 dual |
+
+---
+
+## 5. 出典对照（要看细节时跳哪里）
+
+| 想问什么 | 看哪份文档 |
+|---|---|
+| 这条待办的**完整方案** | `pending-designs-2026-12-12.md`（16 条逐条核实，含勘误） |
+| 为什么这么排 | `work-plan-2026-12-13.md`（8 项排期 + 纪律） |
+| 历史体检结论 | `next-steps-2026-12-08.md`（P0/P1/P2）· `quality-review-2026-12-12.md` |
+| 产品方向 | `product-direction-v2-2026-12-13.md`（"跨域能力"而非"教学助手"） |
+| 架构预警线 | `architecture-review.md`（08-21 老文档，有 12-09/12-13 更新标注） |
+| 我做的东西到底能干什么 | `现状说明.md`（白话版，只给作者自己看） |
+| 已经走过的路 | `docs/00-overview/development-history.md`（全文主线） |
+
+---
+
+## 6. 每项都要遵守的纪律
+
+（来自 `work-plan` §七，原文照录）
+
+1. **改动前先核实** —— 凡是"多久调一次""谁消费它"这类**调用链断言**，必须跑一遍或列出所有调用点。
+2. **改完必做变异测试** —— 把修复退回去，看测试挂不挂。
+3. **只在 `main` 上做**，每项单独提交，提交信息写清"改前什么行为、改后什么行为"。
+4. **改完跑全量**，基线只能涨不能跌。
+5. **（12-14 新增）每新增一道"门"（拦截、暂停、驳回、确认），写一行注释：删掉哪行会红哪条测试。**
