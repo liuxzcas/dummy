@@ -28,7 +28,7 @@
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 11 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 4 |
-| [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估、意图识别评测、待办清单 | 5 |
+| [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | ★ NEXT-STEPS（待办入口）、体检/评估/排期依据、讨论记录 | 11 |
 
 **注**：没有 `01-phase0-1/` —— Phase 0/1 的文档极少（原型期的设计文档已归入 `00-overview/design-phase0*.html`）。
 
@@ -149,9 +149,13 @@
 ### 99-scratch
 **看什么**：过程中的讨论与评估草稿（未成定论）。
 
-- `architecture-review.md` —— 架构评估（耦合/内聚审查）
+- **`NEXT-STEPS.md`** —— ★ **「下一步做什么」的唯一入口**（12-14 整理）。要看待办就看这份
+- `next-steps-2026-12-08.md` · `quality-review-2026-12-12.md` · `pending-designs-2026-12-12.md`
+  · `work-plan-2026-12-13.md` · `product-direction-v2-2026-12-13.md` · `architecture-review.md`
+  —— 这些已标注「**不是待办入口**」，保留作**依据**（体检结论 / 方案正文 / 排期理由）
 - `discussion-notes.md` —— 待讨论事项
 - `intent-recognition-eval.md` / `web-search-rework-eval.md` —— 评估记录
+- `现状说明.md` —— 白话版现状（只给作者自己看，不对外）
 
 ---
 
