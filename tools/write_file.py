@@ -139,6 +139,35 @@ def _colorize_diff_line(line: str) -> str:
     return stripped
 
 
+def _read_existing(full_path: str) -> tuple[str | None, str]:
+    """读一个已存在的文件,返回 (文本, 编码名);读不了返回 (None, 错误说明)。
+
+    ============ 为什么需要它(2026-12-15) ============
+    原来 write_file 的三个 mode 各自 `open(..., "r", encoding="utf-8")`,
+    且整个 handler 只 catch 了 (PermissionError, IsADirectoryError, OSError)。
+    **UnicodeDecodeError 是 ValueError 的子类,不是 OSError** —— 漏掉 →
+    穿透到 ToolRegistry.dispatch → "[ToolDispatch] write_file 执行异常:
+    UnicodeDecodeError: ..."。模型看不到可操作的提示。
+
+    GBK 文件在中文 Windows 上很常见(如 .bat / 老的 .txt / .reg)。
+
+    复用 read_file 的 `_try_decode`(BOM / UTF-16 BOM / GBK 三对都处理过)。
+    **解码不干净**(有 U+FFFD 的 "utf-8(有解码错误)")→ 返回 None ——
+    那种内容不能写回,否则会把坏内容固化进文件。
+    """
+    from .read_file import _try_decode
+    try:
+        with open(full_path, "rb") as f:
+            raw = f.read()
+    except (PermissionError, OSError) as e:
+        return None, f"{type(e).__name__}: {e}"
+    text, enc, bad = _try_decode(raw)
+    if "(" in enc:          # "utf-8(有解码错误)"
+        return None, (f"不是可安全解码的文本文件(utf-8/gbk 都解不干净,"
+                      f"有 {bad} 处替换字符)")
+    return text, enc
+
+
 def _show_diff(old: str, new: str, path: str, _confirm) -> bool:
     """展示新旧内容差异，询问用户是否确认。返回 True 表示确认写入。
 
@@ -323,8 +352,9 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
 
         # ---- Diff 预览（覆盖已有文件时；确认输入由 _confirm 收集） ----
         if mode == "overwrite" and os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_content = f.read()
+            old_content, _enc = _read_existing(full_path)
+            if old_content is None:
+                return f"[错误] 读取失败: {_enc}"
             if _confirm is None:
                 if old_content == content:
                     return "[跳过] 文件内容无变化"
@@ -333,8 +363,9 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
 
         # ---- 追加模式：合并原内容 ----
         if mode == "append" and os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_content = f.read()
+            old_content, _enc = _read_existing(full_path)
+            if old_content is None:
+                return f"[错误] 读取失败: {_enc}"
             # 追加确认(零副作用:确认通过才合并;非 y/n 输入重新等待)
             if _confirm is not None:
                 ui.raw(f"  {paint('write_file 追加模式', NEUTRAL)}: 将追加 {len(content)} 字符到 {path}")
@@ -354,8 +385,10 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                         "  若要覆盖整个文件,用 mode='overwrite'(或不传 mode)。")
             if not os.path.exists(full_path):
                 return f"[错误] 文件不存在，无法修改行: {path}"
-            with open(full_path, "r", encoding="utf-8") as f:
-                old_lines = f.readlines()
+            _old_text, _enc = _read_existing(full_path)
+            if _old_text is None:
+                return f"[错误] 读取失败: {_enc}"
+            old_lines = _old_text.splitlines(keepends=True)
             # ============ 为什么单独提示 line<1(2026-10-30 实测) ============
             # 742 次调用统计里,"行号越界: 起始行 0" 出现 16 次 ——
             # 模型传了 0,说明它按 0-based 思维填的。

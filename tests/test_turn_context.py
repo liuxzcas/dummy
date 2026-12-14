@@ -298,3 +298,36 @@ class TestBatchContext:
         # 最早留下的应该是第 4 条(1-3 被挤掉了)
         assert tc.runs[0].batch_index == 4
 
+# ============================================================
+# edit_file 也要记进 changed(2026-12-15)
+# ============================================================
+def test_edit_file_also_recorded_in_changed():
+    """**edit_file 改的文件也要进 changed** —— 2026-12-15 之前漏了。
+
+    原来 `note_tool_result` 只在 tool_name == "write_file" 时记 path,
+    edit_file 改完之后收尾对照 build_stop_context() 看不到它。
+    """
+    tc = _tc()
+    tc.note_tool_result("edit_file", {"path": "a.py"}, "修改成功: a.py")
+    ctx = tc.build_stop_context()
+    assert "本轮改动/新建的文件" in ctx
+    assert "a.py" in ctx
+
+
+def test_edit_file_dedupes_with_write_file():
+    """同一个文件 write_file 又 edit_file → 改动列表只列一次。"""
+    tc = _tc()
+    tc.note_tool_result("write_file", {"path": "b.py"}, "写入成功")
+    tc.note_tool_result("edit_file", {"path": "b.py"}, "修改成功")
+    ctx = tc.build_stop_context()
+    changes = ctx.split("本轮执行记录")[0]
+    assert changes.count("b.py") == 1, f"改动列表应去重: {changes}"
+
+
+def test_edit_file_what_says_modified():
+    """edit_file 的"做了什么"应写「修改」而不是「写入」。"""
+    tc = _tc()
+    tc.note_tool_result("edit_file", {"path": "c.py"}, "修改成功: c.py")
+    ctx = tc.build_stop_context()
+    assert "修改 c.py" in ctx
+

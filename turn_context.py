@@ -413,11 +413,15 @@ class TurnContext:
         序号与总数(阶段二)。调用方不传时渲染不带 N/M,行为不变。
         """
         args = args or {}
-        if tool_name == "write_file":
+        if tool_name in ("write_file", "edit_file"):
+            # 两个都是"改文件"的工具 —— 都要记进 self.changed(本轮改动文件账本)。
+            # edit_file 是 2026-12-15 新加的:漏了这一行,收尾对照
+            # build_stop_context() 就看不到它的修改(用户 12-15 发现)。
             path = args.get("path")
             if path:
                 self.changed.append(str(path))
-            what = f"写入 {path}" if path else "写入"
+            verb = "修改" if tool_name == "edit_file" else "写入"
+            what = f"{verb} {path}" if path else verb
             self._add(tool_name, what, _digest(result),
                       batch_index, batch_total)
             return

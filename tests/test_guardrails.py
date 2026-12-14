@@ -205,3 +205,23 @@ def test_e2e_report_reaches_model_as_fact(run_script, tmp_path):
     rep = str(_reports(agent.history)[0]["content"])
     assert "连续相同次数" in rep
     assert "改动" in rep
+
+# ============================================================
+# MUTATING_TOOLS 要含 edit_file(2026-12-15)
+# ============================================================
+def test_mutating_tools_contains_edit_file():
+    """**edit_file 是有副作用工具** —— 2026-12-15 之前漏了。
+
+    漏了的后果:_is_idempotent("edit_file") 返回 False(既不在 mutating
+    也不在 idempotent),行为上碰巧是对的,但语义是"未知工具"。
+    一旦以后新增"非只读一律按可变处理"的逻辑,就会漏。
+    """
+    from tool_guardrails import MUTATING_TOOLS
+    assert "edit_file" in MUTATING_TOOLS
+
+
+def test_mutating_and_idempotent_disjoint():
+    """两类集合必须不相交 —— 一个工具不能既是只读又是有副作用。"""
+    from tool_guardrails import IDEMPOTENT_TOOLS, MUTATING_TOOLS
+    assert not (IDEMPOTENT_TOOLS & MUTATING_TOOLS)
+

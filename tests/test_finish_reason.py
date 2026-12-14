@@ -261,6 +261,21 @@ class TestTruncationMessage:
         assert "可能" in msg
         assert "原样重发" in msg, "要告诉模型可以自己判断后重发"
 
+    def test_mentions_edit_file_and_no_heredoc(self):
+        """截断提示要跟 prompt.py 第 7 条一致(2026-12-15)。
+
+        12-15 加 edit_file 时发现:prompt.py 已说"改已有文件用 edit_file"/
+        "别用 terminal heredoc 写大文件",但 core.py 的截断提示还在说
+        "或先用 terminal 跑脚本生成",一次没提 edit_file。
+        两处提示自相矛盾 —— 这里锁住它们一致。
+        """
+        agent = _make_agent(ScriptedLLM([]))
+        fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
+        msg = agent._truncation_block_message(fake, "length")
+        assert "edit_file" in msg, "截断提示没提 edit_file(与 prompt.py 自相矛盾)"
+        assert "heredoc" in msg.lower() or "EOF" in msg, "没提别用 heredoc 写大文件"
+        assert "用 terminal 跑脚本生成" not in msg, "还在引导用 terminal 跑脚本生成"
+
     def test_no_fallback_to_private_global(self):
         """**不变量**:不传 streak 时不读私有全局(2026-12-14 删掉兜底)。
 

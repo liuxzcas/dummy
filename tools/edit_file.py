@@ -117,11 +117,39 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
     if os.path.isdir(full_path):
         return f"[错误] 这是一个目录,不是文件: {path}"
 
+    # ============ 读文件:按 BOM / UTF-8 / GBK 依次试(2026-12-15) ============
+    # 原来是 `open(full_path, "r", encoding="utf-8")` + catch (PermissionError, OSError)。
+    # GBK 文件/含非法字节时抛 **UnicodeDecodeError** —— 它是 ValueError 子类,
+    # 不是 OSError,所以被漏掉 → 穿透到 ToolRegistry.dispatch →
+    #   "[ToolDispatch] edit_file 执行异常: UnicodeDecodeError: ..."
+    # 模型看不到可操作的提示。
+    #
+    # 复用 read_file 的 `_try_decode`(它已经处理 BOM / UTF-16 BOM / GBK)。
+    # **写回也要用同一个编码** —— 否则会把 GBK 文件改坏成乱码。
+    from .read_file import _try_decode
     try:
-        with open(full_path, "r", encoding="utf-8") as f:
-            old_content = f.read()
+        with open(full_path, "rb") as f:
+            raw = f.read()
     except (PermissionError, OSError) as e:
         return f"[错误] 读取失败: {type(e).__name__}: {e}"
+
+    old_content, enc, bad = _try_decode(raw)
+    # 换行:记下原文件的风格,读时统一成 \n 再比(同 open(..., "r") 的
+    # universal-newlines 行为 —— 原来的写法靠它,改成 rb 后不自动转,测试红了)。
+    # 写回时按原风格还原,别把 LF 文件改成 CRLF。
+    _crlf = old_content.count("\r\n")
+    _lf = old_content.count("\n") - _crlf
+    _newline = "\r\n" if _crlf and not _lf else "\n"
+    old_content = old_content.replace("\r\n", "\n")
+
+    # 「有解码错误」的编码名不能用来写回 —— 名字里带"(有解码错误)",
+    # 且内容已经含 U+FFFD 替换字符。写回等于把坏内容固化进文件。
+    if "(" in enc or enc.startswith("utf-8("):
+        return (f"[错误] {path} 不是可安全解码的文本文件"
+                f"(按 utf-8/gbk 都解不干净,有 {bad} 处替换字符)。\n"
+                f"  edit_file 改不了它 —— 它不知道原本是什么编码,"
+                f"硬改会把文件写坏。\n"
+                f"  (可以先用 terminal 的 python 以指定编码读,确认要改什么)")
 
     # ============ 唯一性检查 ============
     count = old_content.count(old_string)
@@ -157,8 +185,14 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
     # ============ 原子写 ============
     try:
         tmp_path = full_path + ".hermes-tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            f.write(new_content)
+        # 用**读进来的那个编码**写回 —— 否则 GBK 文件会被写成乱码
+        # (原来写死 encoding="utf-8")。
+        # newline="" —— 别让 Python 的通用换行转成平台默认(Windows 会转 CRLF)。
+        # 换行风格已经按原文件还原好了(见 _newline),这里原样写出去。
+        out_text = (new_content if _newline == "\n"
+                    else new_content.replace("\n", _newline))
+        with open(tmp_path, "w", encoding=enc, newline="") as f:
+            f.write(out_text)
         os.replace(tmp_path, full_path)
     except PermissionError:
         return f"[错误] 无权限写入: {path}"
@@ -170,6 +204,10 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
     added = new_string.count("\n") + (0 if not new_string or new_string.endswith("\n") else 1)
     result = (f"修改成功: {path} (替换了 {removed} 行 → {added} 行, "
               f"文件共 {new_content.count(chr(10)) + 1} 行)")
+    # 非 utf-8 时告诉模型用的什么编码(同 read_file 的做法 —— 不告诉它,
+    # 它会以为文件本来就是 utf-8)
+    if enc not in ("utf-8", "utf-8-sig"):
+        result += f" [编码: {enc}]"
 
     # ---- 语法检查(仅 .py) ----
     if verify:

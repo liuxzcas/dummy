@@ -209,6 +209,10 @@ def truncation_message(tool_name: str, raw: str, partial_path: str | None,
             '     再一次性 write_file(mode="overwrite") 整份写入。',
             '  ② 分段：先 write_file(mode="overwrite") 写前半，再 write_file(mode="append") 写后半。',
             "     ⚠ append 只在文件已存在时才是追加；文件不存在时会新建，前半会丢。",
+            "",
+            "  · 如果是要**改已有文件的一小段**（不是新建长文件）—— 用 edit_file"
+            "(old_string → new_string)，",
+            "    只传要改的那段，不用整份重发。",
         ])
     else:
         lines.append("  （证据未落盘）")

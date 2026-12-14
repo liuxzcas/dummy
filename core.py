@@ -1480,9 +1480,11 @@ class DummyAgent:
             "  如果你确认某个调用本来就是完整的,原样重发即可,这次会被正常执行。",
             "",
             "  降低再次发生的办法:",
+            "  · 改已有文件 → 用 edit_file(old_string → new_string) 只传要改的那一小段;",
             "  · 要写长文件 → 拆成多次 write_file(mode=\"overwrite\") + 后续 append,",
-            "    或先用 terminal 跑脚本生成,而不是让 content 一次性长到撞上限;",
+            "    而不是让 content 一次性长到撞上限;",
             "  · 要跑命令 → 精简表达(过长的命令参数最容易在这里被切断)。",
+            "  · 别用 terminal 的 heredoc(cat << 'EOF' > ...) 写大文件 —— 一样会撞上限。",
         ]
         # 连续截断的升级建议:streak 由调用方传入(见 docstring,不再读全局)
         if streak >= arg_guard.REPEAT_HINT_THRESHOLD:
@@ -1490,7 +1492,8 @@ class DummyAgent:
                 "",
                 f"  这是本进程内连续第 {streak} 次因截断被拦。"
                 "别原样重试 —— 换一种表达方式再写:",
-                "  拆成多次调用、改用脚本生成、减少同一行里的引号层数。",
+                "  改已有文件用 edit_file;要写长文件拆成多次调用;"
+                "减少同一行里的引号层数。",
             ])
         return "\n".join(lines)
 
@@ -1838,7 +1841,7 @@ class DummyAgent:
         marker = "当前工作目录:"
         block = (
             f"{marker} {cwd}\n"
-            "路径规则:read_file / write_file / terminal 的相对路径"
+            "路径规则:read_file / write_file / edit_file / terminal 的相对路径"
             "**都以 garage 为基准**;绝对路径原样使用。"
         )
         self._inject_section(marker, block)

@@ -222,3 +222,66 @@ class TestPromptMentions:
         out = prompt.build_system_prompt(["edit_file", "write_file", "terminal"])
         assert "edit_file" in out
         assert "heredoc" in out.lower() or "EOF" in out
+
+# ============================================================
+# 编码:GBK 文件能改,且写回还是 GBK(2026-12-15)
+# ============================================================
+class TestNonUtf8Encoding:
+    """原来 edit_file 写死 utf-8 读 → GBK 文件抛 UnicodeDecodeError。
+
+    UnicodeDecodeError 是 ValueError 子类、不是 OSError →
+    原 except (PermissionError, OSError) 抓不住 → 穿透到 dispatch →
+    `[ToolDispatch] edit_file 执行异常: UnicodeDecodeError: ...`。
+    """
+
+    def test_gbk_file_can_be_edited(self, tmp_path):
+        """**核心断言**:GBK 文件能改,不抛异常。"""
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文内容\n第二行\n".encode("gbk"))
+        out = edit_file_handler(str(p), "中文内容", "新的内容")
+        assert "修改成功" in out
+        assert "编码: gbk" in out, "没告诉模型用的什么编码"
+
+    def test_gbk_stays_gbk(self, tmp_path):
+        """写回还是 GBK —— 不能被改成 utf-8。"""
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文内容\n".encode("gbk"))
+        edit_file_handler(str(p), "中文内容", "新的内容")
+        raw = p.read_bytes()
+        assert raw.decode("gbk") == "新的内容\n"
+        try:
+            raw.decode("utf-8")
+            assert False, "被改成 utf-8 了 —— 会把 GBK 文件破坏掉"
+        except UnicodeDecodeError:
+            pass          # 还是 gbk ✓
+
+    def test_undecodable_file_reports_error_not_crash(self, tmp_path):
+        """解不干净的文件 → 返回可读错误,**不抛异常**。"""
+        p = tmp_path / "bad.bin"
+        p.write_bytes(b"\xff\xff\xff\xff hello")
+        out = edit_file_handler(str(p), "hello", "x")
+        assert "[错误]" in out
+        assert "解码" in out or "替换字符" in out
+
+    def test_utf8_file_has_no_encoding_tag(self, tmp_path):
+        """utf-8 文件不加 [编码:] 尾巴 —— 避免每次都说噪音。"""
+        f = _write(tmp_path, "a.txt", "hello\n")
+        out = edit_file_handler(f, "hello", "bye")
+        assert "编码:" not in out
+
+
+class TestNewlinePreserved:
+    """换行风格要保留(2026-12-15 改 rb 读之后才有这个要求)。"""
+
+    def test_lf_stays_lf(self, tmp_path):
+        p = tmp_path / "lf.txt"
+        p.write_bytes(b"a\nb\nc\n")
+        edit_file_handler(str(p), "b", "B")
+        assert p.read_bytes() == b"a\nB\nc\n"
+
+    def test_crlf_stays_crlf(self, tmp_path):
+        p = tmp_path / "crlf.txt"
+        p.write_bytes(b"a\r\nb\r\nc\r\n")
+        edit_file_handler(str(p), "b", "B")
+        assert p.read_bytes() == b"a\r\nB\r\nc\r\n"
+
