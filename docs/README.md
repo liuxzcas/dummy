@@ -26,7 +26,7 @@
 | [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 12-09 | 输出层 / 环境探测 / terminal 超时 / 工具层超时 / 并发打断调研 | 8 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **Phase 4 计划机制** | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
-| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测 | 10 |
+| [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 11 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 4 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | 讨论记录、架构评估、意图识别评测、待办清单 | 5 |
 
@@ -135,6 +135,7 @@
 - `tool-result-success-failure-survey.md` —— 工具结果"成功/失败"判定调研
 - `tool-result-structuring-design.md` —— 结构化设计
 - `research-structured-tool-results.md` —— 结构化工具结果调研
+- `output-truncation-survey.md` —— **模型输出截断（`max_tokens`）防护与恢复机制调研（2026-12-14）**
 - `agent-memory-report.mobile.html` —— 移动版（**未跟踪文件**）
 
 ### 91-experiences
