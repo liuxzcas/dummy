@@ -175,3 +175,39 @@ class TestLineErrors:
             "path": tmpfile, "content": "x", "mode": "line",
             "line": 2, "line_end": 99})
         assert "line_end" in out and "超出范围" in out
+
+
+# ============================================================
+# ④ 精确放行空字符串（只放行 write_file.content）
+# ============================================================
+class TestAllowEmptyContentOnly:
+    def test_write_file_allows_empty_content(self, reg, tmp_path):
+        """write_file(content="") 应允许创建空文件。"""
+        target = tmp_path / "__init__.py"
+        out = reg.dispatch("write_file", {"path": str(target), "content": ""})
+        assert "成功" in out, out
+        assert target.exists() and target.read_text(encoding="utf-8") == ""
+
+    def test_write_file_none_content_still_blocked(self, reg, tmp_path):
+        """content=None 仍应被拦截为缺少必填参数。"""
+        out = reg.dispatch("write_file", {"path": str(tmp_path / "a.py"), "content": None})
+        assert "缺少必填参数" in out and "content" in out
+
+    @pytest.mark.parametrize("tool_name,args,missing_key", [
+        ("write_file", {"path": "", "content": "x"}, "path"),
+        ("read_file", {"path": ""}, "path"),
+        ("terminal", {"command": ""}, "command"),
+        ("edit_file", {"path": "a.py", "old_string": "", "new_string": "x"}, "old_string"),
+    ])
+    def test_other_required_empty_strings_still_blocked(
+        self, reg, tool_name, args, missing_key
+    ):
+        """除 write_file.content 外，其余必填参数传 "" 仍须拦截。"""
+        out = reg.dispatch(tool_name, args)
+        assert "缺少必填参数" in out and missing_key in out, out
+
+    def test_write_file_line_mode_empty_content_no_index_error(self, reg, tmpfile):
+        """mode='line' 传 content='' 不应触发 IndexError。"""
+        out = reg.dispatch("write_file", {
+            "path": tmpfile, "content": "", "mode": "line", "line": 1})
+        assert "IndexError" not in out and "成功" in out, out

@@ -260,6 +260,14 @@ def _clean_history_controls(history: list) -> int:
     return cleaned
 
 
+def _apply_backspace(buffer: str) -> str:
+    """退格键：只删当前未提交行的最后一个字符，不跨 \\n。"""
+    last_nl = buffer.rfind(chr(10))
+    if len(buffer) > last_nl + 1:
+        return buffer[:-1]
+    return buffer
+
+
 class _InterruptListener:
     """随时打断监听器(后台线程,无回显)。
 
@@ -348,7 +356,7 @@ class _InterruptListener:
                             return
                         if ch in (chr(8), chr(127)):  # 退格/删除
                             with self._lock:
-                                self._buffer = self._buffer[:-1]
+                                self._buffer = _apply_backspace(self._buffer)
                             if typing:
                                 # 擦掉屏幕上一个字符:"\b \b"
                                 self._echo_raw("\b \b")
@@ -398,6 +406,8 @@ class _InterruptListener:
         修法:设标志后**等 _paused_seen 事件**,确保后台线程已经退出
         内层循环。超时兜底(0.5s),不阻塞太久。
         """
+        if self._msvcrt is None:
+            return
         self._paused = True
         self._paused_seen.wait(timeout)
 
@@ -2038,7 +2048,7 @@ class DummyAgent:
         if answer != "y":
             ui.raw("\n  已拒绝,不做修改。")
             return {"status": "rejected", "tool": tool_name}
-        # 执行修改(受控区协议:检查 → 备份 → 修改 → 验证 → 回退)
+        # 执行修改(受控区协议:前置全量检查 → 备份 → 修改 → 验证 → 任一失败整批回退)
         for ch in proposal["changes"]:
             file_path = ch["file"]
             ok, reason = _is_allowed_file(file_path)
@@ -2051,51 +2061,58 @@ class DummyAgent:
                 ui.raw(f"\n  {paint('❌ 文件不存在', RED)}: {file_path}")
                 return {"status": "file_missing", "tool": tool_name,
                         "file": file_path}
-            # ② 备份(① git 检查点:git 本身是回退基座,提交由用户掌控)
-            backup = abs_path + ".improve-bak"
-            shutil.copy(abs_path, backup)
-            # ③ 修改(LLM 生成新内容,write_file 语义)
-            try:
-                new_content = _generate_new_content(
-                    self.llm, abs_path, ch["description"])
-                with open(abs_path, "w", encoding="utf-8") as f:
-                    f.write(new_content)
-            except Exception as e:
-                rollback_file(file_path, backup)
+
+        backups: dict[str, str] = {}
+
+        def _rollback_all() -> None:
+            for fp, bak in reversed(list(backups.items())):
+                rollback_file(fp, bak)
+
+        try:
+            for ch in proposal["changes"]:
+                file_path = ch["file"]
+                abs_path = os.path.join(PROJECT_ROOT, file_path)
+                # ② 备份(同一文件多次修改只保留最初备份,避免二次覆盖原始状态)
+                if file_path not in backups:
+                    backup = abs_path + ".improve-bak"
+                    shutil.copy(abs_path, backup)
+                    backups[file_path] = backup
+                # ③ 修改(LLM 生成新内容,write_file 语义)
                 try:
-                    os.remove(backup)
+                    new_content = _generate_new_content(
+                        self.llm, abs_path, ch["description"])
+                    with open(abs_path, "w", encoding="utf-8") as f:
+                        f.write(new_content)
+                except Exception as e:
+                    _rollback_all()
+                    ui.raw(f"\n  {paint('⛔ 修改应用失败,已回退', RED)}: {e}")
+                    return {"status": "apply_failed", "tool": tool_name,
+                            "file": file_path, "error": str(e)}
+                # ④⑤⑥ 验证门链
+                failures = verify_change(file_path)
+                if failures:
+                    _rollback_all()
+                    for fail in failures:
+                        self.session_store.add_lesson(
+                            self.current_session_id,
+                            f"自我改进修改 {file_path} 失败: {fail}",
+                            "self-improve")
+                    ui.raw(f"\n  {paint('⛔ 验证失败,已自动回退', RED)}:")
+                    for fail in failures:
+                        ui.raw(f"    - {fail}")
+                    entry = {"status": "rolled_back", "tool": tool_name,
+                             "file": file_path, "failures": failures,
+                             "errors_before": stat["errors"],
+                             "calls_before": stat["calls"]}
+                    append_improve_log(entry)
+                    return entry
+                ui.raw(f"\n  {paint('✅ 修改成功', GREEN)}: {file_path}(验证门全过)")
+        finally:
+            for bak in backups.values():
+                try:
+                    os.remove(bak)
                 except OSError:
                     pass
-                ui.raw(f"\n  {paint('⛔ 修改应用失败,已回退', RED)}: {e}")
-                return {"status": "apply_failed", "tool": tool_name,
-                        "file": file_path, "error": str(e)}
-            # ④⑤⑥ 验证门链
-            failures = verify_change(file_path)
-            if failures:
-                rollback_file(file_path, backup)
-                try:
-                    os.remove(backup)
-                except OSError:
-                    pass
-                for fail in failures:
-                    self.session_store.add_lesson(
-                        self.current_session_id,
-                        f"自我改进修改 {file_path} 失败: {fail}",
-                        "self-improve")
-                ui.raw(f"\n  {paint('⛔ 验证失败,已自动回退', RED)}:")
-                for fail in failures:
-                    ui.raw(f"    - {fail}")
-                entry = {"status": "rolled_back", "tool": tool_name,
-                         "file": file_path, "failures": failures,
-                         "errors_before": stat["errors"],
-                         "calls_before": stat["calls"]}
-                append_improve_log(entry)
-                return entry
-            try:
-                os.remove(backup)
-            except OSError:
-                pass
-            ui.raw(f"\n  {paint('✅ 修改成功', GREEN)}: {file_path}(验证门全过)")
         entry = {"status": "ok", "tool": tool_name,
                  "changes": [c["file"] for c in proposal["changes"]],
                  "errors_before": stat["errors"],
@@ -2318,20 +2335,20 @@ class DummyAgent:
             pass
 
         if result:
-            # Unescape JSON escape sequences (strategy 3 regex does not decode them)
-            ESCAPE_MAP = {
-                "\\n": "\n",    # newline
-                "\\r": "\r",    # carriage return
-                "\\t": "\t",    # tab
-                '\\"': '"',    # double quote
-                "\\\\": "\\",  # backslash (must be last)
+            # 单遍反转义（避免顺序 replace 把 \\n 中的第二个 \ 与 n 误配成换行）
+            _unescape_map = {
+                "n": "\n",
+                "r": "\r",
+                "t": "\t",
+                '"': '"',
+                "\\": "\\",
             }
+            _unescape_re = re.compile(r'\\([nrt"\\])')
             for key in result:
                 if isinstance(result[key], str):
-                    v = result[key]
-                    for escaped, actual in ESCAPE_MAP.items():
-                        v = v.replace(escaped, actual)
-                    result[key] = v
+                    result[key] = _unescape_re.sub(
+                        lambda m: _unescape_map[m.group(1)], result[key]
+                    )
             return result, "regex"
 
 

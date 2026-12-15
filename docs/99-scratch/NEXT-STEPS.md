@@ -13,10 +13,10 @@
 ## 0. 现在是什么状态
 
 ```
-测试      1168 passed / 1 xfailed（串行 ~140s；并行 -n 8 -m "not timing" ~52s）
+测试      1243 passed / 1 xfailed（并行 -n 8 ~42s）
 代码      ~14,667 行（顶层 + tools，不含测试）
 提交      259 个   (git log 为准 —— 不写哈希:这份文档自己也是提交)
-core.py   2526 行（architecture-review 自己的预警线 1500，超 68%）
+core.py   2585 行（architecture-review 自己的预警线 1500，超 72%）
 garage/   48 MB（12-14 从 1.4 GB 瘦身）
 记忆库    37 条（清理后）
 ```
@@ -30,7 +30,7 @@ garage/   48 MB（12-14 从 1.4 GB 瘦身）
 ### 1.1 拆 `core.py`（3~5 天，风险最高）
 
 **为什么**：`architecture-review.md` 自己定的预警线是「> 1500 行 → 再考虑拆」，
-现在 **2526 行**（超 68%），条件早已成立。下批计划（Cron / Gateway / Sub-agent）也要往这里挂。
+现在 **2585 行**（超 72%），条件早已成立。下批计划（Cron / Gateway / Sub-agent）也要往这里挂。
 
 **方案**（`quality-review` §2.2）：
 ```
@@ -52,8 +52,6 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 
 | 可先做 | 为什么不受影响 |
 |---|---|
-| **§1.9 输出截断接 `save_partial`（半天）** | 只动 `core.py:909` 那个分支 + `arg_guard`，与 core 拆分无关 |
-| **§1.10 `edit_file` 工具（1~2 天）** | 新文件 `tools/edit_file.py` + 注册，不碰 core |
 | §1.4 POSIX 打断（`input_source.py` 加 termios/select） | 只动 `input_source.py`，与 core 无关 |
 | §1.6 的六条小项 | 各自在自己模块里（`screenshot.py` / 临时产物 / 压缩器） |
 | §1.2 工具结果结构化 | 改的是 `tools.registry` 的返回值契约 —— 拆 core 反而会让接口更容易变，现在做也行（但面大） |
@@ -201,6 +199,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 | 3 | 输入层常驻 App 第 1、2 步 | 12-13 | `ui.raw()` 线程安全完成、`QueueSource` 抽象完成 |
 | — | 输出截断 `save_partial` 接上 | 12-15 | `core.py` 截断分支接 `arg_guard.save_partial`，提示里给证据路径 |
 | — | `edit_file` 工具 | 12-15 | 按内容定位替换（`old_string` 唯一匹配）；tool 数 6 → 7 |
+| — | 代码审查 6 项修复 | 12-15 | 单遍反转义、`write_file` 保留编码/换行/清 `.hermes-tmp`、`InterruptListener` 跨行退格与无 msvcrt 早退、`run_improvement` 多文件全量回滚、`SessionStore._connect()` + WAL（29 处统一收口）、`write_file(content="")`（含 `line` 模式防 `IndexError`） |
 
 **另有两批不在 `pending-designs` 里但已做完**（见 §4）：
 - 12-14 晚：P1 收尾（garage 瘦身 / 两段内联逻辑抽取 / 第二轮 review 的两个 bug）
@@ -234,6 +233,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 | 12-12 | 修 `quality-review` 三缺陷（`write_file` 前缀误判 / `arg_guard` 误杀 / `Any` 未导入） |
 | 12-13 | `pending-designs` 第一批 5 项（`MISSING_TOOL_REPLY` / 批次上下文 / `finish_reason` / `/archive` / 测试盲区复盘） |
 | 12-14 | 记忆库清理 34→23；第二轮 review 抓的 2 个 bug（`/archive` 确认前执行、截断升级建议死代码）；P1 收尾（garage 瘦身 / 内联抽取）；英文标识符 dual |
+| 12-15 | 输出截断接 `save_partial`；新增 `edit_file` 工具；代码审查 6 项缺陷修复（单遍反转义 / `write_file` 编码与 `.hermes-tmp` 清理 / `InterruptListener` / `run_improvement` 多文件回滚 / `SessionStore._connect()` + WAL / `write_file(content="")`） |
 
 ---
 
@@ -249,6 +249,7 @@ Zone 4 / 输入层 v2 都写了「依赖 core 拆分」—— 那是**原 work-p
 | 我做的东西到底能干什么 | `现状说明.md`（白话版，只给作者自己看） |
 | 已经走过的路 | `docs/00-overview/development-history.md`（全文主线） |
 | 输出截断的方案 | `90-research/output-truncation-survey.md`（12-14 调研，§5 四个优先级） |
+| 代码审查 6 项修复方案 | `04-hardening/code-review-bugfix-plan-2026-12-15.md`（12-15 含测试方案与变异守门） |
 
 ---
 

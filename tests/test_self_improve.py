@@ -247,3 +247,105 @@ def test_improve_log_format(tmp_path, monkeypatch):
         lines = [json.loads(l) for l in f if l.strip()]
     assert len(lines) == 2
     assert lines[0]["status"] == "ok"
+
+
+def _setup_multi_file_agent(tmp_path, monkeypatch):
+    import core as core_mod
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    fa = proj / "file_a.py"
+    fb = proj / "file_b.py"
+    fa.write_text("A0\n", encoding="utf-8")
+    fb.write_text("B0\n", encoding="utf-8")
+
+    monkeypatch.setattr(si, "PROJECT_ROOT", str(proj))
+    monkeypatch.setattr(core_mod, "PROJECT_ROOT", str(proj))
+    monkeypatch.setattr(si, "IMPROVE_LOG", str(tmp_path / "self-improve.jsonl"))
+
+    store = SessionStore(str(tmp_path / "m.db"))
+    reg = create_default_registry()
+    reg.dispatch("terminal", {"command": "bad"})
+    agent = DummyAgent(FakeLLM([R("")]), reg, system_prompt="P")
+    agent.session_store = store
+    agent.current_session_id = store.create_session()
+    monkeypatch.setattr(agent, "_make_confirm", lambda: lambda _p="": "y")
+    return agent, core_mod, fa, fb
+
+
+def test_run_improvement_multi_file_rollback_all_on_second_failure(tmp_path, monkeypatch):
+    """多文件提案：第 1 个验证过、第 2 个失败时，必须整批回退两个文件且无备份残留。"""
+    agent, core_mod, fa, fb = _setup_multi_file_agent(tmp_path, monkeypatch)
+
+    monkeypatch.setattr(core_mod, "generate_proposal", lambda *_a: {
+        "root_cause": "测试",
+        "changes": [
+            {"file": "file_a.py", "description": "改 A"},
+            {"file": "file_b.py", "description": "改 B"},
+        ],
+        "verification": "测试",
+    })
+    monkeypatch.setattr(
+        core_mod, "_generate_new_content",
+        lambda _llm, abs_path, _desc: "A1\n" if abs_path.endswith("file_a.py") else "B1\n",
+    )
+    monkeypatch.setattr(
+        core_mod, "verify_change",
+        lambda fp: [] if fp == "file_a.py" else ["pytest 门失败"],
+    )
+
+    result = agent.run_improvement("terminal")
+    assert result["status"] == "rolled_back"
+    assert fa.read_text(encoding="utf-8") == "A0\n"
+    assert fb.read_text(encoding="utf-8") == "B0\n"
+    assert not (fa.parent / "file_a.py.improve-bak").exists()
+    assert not (fb.parent / "file_b.py.improve-bak").exists()
+
+
+def test_run_improvement_duplicate_file_preserves_original_backup(tmp_path, monkeypatch):
+    """同一提案两次改同一个文件，第 2 次失败时必须回到最初状态而非第 1 次改后的中间态。"""
+    agent, core_mod, fa, _fb = _setup_multi_file_agent(tmp_path, monkeypatch)
+
+    monkeypatch.setattr(core_mod, "generate_proposal", lambda *_a: {
+        "root_cause": "测试",
+        "changes": [
+            {"file": "file_a.py", "description": "第1次改 A"},
+            {"file": "file_a.py", "description": "第2次改 A"},
+        ],
+        "verification": "测试",
+    })
+    seq = iter(["A1\n", "A2\n"])
+    monkeypatch.setattr(core_mod, "_generate_new_content", lambda *_a: next(seq))
+    ver_seq = iter([[], ["pytest 门失败"]])
+    monkeypatch.setattr(core_mod, "verify_change", lambda _fp: next(ver_seq))
+
+    result = agent.run_improvement("terminal")
+    assert result["status"] == "rolled_back"
+    assert fa.read_text(encoding="utf-8") == "A0\n"
+    assert not (fa.parent / "file_a.py.improve-bak").exists()
+
+
+def test_run_improvement_multi_file_all_pass_cleans_backups(tmp_path, monkeypatch):
+    """多文件全部通过验证时，内容更新且所有 .improve-bak 均被清理。"""
+    agent, core_mod, fa, fb = _setup_multi_file_agent(tmp_path, monkeypatch)
+
+    monkeypatch.setattr(core_mod, "generate_proposal", lambda *_a: {
+        "root_cause": "测试",
+        "changes": [
+            {"file": "file_a.py", "description": "改 A"},
+            {"file": "file_b.py", "description": "改 B"},
+        ],
+        "verification": "测试",
+    })
+    monkeypatch.setattr(
+        core_mod, "_generate_new_content",
+        lambda _llm, abs_path, _desc: "A1\n" if abs_path.endswith("file_a.py") else "B1\n",
+    )
+    monkeypatch.setattr(core_mod, "verify_change", lambda _fp: [])
+
+    result = agent.run_improvement("terminal")
+    assert result["status"] == "ok"
+    assert fa.read_text(encoding="utf-8") == "A1\n"
+    assert fb.read_text(encoding="utf-8") == "B1\n"
+    assert not (fa.parent / "file_a.py.improve-bak").exists()
+    assert not (fb.parent / "file_b.py.improve-bak").exists()

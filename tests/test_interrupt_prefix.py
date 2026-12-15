@@ -113,3 +113,58 @@ def test_all_prefixes_are_two_chars():
     """
     for p in INTERRUPT_PREFIXES:
         assert len(p) == 2, f"{p!r} 长度为 {len(p)},请确认 strip_prefix 仍正确"
+
+
+def test_interrupt_listener_pause_noop_without_msvcrt(monkeypatch):
+    """禁用监听或非 Windows 平台时，pause() 必须立即返回而不是空等 0.5s。"""
+    import time
+    from core import _InterruptListener
+
+    monkeypatch.setenv("DUMMY_NO_INTERRUPT_LISTENER", "1")
+    listener = _InterruptListener()
+    t0 = time.monotonic()
+    listener.pause(timeout=0.5)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.1, f"pause() 空等了 {elapsed:.3f}s"
+
+
+def test_apply_backspace_does_not_cross_newline(monkeypatch):
+    """退格只能删当前未提交行，不能跨 \\n 删掉上一行已提交内容。"""
+    from core import _InterruptListener, _apply_backspace
+
+    assert _apply_backspace("/p\n") == "/p\n"
+    assert _apply_backspace("") == ""
+    assert _apply_backspace("/p\nab") == "/p\na"
+    assert _apply_backspace("/p\na") == "/p\n"
+
+    monkeypatch.setenv("DUMMY_NO_INTERRUPT_LISTENER", "1")
+    listener = _InterruptListener()
+    listener._buffer = _apply_backspace("/p\n")
+    assert listener.take_line() == "/p"
+
+
+def test_poll_loop_backspace_uses_apply_backspace_guard(monkeypatch):
+    """直接驱动 _poll_loop() 退格分支，锁住 _poll_loop 不会退化成 buffer[:-1]。"""
+    from core import _InterruptListener
+
+    monkeypatch.setenv("DUMMY_NO_INTERRUPT_LISTENER", "1")
+    listener = _InterruptListener()
+    listener._buffer = "/p\n"
+
+    class FakeMsvcrt:
+        def __init__(self):
+            self.keys = [chr(8)]
+
+        def kbhit(self):
+            if self.keys:
+                return True
+            listener._stop = True
+            return False
+
+        def getwch(self):
+            return self.keys.pop(0)
+
+    listener._msvcrt = FakeMsvcrt()
+    listener._poll_loop()
+    assert listener._buffer == "/p\n"
+    assert listener.take_line() == "/p"

@@ -35,6 +35,7 @@ from colors import paint, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui
 import workspace
 import turn_context
+from .edit_file import _cleanup_tmp
 
 
 # ===========================================================
@@ -334,6 +335,9 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         ui.raw()  # 空行，让后续输出不挤在一起
 
     # ---- 写入 ----
+    tmp_path: str | None = None
+    write_enc = "utf-8"
+    write_newline = None  # overwrite/新建沿用平台默认换行; append/line 保留原文件换行
     try:
         # 自动创建父目录
         parent = os.path.dirname(full_path)
@@ -355,6 +359,8 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             old_content, _enc = _read_existing(full_path)
             if old_content is None:
                 return f"[错误] 读取失败: {_enc}"
+            if _enc not in ("utf-8", "utf-8-sig"):
+                ui.raw(f"  {paint(f'⚠️ 这次写入会把文件从 {_enc} 转成 utf-8', YELLOW)}")
             if _confirm is None:
                 if old_content == content:
                     return "[跳过] 文件内容无变化"
@@ -376,7 +382,12 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                     choice = _confirm("  输入 y 确认追加 / n 拒绝: ").strip().lower()
                 if choice != "y":
                     return "[用户拒绝] 追加已取消"
-            content = old_content + content
+            _newline = "\r\n" if "\r\n" in old_content else "\n"
+            write_enc = _enc
+            write_newline = ""
+            appended = (content.replace("\r\n", "\n").replace("\n", _newline)
+                        if _newline != "\n" else content)
+            content = old_content + appended
 
         # ---- 行替换模式：替换指定行或行范围 ----
         if mode == "line":
@@ -388,6 +399,9 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             _old_text, _enc = _read_existing(full_path)
             if _old_text is None:
                 return f"[错误] 读取失败: {_enc}"
+            _newline = "\r\n" if "\r\n" in _old_text else "\n"
+            write_enc = _enc
+            write_newline = ""
             old_lines = _old_text.splitlines(keepends=True)
             # ============ 为什么单独提示 line<1(2026-10-30 实测) ============
             # 742 次调用统计里,"行号越界: 起始行 0" 出现 16 次 ——
@@ -408,10 +422,13 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                 return (f"[参数错误] line_end={end} 超出范围 —— 该文件共 "
                         f"{len(old_lines)} 行,且必须 >= line({line})。")
             old_content = "".join(old_lines)
-            # 将新内容按行分割
+            # 将新内容按行分割(content="" 时 new_lines 为空列表,不触发 IndexError)
             new_lines = content.splitlines(keepends=True)
-            if not new_lines or not new_lines[-1].endswith("\n"):
-                new_lines[-1] = new_lines[-1] + "\n"
+            if new_lines and not new_lines[-1].endswith(("\n", "\r")):
+                new_lines[-1] = new_lines[-1] + _newline
+            if _newline != "\n":
+                new_lines = [nl.replace("\r\n", "\n").replace("\n", _newline)
+                             for nl in new_lines]
             old_range = old_lines[line - 1:end]
             old_text = "".join(old_range)
             new_text = "".join(new_lines)
@@ -443,7 +460,7 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         # ---- 原子写入 ----
         # 先写临时文件，再 rename，确保不会留下半截文件
         tmp_path = full_path + ".hermes-tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        with open(tmp_path, "w", encoding=write_enc, newline=write_newline) as f:
             f.write(content)
         os.replace(tmp_path, full_path)
 
@@ -464,8 +481,20 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         return result
 
     except PermissionError:
+        if tmp_path:
+            _cleanup_tmp(tmp_path)
         return f"[错误] 无权限写入: {path}"
     except IsADirectoryError:
+        if tmp_path:
+            _cleanup_tmp(tmp_path)
         return f"[错误] 路径是一个目录: {path}"
+    except UnicodeEncodeError as e:
+        if tmp_path:
+            _cleanup_tmp(tmp_path)
+        return (f"[错误] 写不进 {write_enc} 编码: {path}\n"
+                f"  内容里有 {write_enc} 表示不了的字符({e.reason})。\n"
+                f"  (可以改用 mode='overwrite' 整份重写成 utf-8, 或替换该字符)")
     except OSError as e:
+        if tmp_path:
+            _cleanup_tmp(tmp_path)
         return f"[错误] 写入失败: {type(e).__name__}: {e}"

@@ -176,3 +176,84 @@ def test_list_sessions_counts(tmp_path):
     sessions = store.list_sessions()
     assert sessions[0]["id"] == sid
     assert sessions[0]["message_count"] == len(sample_history())
+
+
+def test_wal_mode_enabled_on_init(tmp_path):
+    """初始化 SessionStore 时应开启 WAL 模式。"""
+    import sqlite3
+    store = make_store(tmp_path)
+    conn = sqlite3.connect(store.db_path)
+    try:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+    assert str(mode).lower() == "wal"
+
+
+def test_connect_sets_busy_timeout(tmp_path):
+    """_connect() 必须设置 PRAGMA busy_timeout = 10000。"""
+    store = make_store(tmp_path)
+    with store._connect() as conn:
+        timeout_ms = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    assert timeout_ms == 10000
+
+
+def test_connect_closes_on_exception(tmp_path, monkeypatch):
+    """_connect() 内抛异常时必须保证关闭连接。"""
+    import sqlite3
+    store = make_store(tmp_path)
+    real_connect = sqlite3.connect
+    closed = {"n": 0}
+
+    class SpyConn:
+        def __init__(self, real):
+            self._real = real
+
+        def __getattr__(self, item):
+            return getattr(self._real, item)
+
+        def close(self):
+            closed["n"] += 1
+            return self._real.close()
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: SpyConn(real_connect(*a, **kw)))
+    with pytest.raises(RuntimeError, match="boom"):
+        with store._connect() as _conn:
+            raise RuntimeError("boom")
+    assert closed["n"] == 1
+
+
+def test_session_store_no_bare_sqlite3_connect():
+    """AST 静态守卫：session_store.py 除 _connect() 外不得直调 sqlite3.connect。"""
+    import ast
+    import pathlib
+    import session_store as ss
+
+    tree = ast.parse(pathlib.Path(ss.__file__).read_text(encoding="utf-8"))
+    bad: list[tuple[str, int]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            if node.name == "_connect":
+                continue
+            for sub in ast.walk(node):
+                if (
+                    isinstance(sub, ast.Call)
+                    and isinstance(sub.func, ast.Attribute)
+                    and isinstance(sub.func.value, ast.Name)
+                    and sub.func.value.id == "sqlite3"
+                    and sub.func.attr == "connect"
+                ):
+                    bad.append((node.name, sub.lineno))
+    assert bad == [], f"发现绕过 _connect() 的直连: {bad}"
+
+
+def test_concurrent_read_write_with_wal(tmp_path):
+    """双实例并发读写同一 db_path，WAL + busy_timeout 下不应触发锁死。"""
+    db = str(tmp_path / "concurrent.db")
+    s1 = SessionStore(db)
+    s2 = SessionStore(db)
+    sid = s1.create_session()
+    s1.save_history(sid, [{"role": "user", "content": "并发测试消息"}])
+    assert len(s2.list_sessions()) == 1
+    assert len(s2.load_history(sid)) == 1
+    assert any(h["source"] == "message" for h in s2.search("并发"))

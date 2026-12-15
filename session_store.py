@@ -15,6 +15,7 @@ import os
 import re
 import sqlite3
 import uuid
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -306,9 +307,32 @@ class SessionStore:
         self._index_checked = False
         self._ensure_schema()
 
+    @contextmanager
+    def _connect(self, *, row_factory=None):
+        """统一 SQLite 连接工厂（设置 busy_timeout，退出时必关连接）。
+
+        注意：with self._connect() 只负责 finally: conn.close()，
+        不会自动提交事务；写操作仍需显式 conn.commit() / conn.rollback()。
+        """
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        try:
+            conn.execute("PRAGMA busy_timeout = 10000")
+            if row_factory is not None:
+                conn.row_factory = row_factory
+            yield conn
+        finally:
+            conn.close()
+
     def _ensure_schema(self) -> None:
         """创建必要的数据表。"""
-        conn = sqlite3.connect(self.db_path)
+        with self._connect() as conn:
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError:
+                pass
+            self._init_schema(conn)
+
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS sessions (
@@ -493,7 +517,6 @@ class SessionStore:
         self._add_column_if_missing(conn, "lessons", "applies_when",
                                     "TEXT NOT NULL DEFAULT ''")
         conn.commit()
-        conn.close()
 
     @staticmethod
     def _add_column_if_missing(conn: sqlite3.Connection, table: str,
@@ -518,20 +541,18 @@ class SessionStore:
         """创建一个新会话并返回 session_id。"""
         session_id = uuid.uuid4().hex
         now = self._now_iso()
-        conn = sqlite3.connect(self.db_path)
-        conn.execute(
-            """INSERT INTO sessions (id, created_at, updated_at)
-               VALUES (?, ?, ?)""",
-            (session_id, now, now),
-        )
-        conn.commit()
-        conn.close()
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO sessions (id, created_at, updated_at)
+                   VALUES (?, ?, ?)""",
+                (session_id, now, now),
+            )
+            conn.commit()
         return session_id
 
     def add_usage(self, session_id: str, prompt: int, completion: int, cached: int) -> None:
         """累计 token 用量到会话(输入/输出/缓存命中,增量累加)。"""
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             conn.execute(
                 """UPDATE sessions SET
                    prompt_tokens = prompt_tokens + ?,
@@ -542,13 +563,10 @@ class SessionStore:
                 (prompt, completion, cached, self._now_iso(), session_id),
             )
             conn.commit()
-        finally:
-            conn.close()
 
     def get_session_usage(self, session_id: str) -> dict[str, int]:
         """读取会话累计用量;会话不存在返回全 0。"""
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             row = conn.execute(
                 """SELECT prompt_tokens, completion_tokens, cached_tokens
                    FROM sessions WHERE id = ?""",
@@ -557,8 +575,6 @@ class SessionStore:
             if row is None:
                 return {"prompt": 0, "completion": 0, "cached": 0}
             return {"prompt": row[0], "completion": row[1], "cached": row[2]}
-        finally:
-            conn.close()
 
     def list_sessions(self) -> list[dict[str, str | int]]:
         """返回最近的会话列表，并附带消息数量统计。
@@ -571,23 +587,21 @@ class SessionStore:
             "message_count": 12,
         }
         """
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT
-                s.id,
-                s.created_at,
-                s.updated_at,
-                COUNT(m.id) AS message_count
-            FROM sessions AS s
-            LEFT JOIN messages AS m
-                ON m.session_id = s.id
-            GROUP BY s.id, s.created_at, s.updated_at
-            ORDER BY s.updated_at DESC
-            """
-        ).fetchall()
-        conn.close()
+        with self._connect(row_factory=sqlite3.Row) as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    s.id,
+                    s.created_at,
+                    s.updated_at,
+                    COUNT(m.id) AS message_count
+                FROM sessions AS s
+                LEFT JOIN messages AS m
+                    ON m.session_id = s.id
+                GROUP BY s.id, s.created_at, s.updated_at
+                ORDER BY s.updated_at DESC
+                """
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def get_latest_session_id(self) -> str | None:
@@ -596,11 +610,10 @@ class SessionStore:
         排序加 rowid 次级键:created_at/updated_at 是秒级精度,
         同秒创建的会话排序不稳定(测试抓到),rowid 保证取后插入的。
         """
-        conn = sqlite3.connect(self.db_path)
-        row = conn.execute(
-            "SELECT id FROM sessions ORDER BY updated_at DESC, rowid DESC LIMIT 1"
-        ).fetchone()
-        conn.close()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM sessions ORDER BY updated_at DESC, rowid DESC LIMIT 1"
+            ).fetchone()
         return row[0] if row else None
 
     def _lighten_content(self, content):
@@ -658,65 +671,62 @@ class SessionStore:
         search() 不再触发重建,只在启动时做一次一致性校验(见 ensure_search_index)。
         FTS 是同一事务内的 DELETE+INSERT,与 messages 保持强一致。
         """
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            conn.execute("BEGIN IMMEDIATE")
-            now = self._now_iso()
-            for idx, msg in enumerate(history, start=1):
-                # 落库前把图片换成路径说明(内存版不动,模型当轮还要看)
-                light = dict(msg)
-                light["content"] = self._lighten_content(msg.get("content"))
-                payload = json.dumps(light, ensure_ascii=False, default=str)
-                role = str(msg.get("role", "unknown"))
-                content = light["content"]
-                tool_call_id = msg.get("tool_call_id")
+        with self._connect() as conn:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                now = self._now_iso()
+                for idx, msg in enumerate(history, start=1):
+                    # 落库前把图片换成路径说明(内存版不动,模型当轮还要看)
+                    light = dict(msg)
+                    light["content"] = self._lighten_content(msg.get("content"))
+                    payload = json.dumps(light, ensure_ascii=False, default=str)
+                    role = str(msg.get("role", "unknown"))
+                    content = light["content"]
+                    tool_call_id = msg.get("tool_call_id")
+                    conn.execute(
+                        """
+                        INSERT INTO messages (
+                            session_id,
+                            sequence,
+                            role,
+                            content,
+                            tool_call_id,
+                            payload,
+                            created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(session_id, sequence) DO UPDATE SET
+                            role = excluded.role,
+                            content = excluded.content,
+                            tool_call_id = excluded.tool_call_id,
+                            payload = excluded.payload
+                        """,
+                        (
+                            session_id,
+                            idx,
+                            role,
+                            content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str),
+                            tool_call_id,
+                            payload,
+                            now,
+                        ),
+                    )
                 conn.execute(
-                    """
-                    INSERT INTO messages (
-                        session_id,
-                        sequence,
-                        role,
-                        content,
-                        tool_call_id,
-                        payload,
-                        created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(session_id, sequence) DO UPDATE SET
-                        role = excluded.role,
-                        content = excluded.content,
-                        tool_call_id = excluded.tool_call_id,
-                        payload = excluded.payload
-                    """,
-                    (
-                        session_id,
-                        idx,
-                        role,
-                        content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str),
-                        tool_call_id,
-                        payload,
-                        now,
-                    ),
+                    "DELETE FROM messages WHERE session_id = ? AND sequence > ?",
+                    (session_id, len(history)),
                 )
-            conn.execute(
-                "DELETE FROM messages WHERE session_id = ? AND sequence > ?",
-                (session_id, len(history)),
-            )
-            conn.execute(
-                "UPDATE sessions SET updated_at = ? WHERE id = ?",
-                (now, session_id),
-            )
-            # 同步 FTS:只动本 session 这一段,幂等(先删后插)
-            # 注意:先删的粒度是"整个 session",所以历史变短(压缩)时
-            # 多出来的尾部自然被清掉,不需要再单独按 seq 区间清尾巴。
-            self._sync_fts_for_session(conn, session_id, history)
-            self._mark_index_synced(conn)
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+                conn.execute(
+                    "UPDATE sessions SET updated_at = ? WHERE id = ?",
+                    (now, session_id),
+                )
+                # 同步 FTS:只动本 session 这一段,幂等(先删后插)
+                # 注意:先删的粒度是"整个 session",所以历史变短(压缩)时
+                # 多出来的尾部自然被清掉,不需要再单独按 seq 区间清尾巴。
+                self._sync_fts_for_session(conn, session_id, history)
+                self._mark_index_synced(conn)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     # ---------------------------------------------------------------
     # FTS 增量维护
@@ -784,18 +794,16 @@ class SessionStore:
         在 resume 时显式调用 repair_tool_pairing 完成(见 core.resume_session)。
         这样职责清晰,也保证 `save_history → load_history` 可无损往返。
         """
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT payload
-            FROM messages
-            WHERE session_id = ?
-            ORDER BY sequence ASC, id ASC
-            """,
-            (session_id,),
-        ).fetchall()
-        conn.close()
+        with self._connect(row_factory=sqlite3.Row) as conn:
+            rows = conn.execute(
+                """
+                SELECT payload
+                FROM messages
+                WHERE session_id = ?
+                ORDER BY sequence ASC, id ASC
+                """,
+                (session_id,),
+            ).fetchall()
 
         history: list[dict[str, Any]] = []
         for row in rows:
@@ -810,54 +818,50 @@ class SessionStore:
         """
         if not items:
             return
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            conn.execute("BEGIN IMMEDIATE")
-            now = self._now_iso()
-            for item in items:
-                tool_call_id = item.get("tool_call_id")
-                content = item.get("content") or ""
-                conn.execute(
-                    """
-                    INSERT INTO tool_result_archive (
-                        session_id, tool_call_id, folded_at, original_len, content
-                    ) VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT(session_id, tool_call_id) DO UPDATE SET
-                        folded_at = excluded.folded_at,
-                        original_len = excluded.original_len,
-                        content = excluded.content
-                    """,
-                    (session_id, tool_call_id, now, len(content), content),
-                )
-                row = conn.execute(
-                    "SELECT id FROM tool_result_archive "
-                    "WHERE session_id = ? AND tool_call_id = ?",
-                    (session_id, tool_call_id),
-                ).fetchone()
-                if row:
-                    # ensure_search_index() 同进程只校验一次，写归档必须同步 FTS 与快照，否则同进程搜不到。
-                    self._delete_fts_entry(conn, "archive", row[0])
-                    self._fill_index(conn, [(session_id, row[0], content)], "archive")
-            self._mark_index_synced(conn)
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                now = self._now_iso()
+                for item in items:
+                    tool_call_id = item.get("tool_call_id")
+                    content = item.get("content") or ""
+                    conn.execute(
+                        """
+                        INSERT INTO tool_result_archive (
+                            session_id, tool_call_id, folded_at, original_len, content
+                        ) VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(session_id, tool_call_id) DO UPDATE SET
+                            folded_at = excluded.folded_at,
+                            original_len = excluded.original_len,
+                            content = excluded.content
+                        """,
+                        (session_id, tool_call_id, now, len(content), content),
+                    )
+                    row = conn.execute(
+                        "SELECT id FROM tool_result_archive "
+                        "WHERE session_id = ? AND tool_call_id = ?",
+                        (session_id, tool_call_id),
+                    ).fetchone()
+                    if row:
+                        # ensure_search_index() 同进程只校验一次，写归档必须同步 FTS 与快照，否则同进程搜不到。
+                        self._delete_fts_entry(conn, "archive", row[0])
+                        self._fill_index(conn, [(session_id, row[0], content)], "archive")
+                self._mark_index_synced(conn)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     def get_archived_tool_result(self, session_id: str, tool_call_id: str) -> str | None:
         """取回被折叠前的完整原文;不存在返回 None。"""
-        conn = sqlite3.connect(self.db_path)
-        row = conn.execute(
-            """
-            SELECT content FROM tool_result_archive
-            WHERE session_id = ? AND tool_call_id = ?
-            """,
-            (session_id, tool_call_id),
-        ).fetchone()
-        conn.close()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT content FROM tool_result_archive
+                WHERE session_id = ? AND tool_call_id = ?
+                """,
+                (session_id, tool_call_id),
+            ).fetchone()
         return row[0] if row else None
 
     # ---------------------------------------------------------------
@@ -882,69 +886,66 @@ class SessionStore:
           - search() 只在脏时重建
         行数快照是兜底:标记漏设时,行数变化仍会触发重建(索引不会静默过期)。
         """
-        conn = sqlite3.connect(self.db_path)
-        conn.execute("PRAGMA busy_timeout = 10000")
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            conn.execute("DELETE FROM fts_en")
-            conn.execute("DELETE FROM fts_zh")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute("DELETE FROM fts_en")
+                conn.execute("DELETE FROM fts_zh")
 
-            # ============ 为什么用 executemany(2026-11-23) ============
-            # 原来逐条 conn.execute(...) 插入:4 个来源 × 2 张表,实测
-            # 22049 次 execute → 单次 rebuild 45.7s,而 search() 每次调用前
-            # 都会 rebuild 一次(core 每轮注入记忆 + 教训 = 2 次/轮),
-            # 等于每轮对话白烧 ~45 秒。
-            #
-            # 改成 executemany:每个 (来源 × 分词器) 一次提交。SQL 与语义不变,
-            # 只是不再逐条往返。FTS 的 trigram 分词仍在插入时完成,索引内容一致。
-            # 四个来源的 SELECT 列顺序一致(session_id, id_or_seq, text),
-            # 所以可以直接把 fetchall() 的行喂给 executemany。
-            rows = conn.execute(
-                """
-                SELECT session_id, sequence, content FROM messages
-                WHERE role != 'system' AND content IS NOT NULL AND content != ''
-                """
-            ).fetchall()
-            self._fill_index(conn, rows, "message")
+                # ============ 为什么用 executemany(2026-11-23) ============
+                # 原来逐条 conn.execute(...) 插入:4 个来源 × 2 张表,实测
+                # 22049 次 execute → 单次 rebuild 45.7s,而 search() 每次调用前
+                # 都会 rebuild 一次(core 每轮注入记忆 + 教训 = 2 次/轮),
+                # 等于每轮对话白烧 ~45 秒。
+                #
+                # 改成 executemany:每个 (来源 × 分词器) 一次提交。SQL 与语义不变,
+                # 只是不再逐条往返。FTS 的 trigram 分词仍在插入时完成,索引内容一致。
+                # 四个来源的 SELECT 列顺序一致(session_id, id_or_seq, text),
+                # 所以可以直接把 fetchall() 的行喂给 executemany。
+                rows = conn.execute(
+                    """
+                    SELECT session_id, sequence, content FROM messages
+                    WHERE role != 'system' AND content IS NOT NULL AND content != ''
+                    """
+                ).fetchall()
+                self._fill_index(conn, rows, "message")
 
-            arows = conn.execute(
-                "SELECT session_id, id, content FROM tool_result_archive"
-            ).fetchall()
-            self._fill_index(conn, arows, "archive")
+                arows = conn.execute(
+                    "SELECT session_id, id, content FROM tool_result_archive"
+                ).fetchall()
+                self._fill_index(conn, arows, "archive")
 
-            # memories(Phase 2.4):事实条目作为第三索引源,
-            # 注入时用 source='memory' 过滤检索。
-            mrows = conn.execute(
-                "SELECT session_id, id, fact FROM memories"
-            ).fetchall()
-            self._fill_index(conn, mrows, "memory")
+                # memories(Phase 2.4):事实条目作为第三索引源,
+                # 注入时用 source='memory' 过滤检索。
+                mrows = conn.execute(
+                    "SELECT session_id, id, fact FROM memories"
+                ).fetchall()
+                self._fill_index(conn, mrows, "memory")
 
-            # lessons(Phase 3 Step 3):教训规则作为第四索引源,
-            # 注入时用 source='lesson' 过滤检索。
-            lrows = conn.execute(
-                "SELECT session_id, id, lesson FROM lessons"
-            ).fetchall()
-            self._fill_index(conn, lrows, "lesson")
-            # 记下本次重建时的行数快照 —— search() 靠它判断是否需要重建
-            conn.execute(
-                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_snapshot', ?)",
-                (",".join(str(len(x)) for x in (rows, arows, mrows, lrows)),),
-            )
-            conn.execute(
-                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '0')"
-            )
-            # 记下「这份索引是按哪一版分词规则建的」——ensure_search_index()
-            # 靠它检测 tokenize() 规则变化(2026-12-14 加)
-            conn.execute(
-                "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_tokenize_version', ?)",
-                (str(TOKENIZE_VERSION),),
-            )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+                # lessons(Phase 3 Step 3):教训规则作为第四索引源,
+                # 注入时用 source='lesson' 过滤检索。
+                lrows = conn.execute(
+                    "SELECT session_id, id, lesson FROM lessons"
+                ).fetchall()
+                self._fill_index(conn, lrows, "lesson")
+                # 记下本次重建时的行数快照 —— search() 靠它判断是否需要重建
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_snapshot', ?)",
+                    (",".join(str(len(x)) for x in (rows, arows, mrows, lrows)),),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '0')"
+                )
+                # 记下「这份索引是按哪一版分词规则建的」——ensure_search_index()
+                # 靠它检测 tokenize() 规则变化(2026-12-14 加)
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_tokenize_version', ?)",
+                    (str(TOKENIZE_VERSION),),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     def _source_snapshot(self, conn=None) -> str:
         """四个索引源的行数快照,格式 "messages,archive,memories,lessons"。
@@ -952,20 +953,15 @@ class SessionStore:
         传 conn 时复用调用方的事务(增量写入路径要在同一事务里记快照,
         否则会出现"数据已提交但快照没更新"的窗口)。
         """
-        own = conn is None
-        if own:
-            conn = sqlite3.connect(self.db_path)
-        try:
+        ctx = self._connect() if conn is None else nullcontext(conn)
+        with ctx as c:
             return ",".join(str(n) for n in (
-                conn.execute("SELECT COUNT(*) FROM messages WHERE role != 'system' "
-                             "AND content IS NOT NULL AND content != ''").fetchone()[0],
-                conn.execute("SELECT COUNT(*) FROM tool_result_archive").fetchone()[0],
-                conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
-                conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
+                c.execute("SELECT COUNT(*) FROM messages WHERE role != 'system' "
+                          "AND content IS NOT NULL AND content != ''").fetchone()[0],
+                c.execute("SELECT COUNT(*) FROM tool_result_archive").fetchone()[0],
+                c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
+                c.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
             ))
-        finally:
-            if own:
-                conn.close()
 
     @staticmethod
     def _fill_index(conn, rows, source: str) -> None:
@@ -1023,16 +1019,14 @@ class SessionStore:
         if self._index_checked:
             return False
         self._index_checked = True
-        conn = sqlite3.connect(self.db_path)
-        try:
-            stored = dict(conn.execute(
-                "SELECT k, v FROM meta WHERE k IN ('fts_snapshot', 'fts_dirty', "
-                "'fts_tokenize_version')"
-            ).fetchall())
-        except sqlite3.OperationalError:
-            stored = {}                       # meta 表还没建(极老库)
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                stored = dict(conn.execute(
+                    "SELECT k, v FROM meta WHERE k IN ('fts_snapshot', 'fts_dirty', "
+                    "'fts_tokenize_version')"
+                ).fetchall())
+            except sqlite3.OperationalError:
+                stored = {}                       # meta 表还没建(极老库)
         if (stored.get("fts_dirty") != "1"
                 and stored.get("fts_snapshot") == self._source_snapshot()
                 and stored.get("fts_tokenize_version") == str(TOKENIZE_VERSION)):
@@ -1045,12 +1039,9 @@ class SessionStore:
         (如 UPDATE memories SET fact=...)。"""
         # 仅写 meta 表不足以触发同进程重建，必须同时清内存短路标记 _index_checked。
         self._index_checked = False
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             conn.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('fts_dirty', '1')")
             conn.commit()
-        finally:
-            conn.close()
 
     def search(
         self, query: str, source: str | None = None, limit: int = 20
@@ -1081,8 +1072,7 @@ class SessionStore:
         if query.rstrip().endswith("*") and en_parts:
             en_parts[-1] = en_parts[-1] + "*"
 
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             hits: list[dict[str, Any]] = []
             for part in en_parts:
                 hits += self._fts_query(conn, "fts_en", part, source, limit)
@@ -1123,8 +1113,6 @@ class SessionStore:
             for h in uniq:
                 h.pop("_table", None)      # 内部标记不外泄
             return uniq
-        finally:
-            conn.close()
 
     # 每个 source 用哪张表、哪一列取原文 —— 还原 snippet 用
     _SRC_TEXT = {
@@ -1317,56 +1305,52 @@ class SessionStore:
         "用户偏好",下次会话就会把它当验收标准照做。
         """
         now = self._now_iso()
-        conn = sqlite3.connect(self.db_path)
-        conn.execute("PRAGMA busy_timeout = 10000")
-        try:
-            if replace_id is not None:
+        with self._connect() as conn:
+            try:
+                if replace_id is not None:
+                    cur = conn.execute(
+                        """
+                        UPDATE memories SET fact = ?, category = ?, confidence = ?,
+                            session_id = ?, updated_at = ?, source = ?
+                        WHERE id = ?
+                        """,
+                        (fact, category, confidence, session_id, now, source, replace_id),
+                    )
+                    if cur.rowcount > 0:
+                        # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
+                        # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
+                        self._delete_fts_entry(conn, "memory", replace_id)
+                        self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
+                        self._mark_index_synced(conn)
+                    conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
+                    return replace_id
                 cur = conn.execute(
                     """
-                    UPDATE memories SET fact = ?, category = ?, confidence = ?,
-                        session_id = ?, updated_at = ?, source = ?
-                    WHERE id = ?
+                    INSERT INTO memories (session_id, fact, category, confidence,
+                                          created_at, updated_at, source)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (fact, category, confidence, session_id, now, source, replace_id),
+                    (session_id, fact, category, confidence, now, now, source),
                 )
-                if cur.rowcount > 0:
-                    # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
-                    # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
-                    self._delete_fts_entry(conn, "memory", replace_id)
-                    self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
-                    self._mark_index_synced(conn)
-                conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
-                return replace_id
-            cur = conn.execute(
-                """
-                INSERT INTO memories (session_id, fact, category, confidence,
-                                      created_at, updated_at, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (session_id, fact, category, confidence, now, now, source),
-            )
-            mem_id = cur.lastrowid
-            self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
-            self._mark_index_synced(conn)
-            conn.commit()
-            return mem_id
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+                mem_id = cur.lastrowid
+                self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
+                self._mark_index_synced(conn)
+                conn.commit()
+                return mem_id
+            except Exception:
+                conn.rollback()
+                raise
 
     def list_memories(self) -> list[dict[str, Any]]:
         """列出全部记忆(按创建时间倒序)。"""
-        conn = sqlite3.connect(self.db_path)
-        rows = conn.execute(
-            """
-            SELECT id, session_id, fact, category, confidence,
-                   created_at, updated_at, hits, source
-            FROM memories ORDER BY id DESC
-            """
-        ).fetchall()
-        conn.close()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, fact, category, confidence,
+                       created_at, updated_at, hits, source
+                FROM memories ORDER BY id DESC
+                """
+            ).fetchall()
         return [
             {"id": r[0], "session_id": r[1], "fact": r[2], "category": r[3],
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
@@ -1376,20 +1360,17 @@ class SessionStore:
 
     def delete_memory(self, memory_id: int) -> bool:
         """删除一条记忆;不存在返回 False。"""
-        conn = sqlite3.connect(self.db_path)
-        conn.execute("PRAGMA busy_timeout = 10000")
-        try:
-            cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
-            if cur.rowcount > 0:
-                self._delete_fts_entry(conn, "memory", memory_id)
-                self._mark_index_synced(conn)
-            conn.commit()
-            return cur.rowcount > 0
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+                if cur.rowcount > 0:
+                    self._delete_fts_entry(conn, "memory", memory_id)
+                    self._mark_index_synced(conn)
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                conn.rollback()
+                raise
 
     def delete_session(self, session_id: str) -> bool:
         """删除一个会话(连带消息、归档、该会话产生的记忆)。
@@ -1397,43 +1378,36 @@ class SessionStore:
         事务内删除四张表,并重建全文索引(数据量小,全量重建简单可靠)。
         返回 False 表示会话不存在。
         """
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            conn.execute("BEGIN IMMEDIATE")
-            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-            conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-            conn.execute(
-                "DELETE FROM tool_result_archive WHERE session_id = ?",
-                (session_id,),
-            )
-            conn.execute("DELETE FROM memories WHERE session_id = ?", (session_id,))
-            conn.execute("DELETE FROM lessons WHERE session_id = ?", (session_id,))
-            conn.commit()
-            if cur.rowcount:
-                # 同步全文索引(被删内容不再可搜索)
-                self.rebuild_search_index()
-            return cur.rowcount > 0
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+                conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+                conn.execute(
+                    "DELETE FROM tool_result_archive WHERE session_id = ?",
+                    (session_id,),
+                )
+                conn.execute("DELETE FROM memories WHERE session_id = ?", (session_id,))
+                conn.execute("DELETE FROM lessons WHERE session_id = ?", (session_id,))
+                conn.commit()
+                if cur.rowcount:
+                    # 同步全文索引(被删内容不再可搜索)
+                    self.rebuild_search_index()
+                return cur.rowcount > 0
+            except Exception:
+                conn.rollback()
+                raise
 
     def increment_memory_hits(self, memory_ids: list[int]) -> None:
         """注入命中计数(使用统计,供 /memories 展示)。"""
         if not memory_ids:
             return
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             conn.executemany(
                 "UPDATE memories SET hits = hits + 1 WHERE id = ?",
                 [(i,) for i in memory_ids],
             )
             conn.commit()
-        finally:
-            conn.close()
 
     # ---------------------------------------------------------------
     # Phase 3 Step 3:教训(lessons)——错误学习
@@ -1447,25 +1421,22 @@ class SessionStore:
         老调用方不传就是空串(向后兼容)。
         """
         now = self._now_iso()
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            cur = conn.execute(
-                """INSERT INTO lessons (session_id, lesson, category, status,
-                   created_at, updated_at, hits, applies_when)
-                   VALUES (?, ?, ?, 'pending', ?, ?, 0, ?)""",
-                (session_id, lesson, category, now, now, applies_when),
-            )
-            lesson_id = cur.lastrowid
-            self._fill_index(conn, [(session_id, lesson_id, lesson)], "lesson")
-            self._mark_index_synced(conn)
-            conn.commit()
-            return lesson_id
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                cur = conn.execute(
+                    """INSERT INTO lessons (session_id, lesson, category, status,
+                       created_at, updated_at, hits, applies_when)
+                       VALUES (?, ?, ?, 'pending', ?, ?, 0, ?)""",
+                    (session_id, lesson, category, now, now, applies_when),
+                )
+                lesson_id = cur.lastrowid
+                self._fill_index(conn, [(session_id, lesson_id, lesson)], "lesson")
+                self._mark_index_synced(conn)
+                conn.commit()
+                return lesson_id
+            except Exception:
+                conn.rollback()
+                raise
 
     def list_lessons(self, status: str | None = None,
                      include_retired: bool = False) -> list[dict[str, Any]]:
@@ -1474,8 +1445,7 @@ class SessionStore:
         **默认排除 retired**(已退役的教训不再参与注入 —— Phase 3 Step 5)。
         要看全部(含退役)显式传 include_retired=True。
         """
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             if status:
                 rows = conn.execute(
                     "SELECT * FROM lessons WHERE status = ? ORDER BY id DESC",
@@ -1492,40 +1462,31 @@ class SessionStore:
                 ).fetchall()
             cols = [d[0] for d in conn.execute("SELECT * FROM lessons").description]
             return [dict(zip(cols, r)) for r in rows]
-        finally:
-            conn.close()
 
     def delete_lesson(self, lesson_id: int) -> bool:
         """删除教训条目;不存在返回 False。"""
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            cur = conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
-            if cur.rowcount > 0:
-                self._delete_fts_entry(conn, "lesson", lesson_id)
-                self._mark_index_synced(conn)
-            conn.commit()
-            return cur.rowcount > 0
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._connect() as conn:
+            try:
+                cur = conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
+                if cur.rowcount > 0:
+                    self._delete_fts_entry(conn, "lesson", lesson_id)
+                    self._mark_index_synced(conn)
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                conn.rollback()
+                raise
 
     def confirm_lesson(self, lesson_id: int) -> bool:
         """用户确认教训(pending → verified);不存在返回 False。"""
         now = self._now_iso()
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             cur = conn.execute(
                 "UPDATE lessons SET status = 'verified', updated_at = ? WHERE id = ?",
                 (now, lesson_id),
             )
             conn.commit()
             return cur.rowcount > 0
-        finally:
-            conn.close()
 
     def retire_lesson(self, lesson_id: int) -> bool:
         """退役教训(→ retired,不再注入);不存在返回 False。
@@ -1547,17 +1508,13 @@ class SessionStore:
 
     def _set_lesson_status(self, lesson_id: int, status: str) -> bool:
         now = self._now_iso()
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             cur = conn.execute(
                 "UPDATE lessons SET status = ?, updated_at = ? WHERE id = ?",
                 (status, now, lesson_id),
             )
             conn.commit()
             return cur.rowcount > 0
-        finally:
-            conn.close()
 
     def increment_lesson_hits(self, lesson_ids: list[int]) -> None:
         """累计教训的**检索命中**次数;命中 >=2 的 pending 自动转 verified。
@@ -1577,9 +1534,7 @@ class SessionStore:
         """
         if not lesson_ids:
             return
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             conn.executemany(
                 "UPDATE lessons SET hits = hits + 1 WHERE id = ?",
                 [(i,) for i in lesson_ids],
@@ -1589,8 +1544,6 @@ class SessionStore:
                 "WHERE hits >= 2 AND status = 'pending'"
             )
             conn.commit()
-        finally:
-            conn.close()
 
     # ---------------------------------------------------------------
     # 会话占用锁(2026-08-21):多进程防"同 session 双开"导致历史交错
@@ -1613,9 +1566,7 @@ class SessionStore:
         锁语义:同 session 双开防呆——不是强制排他,警告由调用方处理。
         """
         now = self._now_iso_utc()
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             row = conn.execute(
                 "SELECT locked_by, locked_at FROM sessions WHERE id = ?",
                 (session_id,),
@@ -1639,27 +1590,20 @@ class SessionStore:
             )
             conn.commit()
             return True, "已锁定"
-        finally:
-            conn.close()
 
     def release_session_lock(self, session_id: str, owner: str) -> None:
         """释放会话锁(仅 owner 匹配时,防误释放他人锁)。"""
-        conn = sqlite3.connect(self.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
+        with self._connect() as conn:
             conn.execute(
                 "UPDATE sessions SET locked_by = NULL, locked_at = NULL "
                 "WHERE id = ? AND locked_by = ?",
                 (session_id, owner),
             )
             conn.commit()
-        finally:
-            conn.close()
 
     def get_session_lock(self, session_id: str) -> dict | None:
         """查询会话锁信息(供展示/调试)。"""
-        conn = sqlite3.connect(self.db_path)
-        try:
+        with self._connect() as conn:
             row = conn.execute(
                 "SELECT locked_by, locked_at FROM sessions WHERE id = ?",
                 (session_id,),
@@ -1667,5 +1611,3 @@ class SessionStore:
             if row is None:
                 return None
             return {"locked_by": row[0], "locked_at": row[1]}
-        finally:
-            conn.close()

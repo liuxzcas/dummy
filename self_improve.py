@@ -232,10 +232,13 @@ def rollback_file(file_path: str, backup_path: str | None) -> None:
     abs_path = os.path.abspath(os.path.join(PROJECT_ROOT, file_path))
     if backup_path and os.path.isfile(backup_path):
         shutil.copy(backup_path, abs_path)
-    subprocess.run(
-        ["git", "checkout", "--", file_path],
-        capture_output=True, cwd=PROJECT_ROOT,
-    )
+    try:
+        subprocess.run(
+            ["git", "checkout", "--", file_path],
+            capture_output=True, cwd=PROJECT_ROOT,
+        )
+    except OSError:
+        pass  # 无 git 或未在 PATH 上时，已靠 backup_path 还原
 
 
 def append_improve_log(entry: dict) -> None:

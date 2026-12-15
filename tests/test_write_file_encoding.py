@@ -54,3 +54,64 @@ class TestNonUtf8:
                                  _confirm=lambda _p="": "y")
         assert "[错误]" in out
         assert "读取失败" in out
+
+    def test_gbk_append_preserves_encoding_and_crlf(self, tmp_path):
+        """append 写回 GBK + CRLF 文件，必须保留原编码与 CRLF。"""
+        p = tmp_path / "gbk_crlf.txt"
+        p.write_bytes("中文\r\n".encode("gbk"))
+        out = write_file_handler(str(p), "追加\n", mode="append",
+                                 _confirm=lambda _p="": "y")
+        assert "追加成功" in out
+        raw = p.read_bytes()
+        assert raw.decode("gbk") == "中文\r\n追加\r\n"
+        with pytest.raises(UnicodeDecodeError):
+            raw.decode("utf-8")
+        assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+
+    def test_gbk_line_preserves_encoding_and_crlf(self, tmp_path):
+        """line 模式写回 GBK + CRLF 文件，必须保留原编码与 CRLF。"""
+        p = tmp_path / "gbk_line.txt"
+        p.write_bytes("第一行\r\n第二行\r\n".encode("gbk"))
+        out = write_file_handler(str(p), "新二行", mode="line", line=2,
+                                 _confirm=lambda _p="": "y")
+        assert "修改行成功" in out
+        raw = p.read_bytes()
+        assert raw.decode("gbk") == "第一行\r\n新二行\r\n"
+        assert b"\n" not in raw.replace(b"\r\n", b"")
+
+    def test_gbk_unicode_encode_error_cleans_tmp(self, tmp_path):
+        """往 GBK 文件追加无法编码的字符时，返回错误并清理 .hermes-tmp。"""
+        p = tmp_path / "gbk.txt"
+        orig = "中文\r\n".encode("gbk")
+        p.write_bytes(orig)
+        out = write_file_handler(str(p), "🎉", mode="append",
+                                 _confirm=lambda _p="": "y")
+        assert "[错误]" in out and "gbk" in out
+        assert p.read_bytes() == orig
+        assert not (tmp_path / "gbk.txt.hermes-tmp").exists()
+
+    def test_os_replace_failure_cleans_tmp(self, tmp_path, monkeypatch):
+        """os.replace 抛 OSError 时必须清理 .hermes-tmp。"""
+        import os
+        p = tmp_path / "a.txt"
+        p.write_text("old\n", encoding="utf-8")
+
+        def boom(_src, _dst):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(os, "replace", boom)
+        out = write_file_handler(str(p), "new\n", mode="overwrite",
+                                 _confirm=lambda _p="": "y")
+        assert "[错误]" in out
+        assert not (tmp_path / "a.txt.hermes-tmp").exists()
+
+    def test_overwrite_can_still_convert_gbk_to_utf8_with_warning(self, tmp_path, capsys):
+        """overwrite 仍支持重写为 utf-8，且在 diff 预览前提示编码转换。"""
+        p = tmp_path / "gbk.txt"
+        p.write_bytes("中文\n".encode("gbk"))
+        out = write_file_handler(str(p), "新内容🎉\n", mode="overwrite",
+                                 _confirm=lambda _p="": "y")
+        assert "写入成功" in out
+        assert p.read_text(encoding="utf-8") == "新内容🎉\n"
+        captured = capsys.readouterr()
+        assert "转成 utf-8" in captured.out

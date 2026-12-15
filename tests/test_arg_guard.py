@@ -346,6 +346,34 @@ class TestParseToolArgumentsReturnsStrategy:
         args, strategy = self._parse('{"path": "a.py", "content": "he said "hi""}')
         assert strategy == "regex"
 
+    def test_regex_fallback_preserves_escaped_backslashes(self):
+        """单遍反转义：\\\\n 必须还原成字面 \\n，不能破坏 C:\\new\\file。"""
+        import json
+        import json5
+        raw = r'{"path": "a.py", "content": "re = "\\n\\n"; p = "C:\\new\\file""}'
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(raw)
+        with pytest.raises(Exception):
+            json5.loads(raw)
+
+        args, strategy = self._parse(raw)
+        assert strategy == "regex"
+        assert args["content"] == r're = "\n\n"; p = "C:\new\file"'
+
+    def test_regex_fallback_mixed_newline_and_literal_backslash_n(self):
+        """真换行(\\n)与字面反斜杠+n(\\\\n)混排时各自独立还原。"""
+        raw = r'{"path": "a.py", "content": "x = "1"\n\\nline2"}'
+        args, strategy = self._parse(raw)
+        assert strategy == "regex"
+        assert args["content"] == 'x = "1"\n\\nline2'
+
+    def test_regex_fallback_keeps_unknown_escapes(self):
+        """未定义转义（如 \\d、\\s）原样保留。"""
+        raw = r'{"path": "a.py", "content": "pat = "\\d+\\s*""}'
+        args, strategy = self._parse(raw)
+        assert strategy == "regex"
+        assert args["content"] == r'pat = "\d+\s*"'
+
     def test_total_failure(self):
         args, strategy = self._parse("完全不是 JSON")
         assert strategy == "failed" and "_error" in args
