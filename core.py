@@ -1720,33 +1720,25 @@ class DummyAgent:
         self._inject_section("已知事实(记忆):", None)
         self._inject_section("相关历史记录:", None)
 
-    def _inject_memories(self, user_input: str) -> None:
-        """三道闸门选记忆并注入(2026-12-07 重构)。
+    def recall_memories(self, user_input: str) -> dict[str, Any]:
+        """**召回**（不注入）—— 只管「取哪些记忆」，不管「怎么用」。
 
-        ============ 原实现的问题 ============
-        全量拉取 → confidence 降序 → 塞到 400 字符停。实测(34 条记忆):
-          · 装什么跟用户问什么**完全无关**
-          · 一条 355 字的长记忆独占 400 预算的 89%,每轮只注入 1 条(3%)
-          · confidence 是模型自评,47% 扎堆 0.9+,而 user_said 只有 2 条
+        SDD: A1.5-IF2-5 ——「Memory 负责提供记忆，Context Assembler 负责决定如何使用记忆」
+        本方法 = 「Memory 提供」那半：只读、只算、只回数据。
+        渲染成 prompt 段、决定进不进模型、排第几、占多少预算，都不在这里。
 
-        ============ 现在 ============
-        ① 按问句 FTS 召回(memories 源)
-        ② 闸门:相关性 / 置信度 / 近似重复
-        ③ 按 (相关性 × 置信度) 降序装填,**预算作上限而非配额**
-           —— 正常情况到不了 400,因为闸门已经筛掉大部分
-
-        confidence 用结构规则算(见 confidence.py),不再信模型自评。
-
-        user_input: 用于 FTS 召回。
+        返回 dict：
+          sel        memory_select.Selection（picked/dropped/total_chars）
+          hist_lines list[str]   历史兜底片段（messages 源）
+          mems_count int         记忆库总条数（给「N 条里选 M 条」显示用）
         """
-        # 先剥掉上一轮的记忆段。原来清理写在函数后半段,而前半段有多处
-        # return(无记忆库 / 检索零命中 / 装填为空),任何一处都会跳过清理,
-        # 于是上一轮的记忆留在 system prompt 里继续被当成"已知事实"。
-        self._strip_memory_block()
-
+        # SDD: A1.5-IF2-5, A1.5-IF2-6
+        sel = memory_select.Selection()
+        hist_lines: list[str] = []
         mems = self.session_store.list_memories()
+        mems_count = len(mems)
         if not mems:
-            return
+            return {"sel": sel, "hist_lines": hist_lines, "mems_count": 0}
         by_id = {m["id"]: m for m in mems}
 
         # ---------- ① 召回 ----------
@@ -1768,11 +1760,41 @@ class DummyAgent:
                     raw_score=hit.get("score"),
                 ))
         except Exception:
-            return      # 检索失败不阻塞对话;本轮不注入记忆
+            # 检索失败不阻塞对话；本轮不注入记忆
+            return {"sel": sel, "hist_lines": hist_lines, "mems_count": mems_count}
 
         # ---------- ②③ 闸门 + 装填 ----------
         sel = memory_select.select(cands, budget=MEMORY_BLOCK_BUDGET,
                                    corpus_size=len(mems))
+
+        # ============ 兜底通道独立于记忆命中(2026-12-07) ============
+        # 历史兜底走的是消息表(messages 源),和记忆库是两条通道。
+        # 记忆一条都没命中的时候,历史里仍可能有答案 —— 尤其"抽取器漏掉了
+        # 某个实体"这种场景,正是兜底通道存在的意义。
+        hist_lines = self._retrieve_history_evidence(user_input)
+        return {"sel": sel, "hist_lines": hist_lines, "mems_count": mems_count}
+
+    def _inject_memories(self, user_input: str) -> None:
+        """把「召回」的结果**注入** system prompt（2026-12-07 重构）。
+
+        ============ 现在 ============
+        ① 召回 = `recall_memories`（按问句 FTS 召回 → 闸门 → 装填）
+        ② 注入 = 本方法（把 picked 拼成段、_inject_section）
+        ③ 记账 + 可见性输出
+
+        confidence 用结构规则算(见 confidence.py),不再信模型自评。
+
+        user_input: 用于 FTS 召回。
+        """
+        # 先剥掉上一轮的记忆段。原来清理写在函数后半段,而前半段有多处
+        # return(无记忆库 / 检索零命中 / 装填为空),任何一处都会跳过清理,
+        # 于是上一轮的记忆留在 system prompt 里继续被当成"已知事实"。
+        self._strip_memory_block()
+
+        res = self.recall_memories(user_input)
+        sel = res["sel"]
+        hist_lines = res["hist_lines"]
+        mems_count = res["mems_count"]
 
         block_lines: list[str] = []
         ids = []
@@ -1786,13 +1808,6 @@ class DummyAgent:
                 block_lines.append(c.line(tag).replace("\n\n", "\n"))
                 ids.append(c.id)
 
-        # ============ 兜底通道独立于记忆命中(2026-12-07) ============
-        # 历史兜底走的是消息表(messages 源),和记忆库是两条通道。
-        # 记忆一条都没命中的时候,历史里仍可能有答案 —— 尤其"抽取器漏掉了
-        # 某个实体"这种场景,正是兜底通道存在的意义。
-        #
-        # 所以不能在 sel.picked 为空时提前 return,否则兜底也一起失效。
-        hist_lines = self._retrieve_history_evidence(user_input)
         if not block_lines and not hist_lines:
             return          # 两条通道都空 → 本轮不注入
 
@@ -1809,7 +1824,7 @@ class DummyAgent:
         drops = sel.reason_summary()
         drop_note = ("  (丢弃: " + ", ".join(f"{k}{v}" for k, v in drops.items()) + ")"
                      if drops else "")
-        ui.raw(f"\n  {paint('🧠 注入记忆', PURPLE)} ({len(ids)}/{len(mems)} 条,"
+        ui.raw(f"\n  {paint('🧠 注入记忆', PURPLE)} ({len(ids)}/{mems_count} 条,"
               f" ~{sel.total_chars} chars{drop_note}"
               f"{f' + 历史 {len(hist_lines)} 条' if hist_lines else ''}):")
         for line in block_lines[2:]:
@@ -2137,6 +2152,14 @@ class DummyAgent:
                     term, source="message", limit=2
                 )
                 for h in hits:
+                    # 排除「本轮已要发给模型的这段历史」（它就在 self.history 里，
+                    # 再搜回来等于把马上要发的消息又发一遍）。
+                    # save_history 用 enumerate(history, start=1) 定 seq
+                    # → seq <= len(self.history) 即「已在当前 history 中」。
+                    # SDD: A1.6-TC-N7
+                    if (h["session_id"] == self.current_session_id
+                            and h["seq"] <= len(self.history)):
+                        continue
                     key = (h["session_id"], h["seq"])
                     if key in seen:
                         continue

@@ -11,6 +11,7 @@ from contextlib import redirect_stdout
 
 from core import DummyAgent
 from memory import MemoryExtractor, parse_facts_response
+import memory_select
 from session_store import SessionStore
 from tools import ToolRegistry
 
@@ -264,6 +265,35 @@ def test_inject_history_fallback(tmp_path):
     assert "🧠 注入记忆" in printed
 
 
+def test_history_fallback_excludes_already_in_context(tmp_path):
+    """历史兜底不该把「本轮已要发给模型的历史」再搜回来（MIG-1 / A1.6-TC-N7 ④）。
+
+    同 session、seq <= len(history) 的命中 = 已在 self.history 里 →
+    再注入就是「把马上要发的消息又发一遍」。
+    """
+    store = make_store(tmp_path)
+    agent = make_agent([FakeMsg('["数据库名"]'), FakeMsg("好的")], store)
+    # 把这段历史写进**当前** session（agent 自己的）
+    sid = agent.current_session_id
+    store.save_history(sid, [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "数据库名定为 mydb"},
+    ])
+    agent.history = store.load_history(sid)
+    ev = agent._retrieve_history_evidence("数据库名叫什么?")
+    # 命中的就是当前 history 里那条 → 必须被排除（不能让下面 assertions 把 200 预算全吃掉）
+    assert "mydb" not in "".join(ev)
+
+    # 跨会话的命中仍应返回（另一 session 里的原文不是本轮已发的）
+    other = store.create_session()
+    store.save_history(other, [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "数据库名定为 otherdb"},
+    ])
+    ev2 = agent._retrieve_history_evidence("数据库名叫什么?")
+    assert "otherdb" in "".join(ev2)
+
+
 # ---- 旁路与 CLI ----
 
 def test_extract_bypass_no_pollution(tmp_path):
@@ -289,3 +319,31 @@ def test_memories_cli(tmp_path):
     assert mm.handle_memories_command("/memories", store)[0].startswith("🧠 (暂无")
     assert mm.handle_memories_command("/memories del abc", store)[0].startswith("用法")
     assert "不存在" in mm.handle_memories_command("/memories del 999", store)[0]
+
+
+# ---- MIG-2:召回与注入分开（A1.5-IF2-5 / IF2-6）----
+
+def test_recall_memories_does_not_inject(tmp_path):
+    """recall_memories 只「取数据」，不碰 history（注入是另一件事）。"""
+    store = make_store(tmp_path)
+    store.add_memory("s1", "团队用 Python 开发", "项目", 0.8)
+    agent = make_agent([FakeMsg("ok")], store)
+    before = [dict(m) for m in agent.history]
+    res = agent.recall_memories("Python")
+    assert res["sel"].picked, "应当召回命中"
+    assert agent.history == before, "recall 不得改 history"
+
+
+def test_inject_memories_uses_recall_result(tmp_path):
+    """_inject_memories 走 recall_memories：换掉召回结果 → 注入随之变（解耦）。"""
+    store = make_store(tmp_path)
+    store.add_memory("s1", "团队用 Python 开发", "项目", 0.8)
+    agent = make_agent([FakeMsg("ok")], store)
+    agent._inject_memories("Python")
+    assert "团队用 Python 开发" in agent.history[0]["content"]
+    # 换成「不召回」——注入段就没了
+    agent._strip_memory_block()
+    agent.recall_memories = lambda q: {"sel": memory_select.Selection(),
+                                      "hist_lines": [], "mems_count": 0}
+    agent._inject_memories("Python")
+    assert "团队用 Python 开发" not in agent.history[0]["content"]
