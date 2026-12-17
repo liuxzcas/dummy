@@ -12,7 +12,7 @@ Memory Subsystem 的**门面（Facade）**——它把「记忆」这一整套�
   - `core._retrieve_history_evidence` 直接读 self.current_session_id / len(self.history)
   → Memory 依赖了 core 的实现细节（history[0] 文本、len(self.history)）。
 
-解耦方案（`Memory_Subsystem_解耦方案_V0.1.md`）：
+解耦方案（`A5.3-解耦方案_V0.1.md`）：
   - 要解的是「Memory 依赖 core 的实现细节」；Memory 与 Runtime 的联系（IF-1..4）是必要的
   - 本模块 = 「Memory 提供」那半：只读、只算、只回**结构化**数据
   - 怎么拼成 history[0] 文本、排第几、要不要注入 → 归 core 的适配层（Context Assembler）

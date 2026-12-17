@@ -129,7 +129,7 @@ def split_compound(text):
 |---|---|
 | SRS 有编号吗 | ✅ `docs/00-overview/system-requirements.md` 有 `FR-1`~`FR-7`、`NFR-1`~ |
 | 测试引用 FR 了吗 | ❌ **几乎零**（`grep FR-[0-9] tests/` 只有 1 条注释） |
-| 能力分解有编号吗 | ❌ `Memory_Subsystem_核心职责与能力分解_V0.1.md` 的「验收重点」**没有编号** |
+| 能力分解有编号吗 | ❌ `A1.2-核心职责与能力分解_V0.1.md` 的「验收重点」**没有编号** |
 | SDD 检查脚本 | ✅ `tests/test_sdd_traceability.py`（2026-12-16 写） |
 
 **所以这份文档是「第一次立规矩」** —— 从 Memory Subsystem 重构开始试。
@@ -181,5 +181,5 @@ def split_compound(text):
 
 - 六问的来源：`docs/91-experiences/history-fallback-valid-but-unfounded.md`（「有效但不成立」的教训）
 - 现有编号先例：`docs/00-overview/system-requirements.md`（`FR-1`..`FR-7`、`NFR-1`..）
-- 这次的两个上游：`docs/dec15tasks/memory-architecture/Memory_Subsystem_设计基线_V0.1.md`、
-  `Memory_Subsystem_核心职责与能力分解_V0.1.md`
+- 这次的两个上游：`docs/dec15tasks/memory-architecture/A1.1-设计基线_V0.1.md`、
+  `A1.2-核心职责与能力分解_V0.1.md`
