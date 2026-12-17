@@ -190,6 +190,7 @@
   - `Memory_Subsystem_验收标准_V0.1.md` —— **A4**：25 条 TC → 可执行验收标准（`PENDING`，实现后去掉即合）
   - `Memory_Subsystem_代码级设计_V0.1.md` —— **代码级设计**（表结构 / 函数签名 / 数据流；MIG-1..4 后补）
   - `Memory_Subsystem_与dummy耦合说明_V0.1.md` —— **Memory Subsystem ↔ dummy 的耦合点 + 图示**
+  - `Memory_Subsystem_解耦方案_V0.1.md` —— **解耦方案**：审查 8 个耦合点 → 门面 + 薄适配 + 守卫（`MIG-4.5`~`4.7`）
 
 ---
 
