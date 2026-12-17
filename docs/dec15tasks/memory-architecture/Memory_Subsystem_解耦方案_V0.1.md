@@ -131,10 +131,14 @@ class MemoryQuery:
 
 | 步骤 | 做什么 | 判 |
 |---|---|---|
-| **`MIG-4.5`** | 建 `memory_subsystem.py` 门面（把 `recall_memories` + `_retrieve_history_evidence` 的**编排**搬进去） | 现有测试还绿 |
+| **`MIG-4.5`** ✅ 已完成（12-17） | 建 `memory_subsystem.py` 门面（把 `recall_memories` + `_retrieve_history_evidence` 的**编排**搬进去） | 现有测试还绿 |
 | **`MIG-4.6`** | `core` 改薄适配 + `recall_memories` 留代理 | |
 | **`MIG-4.7`** | 加守卫（AST） | 守卫能抓 |
 | 然后 | `MIG-5`（检索加状态/证据/预算）—— **在门面里做，不碰 core** | |
+
+**MIG-4.5 做了的**：`memory_subsystem.py`（`MemorySubsystem` + `MemoryQuery`：`retrieve` / `_history_evidence` / `ingest`）；
+`core.recall_memories` / `_retrieve_history_evidence` 改成薄适配（组 `MemoryQuery` → 调门面）；
+core 删掉 `import memory_select` / `confidence`（不再直接调）；`tests/test_memory_subsystem.py`（4 条，含「门面不 import core」守卫）。
 
 **预计受影响的现有测试**（我查了）：
 - `tests/test_memory.py`：`recall_memories`（5 处）/ `_inject_memories`（8 处）

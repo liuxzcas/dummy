@@ -107,8 +107,7 @@ from tool_guardrails import (
     append_guidance,
 )
 from turn_context import TurnContext
-import confidence as confidence_mod
-import memory_select
+from memory_subsystem import MemoryQuery, MemorySubsystem
 from input_source import is_interrupt
 from colors import paint, GRAY, BLUE, SLATE, PURPLE, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui, KIND_THINKING, KIND_TOOL_CALL, KIND_TOOL_RESULT
@@ -542,6 +541,9 @@ class DummyAgent:
         self.session_usage = {"prompt": 0, "completion": 0, "cached": 0}
         # 跨 Session 记忆抽取器(Phase 2.4)
         self.memory_extractor = MemoryExtractor(self.llm, self.session_store)
+        # Memory Subsystem 门面（MIG-4.5）：召回/选/抽取的「编排」搬到这里面
+        self.memory_subsystem = MemorySubsystem(self.session_store,
+                                                self.memory_extractor)
 
         # -------------------------------------------------------
         # 上下文压缩器(Phase 2.2)
@@ -1721,58 +1723,36 @@ class DummyAgent:
         self._inject_section("相关历史记录:", None)
 
     def recall_memories(self, user_input: str) -> dict[str, Any]:
-        """**召回**（不注入）—— 只管「取哪些记忆」，不管「怎么用」。
+        """**召回**（薄适配：把请求打包成 MemoryQuery → 调 Memory Subsystem 门面）。
 
         SDD: A1.5-IF2-5 ——「Memory 负责提供记忆，Context Assembler 负责决定如何使用记忆」
-        本方法 = 「Memory 提供」那半：只读、只算、只回数据。
-        渲染成 prompt 段、决定进不进模型、排第几、占多少预算，都不在这里。
-
-        返回 dict：
-          sel        memory_select.Selection（picked/dropped/total_chars）
-          hist_lines list[str]   历史兜底片段（messages 源）
-          mems_count int         记忆库总条数（给「N 条里选 M 条」显示用）
+        编排逻辑在 memory_subsystem.MemorySubsystem.retrieve()；这里只是 core 的适配。
+        返回 {"sel", "hist_lines", "mems_count", "hist_omitted"}（与门面一致）。
         """
+        # 「本轮已要发给模型的历史」：同 session 且 seq <= len(history) —— 告诉 Memory
+        # 不要再返回（而不是让 Memory 去读 self.history）。
+        q = MemoryQuery(
+            query=user_input,
+            exclude_session_id=getattr(self, "current_session_id", None),
+            exclude_max_seq=len(self.history),
+            budget=MEMORY_BLOCK_BUDGET,
+            recall_limit=MEMORY_RECALL_LIMIT,
+        )
         # SDD: A1.5-IF2-5, A1.5-IF2-6
-        sel = memory_select.Selection()
-        hist_lines: list[str] = []
-        mems = self.session_store.list_memories()
-        mems_count = len(mems)
-        if not mems:
-            return {"sel": sel, "hist_lines": hist_lines, "mems_count": 0}
-        by_id = {m["id"]: m for m in mems}
+        return self._memory_subsystem().retrieve(
+            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None))
 
-        # ---------- ① 召回 ----------
-        cands: list[memory_select.Candidate] = []
-        try:
-            for hit in self.session_store.search(user_input, source="memory",
-                                                 limit=MEMORY_RECALL_LIMIT):
-                m = by_id.get(hit.get("seq"))
-                if m is None:
-                    continue
-                cands.append(memory_select.Candidate(
-                    id=m["id"],
-                    fact=m["fact"],
-                    category=m.get("category") or "",
-                    source=m.get("source") or "unknown",
-                    confidence=confidence_mod.blend(
-                        m.get("source"), m.get("confidence"),
-                        m.get("hits") or 0, m.get("updated_at")),
-                    raw_score=hit.get("score"),
-                ))
-        except Exception:
-            # 检索失败不阻塞对话；本轮不注入记忆
-            return {"sel": sel, "hist_lines": hist_lines, "mems_count": mems_count}
+    def _memory_subsystem(self):
+        """取 Memory Subsystem 门面（惰性：`__new__` 构造的最小 agent 没有它）。
 
-        # ---------- ②③ 闸门 + 装填 ----------
-        sel = memory_select.select(cands, budget=MEMORY_BLOCK_BUDGET,
-                                   corpus_size=len(mems))
-
-        # ============ 兜底通道独立于记忆命中(2026-12-07) ============
-        # 历史兜底走的是消息表(messages 源),和记忆库是两条通道。
-        # 记忆一条都没命中的时候,历史里仍可能有答案 —— 尤其"抽取器漏掉了
-        # 某个实体"这种场景,正是兜底通道存在的意义。
-        hist_lines = self._retrieve_history_evidence(user_input)
-        return {"sel": sel, "hist_lines": hist_lines, "mems_count": mems_count}
+        （`__init__` 里已建；这里兜底：测试用 DummyAgent.__new__ 构造只填
+        session_store/history 的最小 agent，没有 memory_subsystem 属性。）
+        """
+        ms = getattr(self, "memory_subsystem", None)
+        if ms is None:
+            ms = MemorySubsystem()
+            self.memory_subsystem = ms
+        return ms
 
     def _inject_memories(self, user_input: str) -> None:
         """把「召回」的结果**注入** system prompt（2026-12-07 重构）。
@@ -2136,42 +2116,19 @@ class DummyAgent:
         return entry
 
     def _retrieve_history_evidence(self, user_input: str) -> list[str]:
-        """问句提炼词搜完整对话历史(无损兜底层)。
+        """历史兜底（薄适配：调门面的 _history_evidence）。
 
-        提炼词失败回退原问句;FTS 失败静默。返回去重片段(≤200 字符)。
+        编排在 memory_subsystem.MemorySubsystem 里；这里把「已在本轮 history 里的」
+        信息（session + max_seq）通过 MemoryQuery 传进去。
+        SDD: A1.6-TC-N7 ④
         """
-        try:
-            terms = self.memory_extractor.expand_query(user_input)
-        except Exception:
-            terms = [user_input]
-        hist_lines: list[str] = []
-        seen: set[tuple] = set()
-        try:
-            for term in terms[:2]:
-                hits = self.session_store.search(
-                    term, source="message", limit=2
-                )
-                for h in hits:
-                    # 排除「本轮已要发给模型的这段历史」（它就在 self.history 里，
-                    # 再搜回来等于把马上要发的消息又发一遍）。
-                    # save_history 用 enumerate(history, start=1) 定 seq
-                    # → seq <= len(self.history) 即「已在当前 history 中」。
-                    # SDD: A1.6-TC-N7
-                    if (h["session_id"] == self.current_session_id
-                            and h["seq"] <= len(self.history)):
-                        continue
-                    key = (h["session_id"], h["seq"])
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    snippet = (h["snippet"] or "").strip()
-                    if not snippet:
-                        continue
-                    if len("".join(hist_lines)) + len(snippet) > 200:
-                        break
-                    hist_lines.append(f"- {snippet}")
-        except Exception:
-            return []
+        q = MemoryQuery(
+            query=user_input,
+            exclude_session_id=getattr(self, "current_session_id", None),
+            exclude_max_seq=len(self.history),
+        )
+        hist_lines, _ = self._memory_subsystem()._history_evidence(
+            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None))
         return hist_lines
 
     def _extract_memories(self) -> None:
