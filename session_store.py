@@ -579,6 +579,32 @@ class SessionStore:
             ON entities(name)
             """
         )
+        # ============ MIG-4: OBJ-1 Event 表(2026-12-16) ============
+        # A1.3 OBJ-1「事件」:发生过的一件真实事情。
+        #   occurred_at 发生时间 / recorded_at 被记录时间(可以不同 —— OBJ1-2)
+        #   kind        类型(对话 / 工具 / 文件 / 外部…)
+        #   content     原文或摘要引用; source 来源通道
+        # 给 evidence.event_id 指向它(证据「指向一个具体 Event」—— OBJ2-1)。
+        # SDD: A1.3-OBJ1-1, A1.3-OBJ1-2, A1.3-OBJ1-3
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'message',
+                content TEXT NOT NULL DEFAULT '',
+                occurred_at TEXT NOT NULL DEFAULT '',
+                recorded_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_events_session
+            ON events(session_id)
+            """
+        )
         # ---- 迁移:老库补列(CREATE TABLE IF NOT EXISTS 不会给已有表加列) ----
         # SQLite 的 ALTER TABLE ADD COLUMN 不幂等(列已存在会报错),
         # 所以先查 PRAGMA 再决定加不加。
@@ -588,6 +614,11 @@ class SessionStore:
                                     "TEXT NOT NULL DEFAULT 'inferred'")
         self._add_column_if_missing(conn, "memories", "lifecycle",
                                     "TEXT NOT NULL DEFAULT 'active'")
+        # MIG-4: A1.3 OBJ-3 的两列（语义类型 / 上下文约束）
+        self._add_column_if_missing(conn, "memories", "semantic_type",
+                                    "TEXT NOT NULL DEFAULT 'fact'")
+        self._add_column_if_missing(conn, "memories", "constraints",
+                                    "TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
     @staticmethod
@@ -1362,10 +1393,68 @@ class SessionStore:
     # ---------------------------------------------------------------
     # Phase 2.4: 跨 Session 记忆(memories 表 CRUD)
     # ---------------------------------------------------------------
+    def add_event(self, session_id: str, content: str, kind: str = "message",
+                  source: str = "", occurred_at: str = "") -> int:
+        """记录一个 Event（A1.3 OBJ-1）——「发生过的一件真实事情」。
+
+        occurred_at 发生时间（可空 → 默认=记录时间）与 recorded_at 分开保留
+        （OBJ1-2）。返回 event id。
+        SDD: A1.3-OBJ1-1, A1.3-OBJ1-2
+        """
+        now = self._now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO events (session_id, kind, content, occurred_at,
+                                    recorded_at, source)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, kind, content, occurred_at or now, now, source),
+            )
+            conn.commit()
+            return cur.lastrowid
+
+    def add_evidence(self, memory_id: int, event_id: int, snippet: str = "",
+                     kind: str = "direct", strength: str = "weak") -> int:
+        """记录一条 Evidence（A1.3 OBJ-2）——「凭什么」，指向一个 Event。
+
+        kind: direct（用户明说）/ indirect（行为、工具结果）/ inferred（推断依据）
+        SDD: A1.3-OBJ2-1, A1.3-OBJ2-3
+        """
+        now = self._now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO evidence (memory_id, event_id, snippet, kind,
+                                      strength, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (memory_id, event_id, snippet, kind, strength, now),
+            )
+            conn.commit()
+            return cur.lastrowid
+
+    def list_evidence(self, memory_id: int) -> list[dict[str, Any]]:
+        """列一条记忆的 Evidence（按 id 升序）。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, memory_id, event_id, snippet, kind, strength, created_at
+                FROM evidence WHERE memory_id = ? ORDER BY id
+                """,
+                (memory_id,),
+            ).fetchall()
+        return [
+            {"id": r[0], "memory_id": r[1], "event_id": r[2], "snippet": r[3],
+             "kind": r[4], "strength": r[5], "created_at": r[6]}
+            for r in rows
+        ]
+
     def add_memory(
         self, session_id: str, fact: str, category: str = "general",
         confidence: float = 0.8, replace_id: int | None = None,
-        source: str = "unknown",
+        source: str = "unknown", semantic_type: str = "fact",
+        constraints: str = "",
     ) -> int:
         """写入一条记忆。
 
@@ -1375,6 +1464,11 @@ class SessionStore:
         source 记录"谁说的"(user_said / model_inferred / unknown)——
         见 _ensure_schema 里补列的说明:模型自己脑补的东西如果能被当成
         "用户偏好",下次会话就会把它当验收标准照做。
+
+        semantic_type / constraints: A1.3 OBJ-3 的两个要素 ——
+          语义类型(fact/intent/plan/preference/commitment/opinion/guess)
+          **不是** category(主题);上下文约束(否定/条件/范围…原文照录)。
+          SDD: A1.3-OBJ3-2, A1.3-OBJ3-4
         """
         now = self._now_iso()
         with self._connect() as conn:
@@ -1383,10 +1477,12 @@ class SessionStore:
                     cur = conn.execute(
                         """
                         UPDATE memories SET fact = ?, category = ?, confidence = ?,
-                            session_id = ?, updated_at = ?, source = ?
+                            session_id = ?, updated_at = ?, source = ?,
+                            semantic_type = ?, constraints = ?
                         WHERE id = ?
                         """,
-                        (fact, category, confidence, session_id, now, source, replace_id),
+                        (fact, category, confidence, session_id, now, source,
+                         semantic_type, constraints, replace_id),
                     )
                     if cur.rowcount > 0:
                         # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
@@ -1399,10 +1495,12 @@ class SessionStore:
                 cur = conn.execute(
                     """
                     INSERT INTO memories (session_id, fact, category, confidence,
-                                          created_at, updated_at, source)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                                          created_at, updated_at, source,
+                                          semantic_type, constraints)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (session_id, fact, category, confidence, now, now, source),
+                    (session_id, fact, category, confidence, now, now, source,
+                     semantic_type, constraints),
                 )
                 mem_id = cur.lastrowid
                 self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
@@ -1419,14 +1517,16 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT id, session_id, fact, category, confidence,
-                       created_at, updated_at, hits, source
+                       created_at, updated_at, hits, source,
+                       semantic_type, constraints
                 FROM memories ORDER BY id DESC
                 """
             ).fetchall()
         return [
             {"id": r[0], "session_id": r[1], "fact": r[2], "category": r[3],
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
-             "hits": r[7], "source": r[8]}
+             "hits": r[7], "source": r[8], "semantic_type": r[9],
+             "constraints": r[10]}
             for r in rows
         ]
 

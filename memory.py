@@ -47,7 +47,18 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 {existing}
 
 输出格式,每条一个对象:
-{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "confidence": 0.0~1.0, "replace_id": 数字或 null}}
+{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "confidence": 0.0~1.0, "replace_id": 数字或 null, "semantic_type": "fact|intent|plan|preference|commitment|opinion|guess", "constraints": "上下文约束(原文照录,没有就空串)"}}
+
+============ semantic_type / constraints (2026-12-16, A1.3 OBJ-3) ============
+semantic_type 是**语义类型**,和上面的 category(主题)是**两回事**:
+  - fact 事实(已发生) / intent 意图 / plan 计划(还没做) /
+    preference 偏好 / commitment 承诺 / opinion 观点 / guess 推测
+  - 例:用户说"我打算下个月做 X" → semantic_type=plan(不是 fact)
+constraints 是**上下文约束**(否定/条件/适用范围/时间/主体/模态/限定语),
+  原文照录一小段;没有就空串 ""。
+  - 例:用户说"周末不加班" → constraints 里必须有"不"(否定);
+    "如果内存够用就上 Redis" → constraints 里有"如果…就"(条件)
+  - **拆条时不能把否定/条件丢掉**(A1.3 OBJ3-2)
 
 规则(写入时蒸馏,重要):
 - fact 要精炼、信息密集;同类信息合并成一条
@@ -167,9 +178,23 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
                 "source": _norm_source(item.get("source"), item.get("category")),
                 "confidence": float(item.get("confidence") or 0.8),
                 "replace_id": item.get("replace_id"),
+                "semantic_type": _norm_semantic_type(item.get("semantic_type")),
+                "constraints": str(item.get("constraints") or "").strip()[:200],
             }
         )
     return facts
+
+
+# ============ semantic_type 兜底(2026-12-16, A1.3 OBJ-3) ============
+# 模型可能不给 / 给不认识的值 → 兜底成 fact(最保守的「已发生的事实」)。
+# 语义类型 ≠ category(主题):category 是「关于什么」,这是「是什么类型的主张」。
+_SEMANTIC_TYPES = ("fact", "intent", "plan", "preference", "commitment",
+                  "opinion", "guess")
+
+
+def _norm_semantic_type(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    return s if s in _SEMANTIC_TYPES else "fact"
 
 
 # ============ source 的兜底与硬约束(2026-12-01) ============
@@ -265,14 +290,38 @@ class MemoryExtractor:
 
         existing_ids = {m["id"] for m in existing}
         conflicts = 0
+
+        # ---- MIG-4: 先把这次对话落成 Event（A1.3 OBJ-1），再让每条记忆的证据指向它 ----
+        # 这样「每条记忆能追溯到证据、证据指向一个具体 Event」(OBJ3-3 / OBJ2-1)。
+        # 1:N —— 多条记忆引用同一个 Event（OBJ1-3）。
+        # SDD: A1.3-OBJ1-3, A1.3-OBJ3-3
+        try:
+            event_id = self.store.add_event(
+                session_id, conv, kind="message", source="conversation",
+            )
+        except Exception:
+            event_id = None
+
         for f in facts:
             rid = f["replace_id"] if f["replace_id"] in existing_ids else None
             if rid is not None:
                 conflicts += 1
-            self.store.add_memory(
+            mid = self.store.add_memory(
                 session_id, f["fact"], f["category"], f["confidence"], rid,
                 source=f["source"],
+                semantic_type=f.get("semantic_type", "fact"),
+                constraints=f.get("constraints", ""),
             )
+            # 证据：每条记忆 → 本次 Event。kind 按 source 判：
+            #   user_said → direct（用户明说）；否则 inferred（推断依据）。
+            if event_id is not None:
+                try:
+                    self.store.add_evidence(
+                        mid, event_id, snippet=f["fact"][:80],
+                        kind="direct" if f["source"] == "user_said" else "inferred",
+                    )
+                except Exception:
+                    pass
         self._log_event(
             {"event": "extract", "session": session_id,
              "facts": len(facts), "conflicts": conflicts}

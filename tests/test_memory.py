@@ -347,3 +347,59 @@ def test_inject_memories_uses_recall_result(tmp_path):
                                       "hist_lines": [], "mems_count": 0}
     agent._inject_memories("Python")
     assert "团队用 Python 开发" not in agent.history[0]["content"]
+
+
+# ---- MIG-4: 抽取产出 A1.3 的 Memory（语义类型 / 约束 / 证据）+ Event ----
+
+def test_mig4_parse_semantic_type_and_constraints():
+    """parse_facts_response 解析 semantic_type / constraints（不认识 → fact 兜底）。"""
+    out = parse_facts_response(
+        '[{"fact": "用户打算下月上线", "semantic_type": "plan",'
+        ' "constraints": "下个月", "category": "项目"}]')
+    assert out[0]["semantic_type"] == "plan"
+    assert out[0]["constraints"] == "下个月"
+    # 不给 / 不认识 → 兜底 fact
+    out2 = parse_facts_response('[{"fact": "x", "semantic_type": "乱写"}]')
+    assert out2[0]["semantic_type"] == "fact"
+    assert out2[0]["constraints"] == ""
+
+
+def test_mig4_add_memory_roundtrip(tmp_path):
+    """add_memory 存 semantic_type/constraints；list_memories 带回来。"""
+    store = make_store(tmp_path)
+    mid = store.add_memory("s1", "周末不加班", "偏好", 0.9,
+                           semantic_type="preference", constraints="不")
+    m = [x for x in store.list_memories() if x["id"] == mid][0]
+    assert m["semantic_type"] == "preference"
+    assert m["constraints"] == "不"
+
+
+def test_mig4_extract_writes_event_and_evidence(tmp_path):
+    """extract_from_history 落一条 Event + 每条记忆一条 Evidence 指向它。"""
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    llm = SeqLLM([FakeMsg(
+        '[{"fact": "用户用 Python 不用 Java", "category": "项目",'
+        ' "source": "user_said", "confidence": 0.9, "replace_id": null,'
+        ' "semantic_type": "preference", "constraints": ""},'
+        ' {"fact": "团队都是 Python", "category": "项目",'
+        ' "source": "user_said", "confidence": 0.8, "replace_id": null,'
+        ' "semantic_type": "fact", "constraints": ""}]')])
+    ext = MemoryExtractor(llm, store, log)
+    n, c = ext.extract_from_history(
+        [{"role": "user", "content": "我以后用 Python 不用 Java 了，因为团队都是 Python"}],
+        "s1")
+    assert n == 2, (n, c)
+    mems = store.list_memories()
+    assert len(mems) == 2
+    evs = {m["id"]: store.list_evidence(m["id"]) for m in mems}
+    for m in mems:
+        assert len(evs[m["id"]]) >= 1, "每条记忆至少有 1 条证据"
+        e = evs[m["id"]][0]
+        assert e["event_id"] is not None
+        assert e["kind"] == "direct"          # user_said → direct
+    # 1:N —— 两条记忆指向同一个 Event（OBJ1-3）
+    eids = {evs[m["id"]][0]["event_id"] for m in mems}
+    assert len(eids) == 1
+    # 语义类型落库
+    assert {m["semantic_type"] for m in mems} == {"preference", "fact"}
