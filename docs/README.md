@@ -188,6 +188,8 @@
   - `Memory_Subsystem_现有工程资产映射与迁移_V0.1.md` —— **A3**：16 件现有资产 → 复用/改造/废弃 + 8 步迁移（MIG-1..8）
   - `Memory_Subsystem_SRS_V0.1.md` —— **A4**：正式需求规格（§3.1~§3.10 十节 × 验收引用 + 非功能 + 追溯链）
   - `Memory_Subsystem_验收标准_V0.1.md` —— **A4**：25 条 TC → 可执行验收标准（`PENDING`，实现后去掉即合）
+  - `Memory_Subsystem_代码级设计_V0.1.md` —— **代码级设计**（表结构 / 函数签名 / 数据流；MIG-1..4 后补）
+  - `Memory_Subsystem_与dummy耦合说明_V0.1.md` —— **Memory Subsystem ↔ dummy 的耦合点 + 图示**
 
 ---
 
