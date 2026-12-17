@@ -27,8 +27,9 @@
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **事实供给期** ★ | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、**标识符子词实验**、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 12 |
-| [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 4 |
+| [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 5 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | ★ NEXT-STEPS（待办入口）、体检/评估/排期依据、讨论记录 | 11 |
+| [`dec15tasks/`](#dec15tasks) | **T0-T9 任务卡交付** | 12-15 ~ | 临时目录：T0.1 标定 + 上下文装配盘点 + 四区改造准备 + 四区设计 v1 | 4 |
 
 **注**：没有 `01-phase0-1/` —— Phase 0/1 的文档极少（原型期的设计文档已归入 `00-overview/design-phase0*.html`）。
 
@@ -147,6 +148,7 @@
 **看什么**：复盘 —— 做对了什么、做错了什么。
 
 - `verification-gate-rollback-star.md` —— ★ **验证门/护栏被推翻的完整 STAR 复盘**（六条教训）
+- `history-fallback-valid-but-unfounded.md` —— ★ **「有效但不成立」：历史兜底检索模块的教训**（与 09-16 那份并列；六条教训 + 「六问」）
 - `test-blind-spots.md` —— ★ **1111 条测试为什么没抓住关键 bug**（测试盲区诊断 + 六条用例设计启发）
 - `tool-interrupt-star.md` —— 工具打断功能开发复盘
 - `verification-log.md` —— 关键验证记录
@@ -161,6 +163,31 @@
 - `discussion-notes.md` —— 待讨论事项
 - `intent-recognition-eval.md` / `web-search-rework-eval.md` —— 评估记录
 - `现状说明.md` —— 白话版现状（只给作者自己看，不对外）
+
+### dec15tasks
+**看什么**：12-15 起的 **T0-T9 任务卡** 的交付物（临时目录）——当前在 T0.1 阶段。
+一张卡做完，把该卡的交付物从这儿移到对应阶段目录去。
+
+- `expansion-localisation-eval.md` —— **T0.1 交付**：`expand_query` 本地化标定（三条路径 P0/P1/P2 实测）。
+  结论：P1 负例 3/5 被噪声命中（虚词 OR，不能选）；P2 正例 8/10、负例 0 噪声；建议**选 P2 或不做**
+- `context-assembly-current-state.md` —— **上下文装配现状盘点**：8 个 `llm.chat()` 调用点 / 6 个 `_inject_*` / 四区对照 / 范围 bug
+- `context-assembler-prep.md` —— 四区 Context Assembler 改造前的准备工作清单 ⛔ **已归档**（12-15 推翻四区设计）
+- `context-assembler-design-v1.md` —— 四区 Context Assembler 设计 v1 ⛔ **已归档**（12-15 推翻四区设计）
+- `memory-architecture/` —— **Memory Subsystem 独立重构**（12-16 起）：
+  - `Memory_Subsystem_设计基线_V0.1.md`（A1.1：目标/原则/职责边界）
+  - `Memory_Subsystem_核心职责与能力分解_V0.1.md`（A1.2：9 个能力域 × 六问）
+  - `SRS_v1_1.md` ⚠️ **仅格式参考，内容作废**
+  - `SDD-规范驱动开发的做法.md` —— **规范驱动开发的做法**（编号 + 验收 + `SDD:` 引用 + 怎么查）
+  - `现状代码资产盘点_vs_目标态.md` —— **GPT 目标态 ↔ 现状代码的差距盘点**（9 能力域逐个对照）
+  - `Memory_Subsystem_核心数据对象概念模型_V0.1.md` —— **A1.3**：9 个核心对象（事件/证据/记忆/版本/状态/实体/关系/认知事件/治理动作）+ 编号 + 验收 + 来源
+  - `Memory_Subsystem_核心业务流程_V0.1.md` —— **A1.4**：9 条核心流程（接入/提取/冲突/检索/更正/治理/主动认知/版本/交互 Task Runtime）+ 38 条验收
+  - `Memory_Subsystem_核心业务流程_V0.1_白话版.md` —— **A1.4 的白话解释**（为什么这样设计）
+  - `Memory_Subsystem_职责边界与接口约束_V0.1.md` —— **A1.5**：四个角色 + 17 条职责边界（BOUND-*/BOUND-N*）+ 4 条接口（IF-1~4；原 IF-5 已并入 IF-2）
+  - `Memory_Subsystem_业务验收用例_V0.1.md` —— **A1.6**：25 条业务验收用例（正常流程/边界/冲突/治理/演化）
+  - `Memory_Subsystem_总体架构设计_V0.1.md` —— **A2**：8 个业务组件（COMP-1~8）+ 1 个 Store + 9 域→组件映射 + 4 条对外接口（原 IF-5 已并入 IF-2）
+  - `Memory_Subsystem_现有工程资产映射与迁移_V0.1.md` —— **A3**：16 件现有资产 → 复用/改造/废弃 + 8 步迁移（MIG-1..8）
+  - `Memory_Subsystem_SRS_V0.1.md` —— **A4**：正式需求规格（§3.1~§3.10 十节 × 验收引用 + 非功能 + 追溯链）
+  - `Memory_Subsystem_验收标准_V0.1.md` —— **A4**：25 条 TC → 可执行验收标准（`PENDING`，实现后去掉即合）
 
 ---
 
