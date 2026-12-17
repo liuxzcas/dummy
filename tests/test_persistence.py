@@ -257,3 +257,41 @@ def test_concurrent_read_write_with_wal(tmp_path):
     assert len(s2.list_sessions()) == 1
     assert len(s2.load_history(sid)) == 1
     assert any(h["source"] == "message" for h in s2.search("并发"))
+
+
+def test_mig3_a1_3_object_tables_exist(tmp_path):
+    """MIG-3：A1.3 的 4 个对象落成表/列（evidence / memory_versions / entities / memories.state+lifecycle）。
+
+    SDD: A1.3-OBJ2-1, A1.3-OBJ4-1, A1.3-OBJ5-3, A1.3-OBJ6-1
+    """
+    db = str(tmp_path / "mig3.db")
+    store = SessionStore(db)
+    with store._connect() as conn:
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"evidence", "memory_versions", "entities"} <= tables
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)")}
+        assert {"state", "lifecycle"} <= cols
+
+
+def test_mig3_old_db_gets_new_columns(tmp_path):
+    """老库（没有 state/lifecycle 两列）打开后自动补列（幂等）。"""
+    import sqlite3 as _sq
+    db = str(tmp_path / "old.db")
+    c = _sq.connect(db)
+    c.execute("""CREATE TABLE memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+        fact TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general',
+        confidence REAL NOT NULL DEFAULT 0.8, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'unknown')""")
+    c.execute("INSERT INTO memories (session_id, fact, created_at, updated_at)"
+              " VALUES ('s1', '老库一条', '2026-01-01', '2026-01-01')")
+    c.commit(); c.close()
+    SessionStore(db)  # 打开 → _ensure_schema → 补列
+    c2 = _sq.connect(db)
+    cols = {r[1] for r in c2.execute("PRAGMA table_info(memories)")}
+    assert {"state", "lifecycle"} <= cols
+    row = c2.execute("SELECT state, lifecycle FROM memories WHERE fact='老库一条'").fetchone()
+    assert row == ("inferred", "active"), row
+    c2.close()

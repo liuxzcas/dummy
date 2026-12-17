@@ -511,11 +511,83 @@ class SessionStore:
             )
             """
         )
+        # ============ MIG-3: A1.3 对象表(2026-12-16) ============
+        # A1.3「核心数据对象概念模型」里的 4 个对象先落成表/列:
+        #   OBJ-2 Evidence      → evidence 表
+        #   OBJ-4 Version       → memory_versions 表
+        #   OBJ-5 State         → memories.state + memories.lifecycle 两列
+        #   OBJ-6 Entity        → entities 表(含别名列,一实体多叫法)
+        # 其余对象(Event / Relationship / CognitiveEvent / GovernanceAction)
+        # 见后续 MIG。这里只「加表」:不加读写逻辑。
+        # SDD: A1.3-OBJ2-1, A1.3-OBJ2-3, A1.3-OBJ4-1, A1.3-OBJ6-1, A1.3-OBJ5-3
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS evidence (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id INTEGER,
+                event_id INTEGER,
+                snippet TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'direct',
+                strength TEXT NOT NULL DEFAULT 'weak',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_evidence_memory
+            ON evidence(memory_id)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memory_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id INTEGER NOT NULL,
+                fact TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'general',
+                confidence REAL NOT NULL DEFAULT 0.8,
+                source TEXT NOT NULL DEFAULT 'unknown',
+                state TEXT NOT NULL DEFAULT 'inferred',
+                lifecycle TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL,
+                superseded_by INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_memory_versions_memory
+            ON memory_versions(memory_id)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS entities (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                entity_type TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                aliases TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_entities_name
+            ON entities(name)
+            """
+        )
         # ---- 迁移:老库补列(CREATE TABLE IF NOT EXISTS 不会给已有表加列) ----
         # SQLite 的 ALTER TABLE ADD COLUMN 不幂等(列已存在会报错),
         # 所以先查 PRAGMA 再决定加不加。
         self._add_column_if_missing(conn, "lessons", "applies_when",
                                     "TEXT NOT NULL DEFAULT ''")
+        self._add_column_if_missing(conn, "memories", "state",
+                                    "TEXT NOT NULL DEFAULT 'inferred'")
+        self._add_column_if_missing(conn, "memories", "lifecycle",
+                                    "TEXT NOT NULL DEFAULT 'active'")
         conn.commit()
 
     @staticmethod
