@@ -605,6 +605,30 @@ class SessionStore:
             ON events(session_id)
             """
         )
+        # ============ MIG-6: OBJ-9 GovernanceAction 表（2026-12-18）============
+        # 治理动作记录（谁、何时、对哪条记忆、做了什么、为什么）—— 可审计。
+        # action: evict（降级）/ archive（归档）/ forget（遗忘=真删）/ restore（恢复）
+        # SDD: A1.3-OBJ9-3, A1.4-FLOW6-5
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS governance_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                actor TEXT NOT NULL DEFAULT '',
+                reason TEXT NOT NULL DEFAULT '',
+                priority TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_governance_memory
+            ON governance_actions(memory_id)
+            """
+        )
+
         # ---- 迁移:老库补列(CREATE TABLE IF NOT EXISTS 不会给已有表加列) ----
         # SQLite 的 ALTER TABLE ADD COLUMN 不幂等(列已存在会报错),
         # 所以先查 PRAGMA 再决定加不加。
@@ -627,6 +651,10 @@ class SessionStore:
                                     "TEXT NOT NULL DEFAULT 'fact'")
         self._add_column_if_missing(conn, "memory_versions", "constraints",
                                     "TEXT NOT NULL DEFAULT ''")
+        # MIG-6（2026-12-18）：P0~P3 等级（OBJ-9）
+        #   P0 核心 / P1 有价值 / P2 普通 / P3 临时。默认 P2（普通）。
+        self._add_column_if_missing(conn, "memories", "priority",
+                                    "TEXT NOT NULL DEFAULT 'P2'")
         conn.commit()
         # ============ MIG-5.4：老 memories 没有版本 → 补 v1（幂等）============
         # 老库（MIG-3 之前）的 memories 行没有 memory_versions 记录 →
@@ -1583,7 +1611,7 @@ class SessionStore:
         confidence: float = 0.8, replace_id: int | None = None,
         source: str = "unknown", semantic_type: str = "fact",
         constraints: str = "", state: str | None = None,
-        lifecycle: str = "active", conn=None,
+        lifecycle: str = "active", conn=None, priority: str = "P2",
     ) -> int:
         """写入一条记忆。
 
@@ -1641,12 +1669,12 @@ class SessionStore:
                         UPDATE memories SET fact = ?, category = ?, confidence = ?,
                             session_id = ?, updated_at = ?, source = ?,
                             semantic_type = ?, constraints = ?,
-                            state = ?, lifecycle = ?
+                            state = ?, lifecycle = ?, priority = ?
                         WHERE id = ?
                         """,
                         (fact, category, confidence, session_id, now, source,
                          semantic_type, constraints, state, lifecycle,
-                         replace_id),
+                         priority, replace_id),
                     )
                     if cur.rowcount > 0:
                         # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
@@ -1674,11 +1702,11 @@ class SessionStore:
                     INSERT INTO memories (session_id, fact, category, confidence,
                                           created_at, updated_at, source,
                                           semantic_type, constraints,
-                                          state, lifecycle)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          state, lifecycle, priority)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (session_id, fact, category, confidence, now, now, source,
-                     semantic_type, constraints, state, lifecycle),
+                     semantic_type, constraints, state, lifecycle, priority),
                 )
                 mem_id = cur.lastrowid
                 self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
@@ -1701,7 +1729,8 @@ class SessionStore:
                 """
                 SELECT id, session_id, fact, category, confidence,
                        created_at, updated_at, hits, source,
-                       semantic_type, constraints, state, lifecycle
+                       semantic_type, constraints, state, lifecycle,
+                       priority
                 FROM memories ORDER BY id DESC
                 """
             ).fetchall()
@@ -1709,7 +1738,126 @@ class SessionStore:
             {"id": r[0], "session_id": r[1], "fact": r[2], "category": r[3],
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
              "hits": r[7], "source": r[8], "semantic_type": r[9],
-             "constraints": r[10], "state": r[11], "lifecycle": r[12]}
+             "constraints": r[10], "state": r[11], "lifecycle": r[12],
+             "priority": r[13]}
+            for r in rows
+        ]
+
+    # ---------------- MIG-6：生命周期治理（OBJ-9 / FLOW-6） ----------------
+    def _record_governance(self, conn, memory_id: int, action: str,
+                           actor: str = "", reason: str = "",
+                           priority: str = "") -> None:
+        """记一条 GovernanceAction（同事务）—— 可审计（A1.3-OBJ9-3）。"""
+        conn.execute(
+            """
+            INSERT INTO governance_actions (memory_id, action, actor, reason,
+                                            priority, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (memory_id, action, actor, reason, priority, self._now_iso()),
+        )
+
+    def govern_evict(self, memory_id: int, actor: str = "",
+                      reason: str = "") -> bool:
+        """降级（Eviction）：移出活跃层 —— **不是删除，可恢复**（OBJ-9）。
+        设 lifecycle='evicted'。SDD: A1.3-OBJ9-1, A1.4-FLOW6-1
+        """
+        return self._govern_set_lifecycle(memory_id, "evicted", "evict",
+                                          actor, reason)
+
+    def govern_archive(self, memory_id: int, actor: str = "",
+                        reason: str = "") -> bool:
+        """归档（Archiving）：保留、**默认不检索** —— 可访问（OBJ-9）。
+        设 lifecycle='archived'。SDD: A1.3-OBJ9-1, A1.4-FLOW6-3
+        """
+        return self._govern_set_lifecycle(memory_id, "archived", "archive",
+                                          actor, reason)
+
+    def _govern_set_lifecycle(self, memory_id: int, lifecycle: str,
+                              action: str, actor: str, reason: str) -> bool:
+        """治理：改 lifecycle + 记 GovernanceAction（同事务）。"""
+        with self._connect() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT priority FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                cur = conn.execute(
+                    "UPDATE memories SET lifecycle = ?, updated_at = ? WHERE id = ?",
+                    (lifecycle, self._now_iso(), memory_id),
+                )
+                if cur.rowcount > 0:
+                    self._record_governance(conn, memory_id, action, actor,
+                                            reason, row[0] or "")
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                conn.rollback()
+                raise
+
+    def restore_memory(self, memory_id: int, actor: str = "",
+                       reason: str = "") -> bool:
+        """恢复：evicted / archived → active（降级/归档**可恢复**，OBJ-9）。"""
+        return self._govern_set_lifecycle(memory_id, "active", "restore",
+                                          actor, reason)
+
+    def govern_forget(self, memory_id: int, actor: str = "",
+                      reason: str = "", force: bool = False) -> bool:
+        """遗忘（Forgetting）：**真删** —— 连**关联**（evidence）一起清（OBJ-9-2）。
+        P0 不许被「手滑删」：除非显式 force=True（A1.6-TC-G3）。
+        SDD: A1.3-OBJ9-1, A1.3-OBJ9-2, A1.4-FLOW6-4, A1.6-TC-G3
+        """
+        with self._connect() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT priority FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                # P0 保护：手滑删 P0 → 拒（要 force=True 才删）
+                if str(row[0] or "") == "P0" and not force:
+                    conn.rollback()
+                    return False
+                # 先记治理动作（记忆删了之后就得能审计）
+                self._record_governance(conn, memory_id, "forget", actor,
+                                        reason, row[0] or "")
+                # 连带：删掉指向它的 evidence（不留「指着空气」的证据）
+                conn.execute("DELETE FROM evidence WHERE memory_id = ?",
+                             (memory_id,))
+                # 连带：版本记录也清掉（以免孤儿）
+                conn.execute("DELETE FROM memory_versions WHERE memory_id = ?",
+                             (memory_id,))
+                cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+                if cur.rowcount > 0:
+                    self._delete_fts_entry(conn, "memory", memory_id)
+                    self._mark_index_synced(conn)
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                conn.rollback()
+                raise
+
+    def list_governance_actions(self, memory_id: int | None = None) -> list[dict[str, Any]]:
+        """列治理动作记录（可审计，OBJ-9-3）。可按 memory_id 过滤。"""
+        with self._connect() as conn:
+            if memory_id is None:
+                rows = conn.execute(
+                    "SELECT id, memory_id, action, actor, reason, priority,"
+                    " created_at FROM governance_actions ORDER BY id"
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, memory_id, action, actor, reason, priority,"
+                    " created_at FROM governance_actions WHERE memory_id = ?"
+                    " ORDER BY id",
+                    (memory_id,),
+                ).fetchall()
+        return [
+            {"id": r[0], "memory_id": r[1], "action": r[2], "actor": r[3],
+             "reason": r[4], "priority": r[5], "created_at": r[6]}
             for r in rows
         ]
 

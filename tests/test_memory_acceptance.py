@@ -203,3 +203,70 @@ def test_a1_6_tc_l4(tmp_path):
     ids = [c.id for c in res["sel"].picked]
     assert live in ids
     assert dead not in ids, "失效的不该被检索返回"
+
+
+# ---------------- 容量治理（G1~G3） — MIG-6 ----------------
+
+def test_a1_6_tc_g1(tmp_path):
+    """A1.6-TC-G1 三个动作结果不一样：降级可恢复 / 归档可访问不检索 / 遗忘真删。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    a = store.add_memory(sid, "前端框架用 Vue", "项目", 0.9, source="user_said")
+    b = store.add_memory(sid, "后端框架用 FastAPI", "项目", 0.9, source="user_said")
+    c = store.add_memory(sid, "数据库用 SQLite", "项目", 0.9, source="user_said")
+
+    assert store.govern_evict(a, actor="test", reason="容量") is True
+    assert store.govern_archive(b, actor="test", reason="不常用") is True
+    assert store.govern_forget(c, actor="test", reason="过期") is True
+
+    mems = {m["id"]: m for m in store.list_memories()}
+    assert a in mems and mems[a]["lifecycle"] == "evicted", "降级=移出活跃（还在）"
+    assert b in mems and mems[b]["lifecycle"] == "archived", "归档=保留（还在，可访问）"
+    assert c not in mems, "遗忘=真删"
+
+    # 检索默认只返回 active（降级/归档都不召回）
+    ms = MemorySubsystem(store)
+    ids = {x.id for x in ms.retrieve(MemoryQuery(query="框架"))["sel"].picked}
+    assert a not in ids and b not in ids
+
+    # 降级可恢复
+    assert store.restore_memory(a, actor="test") is True
+    assert {m["id"]: m for m in store.list_memories()}[a]["lifecycle"] == "active"
+
+
+def test_a1_6_tc_g2(tmp_path):
+    """A1.6-TC-G2 删的时候要管连带：遗忘 → 指向它的 evidence/version 也清掉。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "要遗忘的事实", "项目", 0.9, source="user_said")
+    ev = store.add_event(sid, "用户说过这件事", kind="message")
+    store.add_evidence(m, ev, snippet="用户说过", kind="direct",
+                       version_id=store.current_version_id(m))
+    assert store.list_evidence(m), "删前应当有证据"
+
+    store.govern_forget(m)
+    assert store.list_evidence(m) == [], "删后 evidence 不能还在"
+    assert store.list_versions(m) == [], "删后 version 也不能留孤儿"
+
+
+def test_a1_6_tc_g3(tmp_path):
+    """A1.6-TC-G3 治理可审计 + P0 没被手滑删。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "核心事实（P0）", "项目", 0.9,
+                         source="user_said", priority="P0")
+    assert store.list_memories()[0]["priority"] == "P0"
+
+    store.govern_evict(m, actor="curator", reason="低频")
+    acts = store.list_governance_actions(m)
+    assert len(acts) == 1
+    a = acts[0]
+    assert a["action"] == "evict" and a["actor"] == "curator"
+    assert a["reason"] == "低频" and a["created_at"]
+    assert a["priority"] == "P0"
+
+    # P0 保护：手滑 forget 被拒；force=True 才真删
+    assert store.govern_forget(m, actor="test", reason="手滑") is False
+    assert any(x["id"] == m for x in store.list_memories()), "P0 不该被手滑删掉"
+    assert store.govern_forget(m, actor="test", reason="确认删", force=True) is True
+    assert all(x["id"] != m for x in store.list_memories())
