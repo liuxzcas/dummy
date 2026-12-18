@@ -44,28 +44,37 @@ def store(tmp_path):
 # source 归一化
 # ---------------------------------------------------------------
 def test_source_kept_when_valid():
-    assert memory._norm_source("user_said", "项目") == "user_said"
-    assert memory._norm_source("model_inferred", "技术") == "model_inferred"
+    assert memory._norm_source("user_said") == "user_said"
+    assert memory._norm_source("model_inferred") == "model_inferred"
 
 
 def test_missing_source_downgrades_to_inferred():
     """没标 source → 按模型推断。宁可降级也不能升级成用户要求。"""
-    assert memory._norm_source(None, "项目") == "model_inferred"
-    assert memory._norm_source("", "技术") == "model_inferred"
+    assert memory._norm_source(None) == "model_inferred"
+    assert memory._norm_source("") == "model_inferred"
 
 
 def test_bogus_source_downgrades_to_inferred():
-    assert memory._norm_source("用户说的", "项目") == "model_inferred"
-    assert memory._norm_source("USER_SAID", "项目") == "model_inferred"
+    assert memory._norm_source("用户说的") == "model_inferred"
+    assert memory._norm_source("USER_SAID") == "model_inferred"
 
 
-def test_preference_forced_to_user_said():
-    """**核心约束**:偏好 = 用户说的。模型自己主张的喜好不是偏好。
+def test_preference_does_not_upgrade_source():
+    """**核心约束**（2026-12-18 改）：category=偏好 **不能** 把 model_inferred 升成 user_said。
 
-    这条挡住事故里那一类:模型把自己的排版主张标成 category=偏好。
+    旧规则「category=偏好 → 强制 user_said」是错的：模型推断只要把 category 标成
+    「偏好」→ source 变 user_said → state 变 confirmed → evidence 变 direct，
+    **一次模型推断冒充了用户确认**。
+
+    根因：category 是「主题」，不参与「谁说的」（source）的判定。
+    「是不是偏好」归 semantic_type（preference）。
     """
-    assert memory._norm_source("model_inferred", "偏好") == "user_said"
-    assert memory._norm_source(None, "偏好") == "user_said"
+    assert memory._norm_source("model_inferred") == "model_inferred"
+    # 哪怕 category=偏好，source 仍按模型自己声明的字段来
+    f = memory.parse_facts_response(
+        '[{"fact": "用户喜欢 Rust", "category": "偏好", "source": "model_inferred"}]')
+    assert f[0]["source"] == "model_inferred"
+    assert f[0]["source"] != "user_said"
 
 
 def test_parse_carries_source():

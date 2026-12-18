@@ -175,7 +175,7 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
             {
                 "fact": _clip_fact(str(item["fact"])),
                 "category": str(item.get("category") or "其他")[:20],
-                "source": _norm_source(item.get("source"), item.get("category")),
+                "source": _norm_source(item.get("source")),
                 "confidence": float(item.get("confidence") or 0.8),
                 "replace_id": item.get("replace_id"),
                 "semantic_type": _norm_semantic_type(item.get("semantic_type")),
@@ -197,20 +197,51 @@ def _norm_semantic_type(raw: Any) -> str:
     return s if s in _SEMANTIC_TYPES else "fact"
 
 
-# ============ source 的兜底与硬约束(2026-12-01) ============
+# ============ source 的兜底（2026-12-01；2026-12-18 修）============
 # 提示词已经要求模型如实标注,但模型不一定照做(可能漏字段、可能全标
 # user_said)。代码这边只做**形状上的兜底**,不判断内容对错:
 #   · 没给 source 或给了不认识的值 → 一律按 model_inferred(保守:
 #     宁可把用户的话降级成推断,也不能把推断升级成用户要求)
-#   · category=偏好 → 强制 user_said。"偏好"这个词的全部意义就是
-#     "用户说的",模型自己主张的喜好不叫偏好。
+#
+# ============ 为什么删掉「category=偏好 → 强制 user_said」（2026-12-18）============
+# 旧规则是：category=偏好 → 强制 source=user_said。
+# 后果：模型推断（source=model_inferred）标成 category=偏好 →
+#   被强改成 user_said → state 又按 source 推成 confirmed →
+#   evidence 又按 source 判 direct。
+#   **一次模型推断获得了「用户确认 + 直接证据」两个标记** —— 冒充用户。
+# 根因：**category 是「主题」，不该参与「谁说的」的判定**。
+#   「是不是用户偏好」是 semantic_type（preference）的事；「谁说的」是 source 的事。
+# 现在：source 只看模型给的 source 字段本身，category 不参与。
 _VALID_SOURCES = ("user_said", "model_inferred", "unknown")
 
 
-def _norm_source(raw: Any, category: Any) -> str:
+
+
+def _user_evidence_snippet(fact: str, history: list[dict]) -> str:
+    """从**用户原文**里找一段能佐证这条 fact 的片段（找不到 → 空串）。
+
+    ============ 为什么不能拿 fact 当 snippet（2026-12-18，防循环自证）============
+    旧实现把 evidence.snippet 设成 f["fact"][:80] —— 那是**模型提炼出来的事实**，
+    不是用户原文。这会造成循环自证：模型生成事实 → 模型声明用户说过 →
+    把模型生成的事实当证据 → 确认。
+    所以 snippet 必须取自 history 里 role=user 的 content（用户原文）。
+    """
+    if not fact:
+        return ""
+    # 取 fact 里最长的中文/英文词片段做关键字（粗匹配）
+    keys = [w for w in re.split(r"[\s,，。！？!?、；;：:]+", fact) if len(w) >= 2]
+    user_texts = [str(m.get("content") or "") for m in (history or [])
+                  if m.get("role") == "user"]
+    for txt in user_texts:
+        for k in keys:
+            i = txt.find(k)
+            if i >= 0:
+                return txt[max(0, i - 20):i + 60].strip()[:80]
+    return ""
+
+def _norm_source(raw: Any) -> str:
+    """source 归一：只认模型自己声明的 source 字段（category 不参与）。"""
     s = str(raw or "").strip()
-    if str(category or "").strip() == "偏好":
-        return "user_said"
     return s if s in _VALID_SOURCES else "model_inferred"
 
 
@@ -312,13 +343,20 @@ class MemoryExtractor:
                 semantic_type=f.get("semantic_type", "fact"),
                 constraints=f.get("constraints", ""),
             )
-            # 证据：每条记忆 → 本次 Event。kind 按 source 判：
-            #   user_said → direct（用户明说）；否则 inferred（推断依据）。
+            # 证据：每条记忆 → 本次 Event。
+            # ============ 2026-12-18：snippet 取自**用户原文**，不是模型提炼的 fact ============
+            # 旧实现 snippet=f["fact"][:80] → 拿模型生成的事实当证据 → 循环自证。
+            # 现在：从 history 里 role=user 的 content 找一段佐证片段（_user_evidence_snippet）。
+            # kind 也**不能只看 source 的字面**：
+            #   user_said **且** 找到了用户原文佐证 → direct（用户明说）
+            #   否则 → inferred（推断依据；没有用户原文就不能算 direct）
             if event_id is not None:
                 try:
+                    snip = _user_evidence_snippet(f["fact"], history)
+                    kind = "direct" if (f["source"] == "user_said" and snip) else "inferred"
                     self.store.add_evidence(
-                        mid, event_id, snippet=f["fact"][:80],
-                        kind="direct" if f["source"] == "user_said" else "inferred",
+                        mid, event_id, snippet=snip or f["fact"][:80],
+                        kind=kind,
                     )
                 except Exception:
                     pass

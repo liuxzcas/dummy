@@ -507,3 +507,60 @@ def test_mig5_lifecycle_filters_out_non_active(tmp_path):
     # 丢弃理由里应能看到「非当前」
     reasons = res["sel"].reason_summary()
     assert reasons.get("非当前", 0) >= 1, reasons
+
+
+# ---- MIG-5.1: 来源不冒充 + 证据不能循环自证（2026-12-18）----
+
+def test_mig51_category_does_not_upgrade_source(tmp_path):
+    """MIG-5.1：category=偏好 不能把 model_inferred 升成 user_said（不再冒充用户）。
+
+    旧规则：category=偏好 → 强制 user_said → state=confirmed → evidence=direct。
+    现在：category 不参与 source 判定；模型推断就还是 model_inferred。
+    """
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    llm = SeqLLM([FakeMsg(
+        '[{"fact": "用户喜欢 Rust", "category": "偏好",'
+        ' "source": "model_inferred", "confidence": 0.7, "replace_id": null}]')])
+    ext = MemoryExtractor(llm, store, log)
+    n, c = ext.extract_from_history(
+        [{"role": "user", "content": "聊聊编程语言吧"}], "s1")
+    assert n == 1
+    m = store.list_memories()[0]
+    assert m["source"] == "model_inferred", "模型推断不能因 category=偏号变成 user_said"
+    assert m["state"] == "inferred", "source=model_inferred → state 应为 inferred"
+
+
+def test_mig51_evidence_snippet_comes_from_user_text(tmp_path):
+    """MIG-5.1：evidence 的 snippet 取自**用户原文**，不是模型提炼的 fact（防循环自证）。"""
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    llm = SeqLLM([FakeMsg(
+        '[{"fact": "用户偏好 Python 而非 Java", "category": "项目",'
+        ' "source": "user_said", "confidence": 0.9, "replace_id": null}]')])
+    ext = MemoryExtractor(llm, store, log)
+    user_line = "我以后用 Python 不用 Java 了，因为团队都是 Python"
+    ext.extract_from_history([{"role": "user", "content": user_line}], "s1")
+    m = store.list_memories()[0]
+    ev = store.list_evidence(m["id"])
+    assert ev, "应有证据"
+    snip = ev[0]["snippet"]
+    assert "我以后用 Python" in snip or "Python" in snip, snip
+    assert snip != m["fact"][:80], "snippet 不该等于模型提炼的 fact"
+
+
+def test_mig51_no_user_text_no_direct_evidence(tmp_path):
+    """MIG-5.1：**没有用户原文**佐证 → 不能算 direct 证据（哪怕 source 声称 user_said）。"""
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    llm = SeqLLM([FakeMsg(
+        '[{"fact": "用户喜欢 Rust", "category": "技术",'
+        ' "source": "user_said", "confidence": 0.9, "replace_id": null}]')])
+    ext = MemoryExtractor(llm, store, log)
+    # history 里用户根本没提 Rust（只有一句闲聊）
+    ext.extract_from_history(
+        [{"role": "user", "content": "今天天气不错"}], "s1")
+    m = store.list_memories()[0]
+    ev = store.list_evidence(m["id"])
+    assert ev
+    assert ev[0]["kind"] == "inferred", "用户原文里找不到佐证 → 不能算 direct"
