@@ -403,3 +403,58 @@ def test_mig4_extract_writes_event_and_evidence(tmp_path):
     assert len(eids) == 1
     # 语义类型落库
     assert {m["semantic_type"] for m in mems} == {"preference", "fact"}
+
+
+# ---- 功能等价验收：改造前后用户看到的一样（教训 4：范围/位置要单独有判据）----
+
+def test_mig1_fallback_keeps_everything_not_in_context(tmp_path):
+    """功能等价(MIG-1)：**只**滤掉「已在 context 里」的，其余历史兜底结果一律照旧。
+
+    test_history_fallback_excludes_already_in_context 只证明了「该滤的滤了」；
+    这条证明「不该滤的没被误伤」——否则「修 bug」就变成了「把兜底弄没了」。
+    """
+    store = make_store(tmp_path)
+    agent = make_agent([FakeMsg('["数据库名"]'), FakeMsg("好的")], store)
+    # 当前 session 的 history：只有 1 条 user
+    sid = agent.current_session_id
+    store.save_history(sid, [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "数据库名定为 mydb"},
+    ])
+    agent.history = store.load_history(sid)          # len == 2 → seq<=2 被排除
+    # 另一个 session（跨会话 → 不该被滤）
+    other = store.create_session()
+    store.save_history(other, [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "数据库名定为 otherdb"},
+    ])
+    ev = agent._retrieve_history_evidence("数据库名叫什么?")
+    joined = "".join(ev)
+    assert "mydb" not in joined, "已在 context 里的应被排除"
+    assert "otherdb" in joined, "跨会话的不该被误伤（功能等价）"
+    # 跨会话那条也要跟改造前一样带 "- " 前缀（输出格式没变）
+    assert any(l.startswith("- ") and "otherdb" in l for l in ev)
+
+
+def test_mig4_old_format_llm_reply_still_works(tmp_path):
+    """功能等价(MIG-4)：**老格式**（没有 semantic_type / constraints）的 LLM 回包照样能用。
+
+    EXTRACT_PROMPT 加了 2 个字段，但真实模型可能仍按老格式回（或漏字段）——
+    这时必须与改造前完全一样：抽到、存下、字段取默认、不报错。
+    """
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    old_reply = ('[{"fact": "用户用 FastAPI", "category": "技术", '
+                 '"source": "user_said", "confidence": 0.9, "replace_id": null}]')
+    ext = MemoryExtractor(SeqLLM([FakeMsg(old_reply)]), store, log)
+    n, c = ext.extract_from_history(
+        [{"role": "user", "content": "后端用 FastAPI"}], "s1")
+    assert (n, c) == (1, 0), "老格式回包必须照样抽到 1 条"
+    m = store.list_memories()[0]
+    assert m["fact"] == "用户用 FastAPI"
+    assert m["category"] == "技术"
+    assert m["source"] == "user_said"
+    assert m["confidence"] == 0.9
+    # 新字段走默认（不是 None、不报错）
+    assert m["semantic_type"] == "fact"
+    assert m["constraints"] == ""
