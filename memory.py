@@ -333,33 +333,47 @@ class MemoryExtractor:
         except Exception:
             event_id = None
 
-        for f in facts:
-            rid = f["replace_id"] if f["replace_id"] in existing_ids else None
-            if rid is not None:
-                conflicts += 1
-            mid = self.store.add_memory(
-                session_id, f["fact"], f["category"], f["confidence"], rid,
-                source=f["source"],
-                semantic_type=f.get("semantic_type", "fact"),
-                constraints=f.get("constraints", ""),
-            )
-            # 证据：每条记忆 → 本次 Event。
-            # ============ 2026-12-18：snippet 取自**用户原文**，不是模型提炼的 fact ============
-            # 旧实现 snippet=f["fact"][:80] → 拿模型生成的事实当证据 → 循环自证。
-            # 现在：从 history 里 role=user 的 content 找一段佐证片段（_user_evidence_snippet）。
-            # kind 也**不能只看 source 的字面**：
-            #   user_said **且** 找到了用户原文佐证 → direct（用户明说）
-            #   否则 → inferred（推断依据；没有用户原文就不能算 direct）
-            if event_id is not None:
-                try:
-                    snip = _user_evidence_snippet(f["fact"], history)
-                    kind = "direct" if (f["source"] == "user_said" and snip) else "inferred"
-                    self.store.add_evidence(
-                        mid, event_id, snippet=snip or f["fact"][:80],
-                        kind=kind,
-                    )
-                except Exception:
-                    pass
+        # ============ MIG-5.3（2026-12-18）：同事务 ============
+        # memory 行 + version 行 + evidence 行 都在**同一个连接/事务**里写：
+        # 要么全成、要么全不成（避免「版本更新了、证据没写进去」的半完成态）。
+        with self.store._connect() as conn:
+            for f in facts:
+                rid = f["replace_id"] if f["replace_id"] in existing_ids else None
+                if rid is not None:
+                    conflicts += 1
+                mid = self.store.add_memory(
+                    session_id, f["fact"], f["category"], f["confidence"], rid,
+                    source=f["source"],
+                    semantic_type=f.get("semantic_type", "fact"),
+                    constraints=f.get("constraints", ""),
+                    conn=conn,
+                )
+                # 证据：每条记忆 → 本次 Event。
+                # ============ 2026-12-18：snippet 取自**用户原文**，不是模型提炼的 fact ============
+                # 旧实现 snippet=f["fact"][:80] → 拿模型生成的事实当证据 → 循环自证。
+                # 现在：从 history 里 role=user 的 content 找一段佐证片段（_user_evidence_snippet）。
+                # kind 也**不能只看 source 的字面**：
+                #   user_said **且** 找到了用户原文佐证 → direct（用户明说）
+                #   否则 → inferred（推断依据；没有用户原文就不能算 direct）
+                if event_id is not None:
+                    try:
+                        snip = _user_evidence_snippet(f["fact"], history)
+                        kind = "direct" if (f["source"] == "user_said" and snip) else "inferred"
+                        # MIG-5.3（2026-12-18）：证据要绑到**当前版本**（不是裸 memory_id）
+                        # 同事务查询（不能用 current_version_id —— 它另开连接，看不到未提交的版本）
+                        _vr = conn.execute(
+                            "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
+                            (mid,),
+                        ).fetchone()
+                        vid = _vr[0] if _vr and _vr[0] else None
+                        self.store.add_evidence(
+                            mid, event_id, snippet=snip or f["fact"][:80],
+                            kind=kind, version_id=vid, conn=conn,
+                        )
+                    except Exception:
+                        self._log_event(
+                            {"event": "evidence_failed", "session": session_id})
+            conn.commit()
         self._log_event(
             {"event": "extract", "session": session_id,
              "facts": len(facts), "conflicts": conflicts}

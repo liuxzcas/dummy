@@ -619,6 +619,14 @@ class SessionStore:
                                     "TEXT NOT NULL DEFAULT 'fact'")
         self._add_column_if_missing(conn, "memories", "constraints",
                                     "TEXT NOT NULL DEFAULT ''")
+        # MIG-5.3（2026-12-18）：evidence 绑版本 —— version_id 指向 memory_versions.id
+        #   NULL = 旧数据（MIG-5.2 之前写的）/ 还没绑版本
+        self._add_column_if_missing(conn, "evidence", "version_id", "INTEGER")
+        # MIG-5.2：memory_versions 要和 memories 对齐（语义类型/约束）
+        self._add_column_if_missing(conn, "memory_versions", "semantic_type",
+                                    "TEXT NOT NULL DEFAULT 'fact'")
+        self._add_column_if_missing(conn, "memory_versions", "constraints",
+                                    "TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
     @staticmethod
@@ -828,7 +836,8 @@ class SessionStore:
                 self._mark_index_synced(conn)
                 conn.commit()
             except Exception:
-                conn.rollback()
+                if own:
+                    conn.rollback()
                 raise
 
     # ---------------------------------------------------------------
@@ -1415,47 +1424,130 @@ class SessionStore:
             return cur.lastrowid
 
     def add_evidence(self, memory_id: int, event_id: int, snippet: str = "",
-                     kind: str = "direct", strength: str = "weak") -> int:
+                     kind: str = "direct", strength: str = "weak",
+                     version_id: int | None = None, conn=None) -> int:
         """记录一条 Evidence（A1.3 OBJ-2）——「凭什么」，指向一个 Event。
 
         kind: direct（用户明说）/ indirect（行为、工具结果）/ inferred（推断依据）
-        SDD: A1.3-OBJ2-1, A1.3-OBJ2-3
+
+        MIG-5.3（2026-12-18）：version_id —— 这条证据支持的是**哪个版本**
+          （NULL = 未绑版本；新的写入都该绑）。
+        conn: 传入连接则在**该事务**里写（与 add_memory 同事务，保证一致）。
+        SDD: A1.3-OBJ2-1, A1.3-OBJ2-3, A1.3-OBJ4-2
         """
         now = self._now_iso()
-        with self._connect() as conn:
-            cur = conn.execute(
+        own = conn is None
+        ctx = self._connect() if own else nullcontext(conn)
+        with ctx as c:
+            cur = c.execute(
                 """
                 INSERT INTO evidence (memory_id, event_id, snippet, kind,
-                                      strength, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                                      strength, created_at, version_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (memory_id, event_id, snippet, kind, strength, now),
+                (memory_id, event_id, snippet, kind, strength, now, version_id),
             )
-            conn.commit()
+            if own:
+                c.commit()
             return cur.lastrowid
 
-    def list_evidence(self, memory_id: int) -> list[dict[str, Any]]:
-        """列一条记忆的 Evidence（按 id 升序）。"""
+    def list_evidence(self, memory_id: int,
+                      version_id: int | None = None) -> list[dict[str, Any]]:
+        """列一条记忆的 Evidence（按 id 升序）。
+
+        MIG-5.3（2026-12-18）：可传 version_id 只看**该版本**的证据
+        （默认 None = 该 memory 的全部证据）。
+        SDD: A1.3-OBJ2-1, A1.3-OBJ4-2
+        """
+        with self._connect() as conn:
+            if version_id is None:
+                rows = conn.execute(
+                    """
+                    SELECT id, memory_id, event_id, snippet, kind, strength,
+                           created_at, version_id
+                    FROM evidence WHERE memory_id = ? ORDER BY id
+                    """,
+                    (memory_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, memory_id, event_id, snippet, kind, strength,
+                           created_at, version_id
+                    FROM evidence WHERE memory_id = ? AND version_id = ?
+                    ORDER BY id
+                    """,
+                    (memory_id, version_id),
+                ).fetchall()
+        return [
+            {"id": r[0], "memory_id": r[1], "event_id": r[2], "snippet": r[3],
+             "kind": r[4], "strength": r[5], "created_at": r[6],
+             "version_id": r[7]}
+            for r in rows
+        ]
+
+    # ---------------- MIG-5.2：版本（A1.3 OBJ-4） ----------------
+    def _create_version(self, conn, memory_id: int, fact: str,
+                        category: str, confidence: float, source: str,
+                        state: str, lifecycle: str, created_at: str,
+                        semantic_type: str = "fact",
+                        constraints: str = "") -> int:
+        """在给定连接里建一条版本记录（供 add_memory 在**同事务**里调）。"""
+        cur = conn.execute(
+            """
+            INSERT INTO memory_versions (memory_id, fact, category, confidence,
+                                         source, state, lifecycle, created_at,
+                                         semantic_type, constraints)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (memory_id, fact, category, confidence, source, state, lifecycle,
+             created_at, semantic_type, constraints),
+        )
+        return cur.lastrowid
+
+    def _supersede_version(self, conn, version_id: int, by_version_id: int) -> None:
+        """把旧版本标成「历史」并记下被谁取代（A1.3 OBJ-4）。"""
+        conn.execute(
+            "UPDATE memory_versions SET lifecycle = 'historical',"
+            " superseded_by = ? WHERE id = ?",
+            (by_version_id, version_id),
+        )
+
+    def list_versions(self, memory_id: int) -> list[dict[str, Any]]:
+        """列一条记忆的全部版本（按 id 升序 → v1, v2…）。SDD: A1.3-OBJ4-2"""
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, memory_id, event_id, snippet, kind, strength, created_at
-                FROM evidence WHERE memory_id = ? ORDER BY id
+                SELECT id, memory_id, fact, category, confidence, source,
+                       state, lifecycle, created_at, superseded_by,
+                       semantic_type, constraints
+                FROM memory_versions WHERE memory_id = ? ORDER BY id
                 """,
                 (memory_id,),
             ).fetchall()
         return [
-            {"id": r[0], "memory_id": r[1], "event_id": r[2], "snippet": r[3],
-             "kind": r[4], "strength": r[5], "created_at": r[6]}
+            {"id": r[0], "memory_id": r[1], "fact": r[2], "category": r[3],
+             "confidence": r[4], "source": r[5], "state": r[6],
+             "lifecycle": r[7], "created_at": r[8], "superseded_by": r[9],
+             "semantic_type": r[10], "constraints": r[11]}
             for r in rows
         ]
+
+    def current_version_id(self, memory_id: int) -> int | None:
+        """该记忆的**当前版本** id（version id 最大的一条；没有版本 → None）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
+                (memory_id,),
+            ).fetchone()
+        return row[0] if row and row[0] else None
 
     def add_memory(
         self, session_id: str, fact: str, category: str = "general",
         confidence: float = 0.8, replace_id: int | None = None,
         source: str = "unknown", semantic_type: str = "fact",
         constraints: str = "", state: str | None = None,
-        lifecycle: str = "active",
+        lifecycle: str = "active", conn=None,
     ) -> int:
         """写入一条记忆。
 
@@ -1480,9 +1572,34 @@ class SessionStore:
         if state is None:
             state = ("confirmed" if source == "user_said" else "inferred")
         now = self._now_iso()
-        with self._connect() as conn:
+        # MIG-5.3：conn 可由调用方传入（与 add_evidence 同事务 → 事务一致）
+        own = conn is None
+        ctx = self._connect() if own else nullcontext(conn)
+        with ctx as conn:
             try:
                 if replace_id is not None:
+                    # ============ MIG-5.2：FLOW-3 最小规则（2026-12-18）============
+                    # ① A1.3-OBJ5-1：**推断不得静默覆盖确认** → 拒（返回旧 id，不动）
+                    # ② A1.3-OBJ5-3：invalid/historical 的**不自动恢复 active**（保持原 lifecycle）
+                    # SDD: A1.3-OBJ5-1, A1.3-OBJ5-3
+                    old = conn.execute(
+                        "SELECT state, lifecycle FROM memories WHERE id = ?",
+                        (replace_id,),
+                    ).fetchone()
+                    if old is None:
+                        if own:
+                            conn.rollback()
+                        return replace_id
+                    old_state = old[0] or "inferred"
+                    old_lifecycle = old[1] or "active"
+                    if old_state == "confirmed" and state == "inferred":
+                        # 推断想覆盖已确认 → 拒绝（保留原确认事实）
+                        if own:
+                            conn.rollback()
+                        return replace_id
+                    if old_lifecycle in ("invalid", "historical"):
+                        # 失效/历史的记录，普通 replace 不自动恢复为 active
+                        lifecycle = old_lifecycle
                     cur = conn.execute(
                         """
                         UPDATE memories SET fact = ?, category = ?, confidence = ?,
@@ -1501,7 +1618,20 @@ class SessionStore:
                         self._delete_fts_entry(conn, "memory", replace_id)
                         self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
                         self._mark_index_synced(conn)
-                    conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
+                        # ============ MIG-5.2：覆盖 = 新版本（旧版本不丢）============
+                        # 旧版本 → historical + superseded_by=新版本 id（A1.3-OBJ4-1/2）
+                        cur_v = conn.execute(
+                            "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
+                            (replace_id,),
+                        ).fetchone()
+                        old_vid = cur_v[0] if cur_v and cur_v[0] else None
+                        new_vid = self._create_version(
+                            conn, replace_id, fact, category, confidence, source,
+                            state, lifecycle, now, semantic_type, constraints)
+                        if old_vid is not None:
+                            self._supersede_version(conn, old_vid, new_vid)
+                    if own:
+                        conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
                     return replace_id
                 cur = conn.execute(
                     """
@@ -1517,7 +1647,12 @@ class SessionStore:
                 mem_id = cur.lastrowid
                 self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
                 self._mark_index_synced(conn)
-                conn.commit()
+                # MIG-5.2：首次新增就建 v1 版本（A1.3-OBJ4-1，同事务）
+                self._create_version(
+                    conn, mem_id, fact, category, confidence, source,
+                    state, lifecycle, now, semantic_type, constraints)
+                if own:
+                    conn.commit()
                 return mem_id
             except Exception:
                 conn.rollback()

@@ -564,3 +564,85 @@ def test_mig51_no_user_text_no_direct_evidence(tmp_path):
     ev = store.list_evidence(m["id"])
     assert ev
     assert ev[0]["kind"] == "inferred", "用户原文里找不到佐证 → 不能算 direct"
+
+
+# ---- MIG-5.2: FLOW-3 最小实现（推断不覆盖确认 / 版本 / 不自动恢复）----
+
+def test_mig52_inferred_cannot_overwrite_confirmed(tmp_path):
+    """A1.3-OBJ5-1：推断不得静默覆盖确认。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "I prefer Python", "技术", 0.9, source="user_said")
+    assert store.list_memories()[0]["state"] == "confirmed"
+    # 模型推断想 replace 它
+    got = store.add_memory(sid, "I prefer Rust", "技术", 0.7,
+                           replace_id=m, source="model_inferred")
+    assert got == m, "拒绝时应返回原 id"
+    mem = store.list_memories()[0]
+    assert mem["fact"] == "I prefer Python", "确认的事实不该被推断覆盖"
+    assert mem["state"] == "confirmed"
+
+
+def test_mig52_replace_creates_new_version_keeps_old(tmp_path):
+    """A1.3-OBJ4-1/2：覆盖=新版本；旧版本保留（可追溯）。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "v1 事实", "技术", 0.8, source="user_said")
+    vs1 = store.list_versions(m)
+    assert len(vs1) == 1 and vs1[0]["fact"] == "v1 事实"
+    store.add_memory(sid, "v2 事实", "技术", 0.8, replace_id=m, source="user_said")
+    vs = store.list_versions(m)
+    assert len(vs) == 2
+    assert vs[0]["fact"] == "v1 事实" and vs[0]["lifecycle"] == "historical"
+    assert vs[0]["superseded_by"] == vs[1]["id"]
+    assert vs[1]["fact"] == "v2 事实" and vs[1]["lifecycle"] == "active"
+    # 当前版本 = 最新那条
+    assert store.current_version_id(m) == vs[1]["id"]
+
+
+def test_mig52_invalid_not_auto_revived(tmp_path):
+    """A1.3-OBJ5-3：invalid/historical 的记忆，普通 replace 不得自动恢复 active。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "已失效的事实", "技术", 0.8,
+                         source="user_said", lifecycle="invalid")
+    store.add_memory(sid, "新的说法", "技术", 0.8, replace_id=m,
+                     source="user_said")
+    mem = store.list_memories()[0]
+    assert mem["lifecycle"] == "invalid", "不得自动恢复成 active"
+
+
+# ---- MIG-5.3: 证据绑版本 ----
+
+def test_mig53_evidence_bound_to_version(tmp_path):
+    """A1.3-OBJ2-1 / OBJ4-2：evidence 绑到**版本**（不是只绑 memory_id）。"""
+    store = make_store(tmp_path)
+    log = os.path.join(tmp_path, "m.jsonl")
+    llm = SeqLLM([FakeMsg(
+        '[{"fact": "用户用 Python", "category": "项目",'
+        ' "source": "user_said", "confidence": 0.9, "replace_id": null}]')])
+    ext = MemoryExtractor(llm, store, log)
+    ext.extract_from_history([{"role": "user", "content": "我用 Python"}], "s1")
+    m = store.list_memories()[0]
+    ev = store.list_evidence(m["id"])
+    assert ev and ev[0]["version_id"] is not None, ev
+    assert ev[0]["version_id"] == store.current_version_id(m["id"])
+
+
+def test_mig53_evidence_filters_by_version(tmp_path):
+    """list_evidence(version_id=...) 只看该版本的证据。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    m = store.add_memory(sid, "v1", "技术", 0.8, source="user_said")
+    v1 = store.current_version_id(m)
+    e = store.add_event(sid, "ev1", kind="message")
+    store.add_evidence(m, e, snippet="s1", kind="direct", version_id=v1)
+    store.add_memory(sid, "v2", "技术", 0.8, replace_id=m, source="user_said")
+    v2 = store.current_version_id(m)
+    assert v2 != v1
+    store.add_evidence(m, e, snippet="s2", kind="direct", version_id=v2)
+    evs_all = store.list_evidence(m)
+    assert len(evs_all) == 2
+    assert len(store.list_evidence(m, version_id=v1)) == 1
+    assert store.list_evidence(m, version_id=v1)[0]["snippet"] == "s1"
+    assert store.list_evidence(m, version_id=v2)[0]["snippet"] == "s2"
