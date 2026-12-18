@@ -300,7 +300,9 @@ def test_history_fallback_excludes_already_in_context(tmp_path):
 def test_extract_bypass_no_pollution(tmp_path):
     store = make_store(tmp_path)
     agent = make_agent([FakeMsg("这是回答")], store)
-    agent.llm.seq = [FakeMsg("这是回答"),
+    # MIG-5.4：空库也会走历史兜底 → expand_query 会先消耗一个 LLM 调用
+    agent.llm.seq = [FakeMsg('["记住"]'),            # expand_query（历史兜底）
+                     FakeMsg("这是回答"),             # 回答
                      FakeMsg('[{"fact": "用户说记住了", "category": "其他", "confidence": 0.5, "replace_id": null}]')]
     out, printed = chat_and_capture(agent, "记住这句话")
     assert "已抽取 1 条事实" in printed
@@ -646,3 +648,74 @@ def test_mig53_evidence_filters_by_version(tmp_path):
     assert len(store.list_evidence(m, version_id=v1)) == 1
     assert store.list_evidence(m, version_id=v1)[0]["snippet"] == "s1"
     assert store.list_evidence(m, version_id=v2)[0]["snippet"] == "s2"
+
+
+# ---- MIG-5.4: 空库不跳过历史兜底 + 写入走门面 + store 参数收口 ----
+
+def test_mig54_empty_store_still_runs_history_fallback(tmp_path):
+    """空记忆库（抽取器一条都没抽到）→ **仍**走历史兜底（不是早退）。
+
+    旧实现 if not mems: return —— 连 _history_evidence 都不跑。
+    恰恰在「记忆库是空的」时，历史兜底最有价值。
+    """
+    store = make_store(tmp_path)
+    # 库里有 message（历史），但 memories 是空的
+    sid = store.create_session()
+    store.save_history(sid, [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "数据库名定为 mydb"},
+    ])
+    from memory_subsystem import MemoryQuery, MemorySubsystem
+    ms = MemorySubsystem(store)
+    # 用 stub expander 避免 LLM
+    class _Exp:
+        def expand_query(self, q):
+            return ["数据库名"]
+    res = ms.retrieve(MemoryQuery(query="数据库名叫什么?"), store=store,
+                      memory_extractor=_Exp())
+    assert res["mems_count"] == 0, "记忆库应为空"
+    assert res["hist_lines"], "空库时历史兜底仍应返回命中"
+    assert "mydb" in "".join(res["hist_lines"])
+
+
+def test_mig54_core_write_goes_through_facade(tmp_path):
+    """core._extract_memories 走门面 ingest（不是直调 memory_extractor）。
+
+    修过一次：初版测试直接调 ingest（等于没测 core 的调用路径）——
+    变异「core 改回直调 extractor」时它照样绿。现在真的调 _extract_memories。
+    """
+    store = make_store(tmp_path)
+    agent = make_agent([FakeMsg("这是回答")], store)
+    called = {"ingest": 0, "extractor": 0}
+    orig_ingest = agent.memory_subsystem.ingest
+    orig_extract = agent.memory_extractor.extract_from_history
+
+    def _spy_ingest(*a, **kw):
+        called["ingest"] += 1
+        return orig_ingest(*a, **kw)
+
+    def _spy_extract(*a, **kw):
+        called["extractor"] += 1
+        return orig_extract(*a, **kw)
+
+    agent.memory_subsystem.ingest = _spy_ingest
+    agent.memory_extractor.extract_from_history = _spy_extract
+    agent._extract_memories()
+    assert called["ingest"] == 1, "应经门面 ingest"
+    assert called["extractor"] == 1, "ingest 内部会调 extractor"
+
+
+def test_mig54_ingest_passes_store_down(tmp_path):
+    """ingest 的 store 参数要真的传给 extract_from_history（不再是摆设）。"""
+    store = make_store(tmp_path)
+    got = {}
+
+    class _Ext:
+        def extract_from_history(self, history, session_id, store=None):
+            got["store"] = store
+            return 0, 0
+
+    from memory_subsystem import MemorySubsystem
+    ms = MemorySubsystem(store, memory_extractor=_Ext())
+    ms.ingest([], "s1", store=store)
+    assert got["store"] is store, "ingest(store=...) 要传到 extract_from_history"

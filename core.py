@@ -2136,10 +2136,15 @@ class DummyAgent:
 
         旁路调用:抽取结果不污染对话历史;失败由 extractor 内部降级
         (记 memory.jsonl 事件,返回 0)。
+
+        MIG-5.4（2026-12-18）：走**门面** `memory_subsystem.ingest`（IF-1）——
+        不再直调 memory_extractor.extract_from_history（否则门面加了 FLOW-3 也会被绕过）。
         """
         try:
-            facts, conflicts = self.memory_extractor.extract_from_history(
-                self.history, self.current_session_id
+            facts, conflicts = self._memory_subsystem().ingest(
+                self.history, self.current_session_id,
+                store=self.session_store,
+                memory_extractor=getattr(self, "memory_extractor", None),
             )
         except Exception:
             return

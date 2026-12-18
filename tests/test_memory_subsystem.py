@@ -77,7 +77,9 @@ class _StubExtractor:
     def __init__(self, ret):
         self.ret = ret
 
-    def extract_from_history(self, history, session_id):
+    def extract_from_history(self, history, session_id, store=None):
+        # MIG-5.4: ingest 现在会把 store 传下来
+        self.last_store = store
         return self.ret
 
 

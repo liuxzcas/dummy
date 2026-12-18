@@ -279,14 +279,18 @@ class MemoryExtractor:
         return terms or [question]
 
     def extract_from_history(
-        self, history: list[dict], session_id: str
+        self, history: list[dict], session_id: str, store=None
     ) -> tuple[int, int]:
         """从对话历史抽取并落库。返回 (新增+覆盖数, 覆盖数)。
 
         任何失败(调用异常/解析失败/空结果)都记事件日志并安全降级,
         返回 (0, 0),绝不影响对话主流程。
+
+        store: MIG-5.4（2026-12-18）—— 可由调用方传入（默认 self.store）。
+          门面 ingest(store=...) 用它，避免「收下 store 参数却写 extractor 自己那个库」。
         """
-        existing = self.store.list_memories()
+        store = store if store is not None else self.store
+        existing = store.list_memories()
         existing_text = "\n".join(
             f"{m['id']}. [{m['category']}] {m['fact']}" for m in existing
         ) or "(无)"
@@ -327,7 +331,7 @@ class MemoryExtractor:
         # 1:N —— 多条记忆引用同一个 Event（OBJ1-3）。
         # SDD: A1.3-OBJ1-3, A1.3-OBJ3-3
         try:
-            event_id = self.store.add_event(
+            event_id = store.add_event(
                 session_id, conv, kind="message", source="conversation",
             )
         except Exception:
@@ -336,12 +340,12 @@ class MemoryExtractor:
         # ============ MIG-5.3（2026-12-18）：同事务 ============
         # memory 行 + version 行 + evidence 行 都在**同一个连接/事务**里写：
         # 要么全成、要么全不成（避免「版本更新了、证据没写进去」的半完成态）。
-        with self.store._connect() as conn:
+        with store._connect() as conn:
             for f in facts:
                 rid = f["replace_id"] if f["replace_id"] in existing_ids else None
                 if rid is not None:
                     conflicts += 1
-                mid = self.store.add_memory(
+                mid = store.add_memory(
                     session_id, f["fact"], f["category"], f["confidence"], rid,
                     source=f["source"],
                     semantic_type=f.get("semantic_type", "fact"),
@@ -366,7 +370,7 @@ class MemoryExtractor:
                             (mid,),
                         ).fetchone()
                         vid = _vr[0] if _vr and _vr[0] else None
-                        self.store.add_evidence(
+                        store.add_evidence(
                             mid, event_id, snippet=snip or f["fact"][:80],
                             kind=kind, version_id=vid, conn=conn,
                         )

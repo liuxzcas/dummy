@@ -295,3 +295,52 @@ def test_mig3_old_db_gets_new_columns(tmp_path):
     row = c2.execute("SELECT state, lifecycle FROM memories WHERE fact='老库一条'").fetchone()
     assert row == ("inferred", "active"), row
     c2.close()
+
+
+def test_mig54_old_db_gets_new_cols_and_versions(tmp_path):
+    """MIG-5.4：老库打开 → 补新列 + 给老 memory 补 v1 版本（幂等）。"""
+    import sqlite3 as _sq
+    db = str(tmp_path / "old54.db")
+    c = _sq.connect(db)
+    c.execute("""CREATE TABLE memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+        fact TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general',
+        confidence REAL NOT NULL DEFAULT 0.8, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'unknown')""")
+    c.execute("INSERT INTO memories (session_id, fact, created_at, updated_at)"
+              " VALUES ('s1', '老库一条', '2026-01-01', '2026-01-01')")
+    c.commit(); c.close()
+
+    st = SessionStore(db)
+    # 新列
+    with st._connect() as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)")}
+        assert {"semantic_type", "constraints"} <= cols
+    # 老 memory 有了 v1 版本
+    vs = st.list_versions(1)
+    assert len(vs) == 1 and vs[0]["fact"] == "老库一条"
+    # 幂等：再打开不重复建
+    st2 = SessionStore(db)
+    assert len(st2.list_versions(1)) == 1
+
+
+def test_mig54_old_db_upgrade_not_overwrite_on_replace(tmp_path):
+    """老库迁移后：一次 replace 会把 v1 标 historical（旧值不丢）。"""
+    import sqlite3 as _sq
+    db = str(tmp_path / "old54b.db")
+    c = _sq.connect(db)
+    c.execute("""CREATE TABLE memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+        fact TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general',
+        confidence REAL NOT NULL DEFAULT 0.8, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'unknown')""")
+    c.execute("INSERT INTO memories (session_id, fact, created_at, updated_at)"
+              " VALUES ('s1', '老事实', '2026-01-01', '2026-01-01')")
+    c.commit(); c.close()
+    st = SessionStore(db)
+    st.add_memory("s1", "新事实", "general", 0.8, replace_id=1, source="user_said")
+    vs = st.list_versions(1)
+    assert len(vs) == 2
+    assert vs[0]["fact"] == "老事实" and vs[0]["lifecycle"] == "historical"

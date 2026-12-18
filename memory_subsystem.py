@@ -97,9 +97,15 @@ class MemorySubsystem:
         hist_lines: list[str] = []
         mems = store.list_memories()
         mems_count = len(mems)
+        # ============ MIG-5.4（2026-12-18）：空库**不**跳过历史兜底 ============
+        # 旧实现：if not mems: return（连 _history_evidence 都不跑）。
+        # 恰恰在「抽取器一条都没抽到」的时候，历史兜底最有价值。
+        # 所以：空库 → 跳过 memories 召回（没有可召回的），但**仍走 history_evidence**。
         if not mems:
+            hist_lines, omitted = self._history_evidence(
+                q, store=store, memory_extractor=memory_extractor)
             return {"sel": sel, "hist_lines": hist_lines, "mems_count": 0,
-                    "hist_omitted": 0}
+                    "hist_omitted": omitted}
         by_id = {m["id"]: m for m in mems}
 
         # ---------- ① 召回（memories 源） ----------
@@ -200,7 +206,8 @@ class MemorySubsystem:
         me = memory_extractor if memory_extractor is not None else self.memory_extractor
         if me is None:
             return 0, 0
+        st = store if store is not None else self.store
         try:
-            return me.extract_from_history(history, session_id)
+            return me.extract_from_history(history, session_id, store=st)
         except Exception:
             return 0, 0

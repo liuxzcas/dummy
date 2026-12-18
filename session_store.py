@@ -628,6 +628,29 @@ class SessionStore:
         self._add_column_if_missing(conn, "memory_versions", "constraints",
                                     "TEXT NOT NULL DEFAULT ''")
         conn.commit()
+        # ============ MIG-5.4：老 memories 没有版本 → 补 v1（幂等）============
+        # 老库（MIG-3 之前）的 memories 行没有 memory_versions 记录 →
+        # 下次 replace 时没有旧版本可标 historical（A1.3-OBJ4-1 就守不住）。
+        # 迁移：给**每个没有版本**的 memories 建一条 v1（取自当前行）。
+        # 幂等：只补「一条版本都没有」的 memory；有版本的绝不动。
+        # 旧记录 state 保持原样（不把 source=user_said 的回填成 confirmed ——
+        #   MIG-5.1 之后 source 不再能单独决定 confirmed）。
+        try:
+            rows = conn.execute(
+                "SELECT m.id, m.fact, m.category, m.confidence, m.source,"
+                " m.state, m.lifecycle, m.created_at,"
+                " m.semantic_type, m.constraints"
+                " FROM memories m"
+                " WHERE NOT EXISTS (SELECT 1 FROM memory_versions v"
+                "                   WHERE v.memory_id = m.id)"
+            ).fetchall()
+            for r in rows:
+                self._create_version(conn, r[0], r[1], r[2], r[3], r[4],
+                                     r[5], r[6], r[7], r[8], r[9])
+            if rows:
+                conn.commit()
+        except Exception:
+            pass
 
     @staticmethod
     def _add_column_if_missing(conn: sqlite3.Connection, table: str,
@@ -1103,6 +1126,19 @@ class SessionStore:
             [(source, sid, seq, tokenize(txt))
              for sid, seq, txt in rows],
         )
+
+    def has_messages(self) -> bool:
+        """库里有没有任何 message 行（用于决定要不要花一次 LLM 调用做历史兜底）。
+
+        MIG-5.4（2026-12-18）：空库也要走历史兜底；但若连 message 都没有，
+        再花 LLM（expand_query）纯属浪费 —— 这个便宜查询让调用方先看一眼。
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM messages WHERE role != 'system' " 
+                "AND content IS NOT NULL AND content != '' LIMIT 1"
+            ).fetchone()
+        return row is not None
 
     def ensure_search_index(self) -> bool:
         """索引一致性校验 —— **只在进程内第一次调用时做一次**。返回是否重建。
