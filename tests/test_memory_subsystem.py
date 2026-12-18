@@ -81,18 +81,5 @@ class _StubExtractor:
         return self.ret
 
 
-def test_facade_does_not_import_core():
-    """门面 / 记忆模块**不得 import core**（解耦方案 §4.3 的守卫 —— MIG-4.7 会正式加）。"""
-    import ast
-    import pathlib
-
-    root = pathlib.Path(__file__).resolve().parent.parent
-    for name in ("memory_subsystem.py", "memory.py", "memory_select.py",
-                 "confidence.py"):
-        tree = ast.parse((root / name).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for a in node.names:
-                    assert a.name != "core", f"{name} 不得 import core"
-            elif isinstance(node, ast.ImportFrom):
-                assert node.module != "core", f"{name} 不得 from core import"
+# 注：「memory 模块不得 import core」等解耦守卫已移到
+#     tests/test_memory_decoupling.py（MIG-4.7）—— 本文件只测门面功能。
