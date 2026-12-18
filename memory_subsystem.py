@@ -110,6 +110,11 @@ class MemorySubsystem:
                 m = by_id.get(hit.get("seq"))
                 if m is None:
                     continue
+                # MIG-5（A1.5 IF-2-C2/C3）：带状态 + 带证据
+                try:
+                    ev = store.list_evidence(m["id"])
+                except Exception:
+                    ev = []
                 cands.append(memory_select.Candidate(
                     id=m["id"],
                     fact=m["fact"],
@@ -119,6 +124,10 @@ class MemorySubsystem:
                         m.get("source"), m.get("confidence"),
                         m.get("hits") or 0, m.get("updated_at")),
                     raw_score=hit.get("score"),
+                    state=m.get("state") or "inferred",
+                    lifecycle=m.get("lifecycle") or "active",
+                    semantic_type=m.get("semantic_type") or "fact",
+                    evidence=ev,
                 ))
         except Exception:
             # 检索失败不阻塞对话；本轮不注入记忆

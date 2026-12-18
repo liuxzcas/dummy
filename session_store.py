@@ -1454,7 +1454,8 @@ class SessionStore:
         self, session_id: str, fact: str, category: str = "general",
         confidence: float = 0.8, replace_id: int | None = None,
         source: str = "unknown", semantic_type: str = "fact",
-        constraints: str = "",
+        constraints: str = "", state: str | None = None,
+        lifecycle: str = "active",
     ) -> int:
         """写入一条记忆。
 
@@ -1469,7 +1470,15 @@ class SessionStore:
           语义类型(fact/intent/plan/preference/commitment/opinion/guess)
           **不是** category(主题);上下文约束(否定/条件/范围…原文照录)。
           SDD: A1.3-OBJ3-2, A1.3-OBJ3-4
+
+        state / lifecycle: A1.3 OBJ-5 状态 —— state 为 None 时**按 source 推**：
+          source == "user_said" → "confirmed"（用户明确表达）
+          其他 → "inferred"
+          （A1.3 OBJ-5：「Confirmed = 用户明确表达 / 可信工具证据」）
+          SDD: A1.3-OBJ5-1, A1.3-OBJ5-3
         """
+        if state is None:
+            state = ("confirmed" if source == "user_said" else "inferred")
         now = self._now_iso()
         with self._connect() as conn:
             try:
@@ -1478,11 +1487,13 @@ class SessionStore:
                         """
                         UPDATE memories SET fact = ?, category = ?, confidence = ?,
                             session_id = ?, updated_at = ?, source = ?,
-                            semantic_type = ?, constraints = ?
+                            semantic_type = ?, constraints = ?,
+                            state = ?, lifecycle = ?
                         WHERE id = ?
                         """,
                         (fact, category, confidence, session_id, now, source,
-                         semantic_type, constraints, replace_id),
+                         semantic_type, constraints, state, lifecycle,
+                         replace_id),
                     )
                     if cur.rowcount > 0:
                         # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
@@ -1496,11 +1507,12 @@ class SessionStore:
                     """
                     INSERT INTO memories (session_id, fact, category, confidence,
                                           created_at, updated_at, source,
-                                          semantic_type, constraints)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          semantic_type, constraints,
+                                          state, lifecycle)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (session_id, fact, category, confidence, now, now, source,
-                     semantic_type, constraints),
+                     semantic_type, constraints, state, lifecycle),
                 )
                 mem_id = cur.lastrowid
                 self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
@@ -1518,7 +1530,7 @@ class SessionStore:
                 """
                 SELECT id, session_id, fact, category, confidence,
                        created_at, updated_at, hits, source,
-                       semantic_type, constraints
+                       semantic_type, constraints, state, lifecycle
                 FROM memories ORDER BY id DESC
                 """
             ).fetchall()
@@ -1526,7 +1538,7 @@ class SessionStore:
             {"id": r[0], "session_id": r[1], "fact": r[2], "category": r[3],
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
              "hits": r[7], "source": r[8], "semantic_type": r[9],
-             "constraints": r[10]}
+             "constraints": r[10], "state": r[11], "lifecycle": r[12]}
             for r in rows
         ]
 

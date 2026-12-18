@@ -104,6 +104,11 @@ class Candidate:
     confidence: float = 0.5        # blend 之后的分数
     raw_score: float | None = None  # FTS bm25(原始)
     relevance: float = 0.0
+    # ---- MIG-5（A1.3 OBJ-5 / A1.5 IF-2-C2/C3）----
+    state: str = "inferred"        # confirmed / inferred —— 「确认」还是「推断」
+    lifecycle: str = "active"      # active / historical / invalid / pending
+    semantic_type: str = "fact"    # A1.3 OBJ-3 语义类型
+    evidence: list[dict] = field(default_factory=list)  # 证据（A1.3 OBJ-2）
 
     def line(self, label: str) -> str:
         return f"- [{label}] {self.fact}"
@@ -207,6 +212,10 @@ def select(
     # 闸门 1+2:相对相关性 / 置信度
     alive: list[Candidate] = []
     for c in alive_abs:
+        if c.lifecycle and c.lifecycle != "active":
+            # MIG-5（A1.3 OBJ-5）：历史/失效/待确认 的**不**参与当前检索召回
+            out.dropped.append((c, "非当前"))
+            continue
         if c.relevance < min_relevance:
             out.dropped.append((c, "低相关"))
         elif c.confidence < min_confidence:

@@ -12,6 +12,7 @@ from contextlib import redirect_stdout
 from core import DummyAgent
 from memory import MemoryExtractor, parse_facts_response
 import memory_select
+from memory_subsystem import MemoryQuery, MemorySubsystem
 from session_store import SessionStore
 from tools import ToolRegistry
 
@@ -458,3 +459,51 @@ def test_mig4_old_format_llm_reply_still_works(tmp_path):
     # 新字段走默认（不是 None、不报错）
     assert m["semantic_type"] == "fact"
     assert m["constraints"] == ""
+
+
+# ---- MIG-5: 检索带状态 / 带证据 / lifecycle 过滤（A1.6-TC-N2 / TC-N7）----
+
+def test_mig5_state_follows_source(tmp_path):
+    """A1.3 OBJ-5：state 按 source 推 —— user_said → confirmed，其它 → inferred。"""
+    store = make_store(tmp_path)
+    s1 = store.add_memory("s1", "用户说用 Rust", "技术", 0.9, source="user_said")
+    s2 = store.add_memory("s1", "模型推断的路线", "技术", 0.6, source="model_inferred")
+    mems = {m["id"]: m for m in store.list_memories()}
+    assert mems[s1]["state"] == "confirmed"
+    assert mems[s2]["state"] == "inferred"
+    assert mems[s1]["lifecycle"] == "active"
+
+
+def test_mig5_candidate_carries_state_and_evidence(tmp_path):
+    """检索结果带 state + 证据（A1.5 IF-2-C2/C3 / A1.6-TC-N2）。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    mid = store.add_memory("s1", "前端框架用 Vue", "项目", 0.9, source="user_said")
+    ev = store.add_event("s1", "用户说前端用 Vue", kind="message")
+    store.add_evidence(mid, ev, snippet="前端用 Vue", kind="direct")
+
+    ms = MemorySubsystem(store)
+    res = ms.retrieve(MemoryQuery(query="前端框架"))
+    picked = res["sel"].picked
+    assert picked, "应当召回命中"
+    c = picked[0]
+    assert c.state == "confirmed"                 # 用户明说 → confirmed
+    assert c.evidence, "候选要带证据（IF-2-C2）"
+    assert c.evidence[0]["event_id"] == ev
+
+
+def test_mig5_lifecycle_filters_out_non_active(tmp_path):
+    """A1.3 OBJ-5：非 active（历史/失效/待确认）的不参与当前检索召回。"""
+    store = make_store(tmp_path)
+    sid = store.create_session()
+    live = store.add_memory("s1", "当前有效：前端用 Vue", "项目", 0.9, source="user_said")
+    dead = store.add_memory("s1", "已失效：前端用 Angular", "项目", 0.9,
+                            source="user_said", lifecycle="invalid")
+    ms = MemorySubsystem(store)
+    res = ms.retrieve(MemoryQuery(query="前端"))
+    ids = [c.id for c in res["sel"].picked]
+    assert live in ids
+    assert dead not in ids, "失效的（lifecycle=invalid）不该被召回"
+    # 丢弃理由里应能看到「非当前」
+    reasons = res["sel"].reason_summary()
+    assert reasons.get("非当前", 0) >= 1, reasons
