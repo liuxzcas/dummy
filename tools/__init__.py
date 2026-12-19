@@ -4,6 +4,8 @@
 集中式注册：所有注册调用在 create_default_registry() 中完成。
 """
 
+import os
+
 from .registry import Tool, ToolRegistry, InterruptSignal
 from .terminal import terminal_handler
 from .read_file import read_file_handler
@@ -19,14 +21,15 @@ def create_default_registry() -> ToolRegistry:
     registry = ToolRegistry()
 
     # ---- terminal ----
+    shell_info = ("Windows 优先使用 git-bash，支持 /d/xxx 或 D:/xxx，缺少 bash 时使用 cmd。"
+                  if os.name == "nt" else
+                  "优先使用系统 bash，缺少 bash 时使用 /bin/sh。使用当前系统的 POSIX 路径。")
     registry.register(
         name="terminal",
         description=(
             "在本地系统 shell 中执行命令，返回命令的输出结果。"
             "当你需要读取文件、运行脚本、安装软件、查询系统信息等操作时使用。"
-            "通过 git-bash 执行（类 Unix shell，bash 语法），"
-            "bash 不可用时回退系统默认 shell。"
-            "路径两种写法都支持：/d/xxx 或 D:/xxx。"
+            f"{shell_info}"
             "命令一执行完就立刻返回（即使 timeout 设得很大也不会变慢），"
             "所以给构建、安装、测试套件这类长任务设大一点的 timeout 没有额外代价。"
             "注意：此命令会在用户系统上直接执行，请谨慎使用 rm、del 等破坏性操作。"

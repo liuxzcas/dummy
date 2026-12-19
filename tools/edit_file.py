@@ -39,6 +39,7 @@ import os
 
 from colors import paint, YELLOW, NEUTRAL, GREEN, RED
 from ui import ui
+from .registry import FileReceipt, check_before_action
 import workspace
 
 
@@ -197,6 +198,7 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
         if not _show_edit_preview(old_string, new_string, path, _confirm):
             return "[用户拒绝] 修改已取消"
 
+    check_before_action()
     # ============ 原子写 ============
     try:
         tmp_path = full_path + ".hermes-tmp"
@@ -208,6 +210,7 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
                     else new_content.replace("\n", _newline))
         with open(tmp_path, "w", encoding=enc, newline="") as f:
             f.write(out_text)
+        existed = os.path.lexists(full_path)
         os.replace(tmp_path, full_path)
     except PermissionError:
         return f"[错误] 无权限写入: {path}"
@@ -239,6 +242,7 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
     if enc not in ("utf-8", "utf-8-sig"):
         result += f" [编码: {enc}]"
 
+    verification = None
     # ---- 语法检查(仅 .py) ----
     if verify:
         ext = os.path.splitext(full_path)[1].lower()
@@ -246,6 +250,8 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
             import py_compile
             try:
                 py_compile.compile(full_path, doraise=True)
+                verification = "语法检查通过"
             except py_compile.PyCompileError as e:
+                verification = "语法检查失败"
                 result += f"\n⚠️  语法检查未通过:\n{e}"
-    return result
+    return FileReceipt(result, full_path, existed, verification)

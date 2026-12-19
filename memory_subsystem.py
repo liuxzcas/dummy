@@ -32,6 +32,7 @@ Memory Subsystem 的**门面（Facade）**——它把「记忆」这一整套�
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,6 +63,29 @@ class MemoryQuery:
     budget: int = DEFAULT_BUDGET
     recall_limit: int = DEFAULT_RECALL_LIMIT
     history_budget: int = HISTORY_SNIPPET_BUDGET
+    include_history: bool = True
+
+
+def _query_anchors(query: str) -> set[str]:
+    """保留编号、分支名称和中文问句中的英文标识，普通英文问句仍可扩展同义词。"""
+    query = query.lower()
+    ids = set(re.findall(r"pr\s*#\d+|[a-z0-9]+(?:[-_][a-z0-9]+)+", query))
+    if re.search(r"[一-鿿]", query):
+        ids.update(re.findall(r"[a-z][a-z0-9_-]{3,}", query))
+    return ids - {"https", "http", "github", "compare", "branch", "version"}
+
+
+def _related_history(query: str, snippet: str, anchors: set[str]) -> bool:
+    if anchors:
+        return any(re.search(r"(?<![a-z0-9])" + re.escape(a) + r"(?![a-z0-9])",
+                             snippet.lower()) for a in anchors)
+    if not re.search(r"对比|比较|比对", query):
+        return True
+    # 纯中文比较请求：只有泛化词重合时，宁可不注入其他任务。
+    generic = r"全面|对比|比较|比对|一下|项目|版本|最新|区别|差异|内容|这个|这一|那个|两个"
+    words = re.split(generic, query)
+    return any(part[i:i + 2] in snippet for word in words
+               for part in re.findall(r"[一-鿿]+", word) for i in range(len(part) - 1))
 
 
 class MemorySubsystem:
@@ -118,7 +142,8 @@ class MemorySubsystem:
                     continue
                 # MIG-5（A1.5 IF-2-C2/C3）：带状态 + 带证据
                 try:
-                    ev = store.list_evidence(m["id"])
+                    vid = m.get("version_id")
+                    ev = store.list_evidence(m["id"], version_id=vid) if vid is not None else []
                 except Exception:
                     ev = []
                 cands.append(memory_select.Candidate(
@@ -159,6 +184,8 @@ class MemorySubsystem:
         返回 (片段列表, 被排除的命中数)。
         SDD: A1.6-TC-N7 ④
         """
+        if not q.include_history:
+            return [], 0
         store = store if store is not None else self.store
         memory_extractor = (memory_extractor if memory_extractor is not None
                             else self.memory_extractor)
@@ -170,8 +197,11 @@ class MemorySubsystem:
         seen: set[tuple] = set()
         omitted = 0
         try:
+            # 查询包含明确的项目标识时，不能只凭「对比」「版本」命中。
+            anchors = _query_anchors(q.query)
             for term in terms[:2]:
-                hits = store.search(term, source="message", limit=2)
+                hits = store.search(term, source="message", limit=8)
+                taken = 0
                 for h in hits:
                     # 排除「本轮已要发给模型的这段历史」（参数传进来的）
                     if (q.exclude_session_id is not None
@@ -184,11 +214,18 @@ class MemorySubsystem:
                         continue
                     seen.add(key)
                     snippet = (h["snippet"] or "").strip()
-                    if not snippet:
+                    if not snippet or not store.is_dialogue_message(*key):
                         continue
-                    if len("".join(hist_lines)) + len(snippet) > q.history_budget:
+                    if not _related_history(q.query, snippet, anchors):
+                        continue
+                    line = f"- {snippet}"
+                    if len("\n".join([*hist_lines, line])) > q.history_budget:
+                        continue
+                    hist_lines.append(line)
+                    taken += 1
+                    if taken == 2:
                         break
-                    hist_lines.append(f"- {snippet}")
+
         except Exception:
             return [], omitted
         return hist_lines, omitted

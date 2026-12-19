@@ -5,7 +5,7 @@
 
 设计要点(见 docs/cross-session-memory.md):
 - 抽取是旁路调用:不污染对话历史,失败绝不影响主流程
-- 冲突裁决交给 LLM(输出 replace_id 指向语义重复的旧记忆),代码只执行
+- LLM 提议 replace_id，写入前校验状态与证据
 - 事件日志可审计:extract / extract_failed 全部落盘
 """
 
@@ -66,8 +66,12 @@ constraints 是**上下文约束**(否定/条件/适用范围/时间/主体/模�
 - **精确值必须原样保留**:涉及数量、专名、名称、端口、路径、清单时,
   具体值不得省略、不得概括成"若干/多个"——如"团队在北京、上海、深圳
   三个城市都有分部"要保留完整清单与数量,不能写成"团队分部在多个城市"
-- 新信息与已有条目同主题时,replace_id 填那条 id,并用合并后的精炼
-  表述替换旧条目——不并存
+- 只有同一对象的同一属性发生变化时才填 replace_id。主题相关但属性不同要分开。
+  更正时检查每一条受影响的旧记录，不能只改第一条。无变化的旧事实不重复输出。
+- 单次指令、交付物行数、临时分支状态、进度和澄清提问不进入长期记忆。
+  只有明确表达的持续偏好才能写 preference。不要把一次追问概括为长期习惯。
+- 可选 tool_quote 字段仅填本轮回答中引用的完整工具输出行，无法定位时省略。
+- 一次性任务标 scope=turn，跨会话持续有效的意图标 scope=durable。
 
 ============ 长度纪律:一条事实一件事(2026-12-07) ============
 **每条 fact 不超过 {max_chars} 字。** 记忆是"检索单元",不是"摘要段落" ——
@@ -178,6 +182,8 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
                 "source": _norm_source(item.get("source")),
                 "confidence": float(item.get("confidence") or 0.8),
                 "replace_id": item.get("replace_id"),
+                "tool_quote": str(item.get("tool_quote") or "").strip(),
+                "scope": item.get("scope"),
                 "semantic_type": _norm_semantic_type(item.get("semantic_type")),
                 "constraints": str(item.get("constraints") or "").strip()[:200],
             }
@@ -215,29 +221,101 @@ def _norm_semantic_type(raw: Any) -> str:
 _VALID_SOURCES = ("user_said", "model_inferred", "unknown")
 
 
+def _current_dialogue(history: list[dict]) -> list[dict]:
+    """隔离系统合成消息和旧轮次。保留本轮工具消息供本地核验引用。"""
+    current = []
+    turn = None
+    for msg in history:
+        meta = msg.get("_meta") or {}
+        if meta.get("synthetic"):
+            if meta["synthetic"] != "plan_gate" or not meta.get("user_text"):
+                continue
+            msg = {"role": "user", "content": meta["user_text"], "_meta": meta}
+        if (msg.get("role") == "assistant" and
+                msg.get("content") == "(这一版还没交出去,继续按下面的要求作答)"):
+            continue
+        if msg.get("role") == "user":
+            if not meta.get("turn") or meta["turn"] != turn:
+                current = []
+            turn = meta.get("turn")
+            current.append(msg)
+        elif current and msg.get("role") in ("assistant", "tool"):
+            current.append(msg)
+    return current
 
 
-def _user_evidence_snippet(fact: str, history: list[dict]) -> str:
-    """从**用户原文**里找一段能佐证这条 fact 的片段（找不到 → 空串）。
-
-    ============ 为什么不能拿 fact 当 snippet（2026-12-18，防循环自证）============
-    旧实现把 evidence.snippet 设成 f["fact"][:80] —— 那是**模型提炼出来的事实**，
-    不是用户原文。这会造成循环自证：模型生成事实 → 模型声明用户说过 →
-    把模型生成的事实当证据 → 确认。
-    所以 snippet 必须取自 history 里 role=user 的 content（用户原文）。
-    """
-    if not fact:
-        return ""
-    # 取 fact 里最长的中文/英文词片段做关键字（粗匹配）
-    keys = [w for w in re.split(r"[\s,，。！？!?、；;：:]+", fact) if len(w) >= 2]
-    user_texts = [str(m.get("content") or "") for m in (history or [])
-                  if m.get("role") == "user"]
-    for txt in user_texts:
-        for k in keys:
-            i = txt.find(k)
-            if i >= 0:
-                return txt[max(0, i - 20):i + 60].strip()[:80]
+def _text_content(message):
+    """只持久化文本。多模态消息中的图片数据不写入对话事件。"""
+    value = message.get("content")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(str(part.get("text", "")) for part in value
+                         if isinstance(part, dict) and part.get("type") == "text")
     return ""
+
+
+def _last_user_text(history):
+    return next((_text_content(m).strip() for m in reversed(history)
+                 if m.get("role") == "user"), "")
+
+
+def _excerpt(text, budget=3000):
+    if len(text) <= budget:
+        return text
+    return text[:budget // 2] + "\n[中间已省略，不能据此确认缺失的限定]\n" + text[-budget // 2:]
+
+
+def _question(text: str) -> bool:
+    return text.rstrip().endswith(("?", "？", "吗", "么", "呢"))
+
+
+def _assess_candidate(fact: str, source: str, history: list[dict]) -> tuple[str, str]:
+    """只用本轮用户原文确认。单个关键词不能证明一条主张。"""
+    text = _last_user_text(history)
+    if source != "user_said" or not text or _question(text):
+        return "inferred", ""
+    if fact.strip() == text and not any(mark in fact for mark in ("?", "？", "…")):
+        return "confirmed", text
+    # 对拆分和改写仅记录相关原文，保持 inferred。排除 URL 中碰巧匹配的词。
+    clean = re.sub(r"https?://[^\s一-鿿]+", "", text)
+    if fact.strip() in clean:
+        return "inferred", fact.strip()
+    for word in re.findall(r"[A-Za-z0-9_+-]{4,}|[一-鿿]{3,}", fact):
+        if word in clean and word.lower() not in {"main", "branch", "version", "compare"}:
+            pos = text.rfind(word)
+            return "inferred", text[max(0, pos - 80):pos + len(word) + 80]
+    return "inferred", ""
+
+
+def _tool_reference(f: dict, dialogue: list[dict]):
+    """只关联回答、候选、原始工具行三方共有的片段。多个来源时不猜。"""
+    fact, quote = f["fact"], f["tool_quote"]
+    answers = [_text_content(m) for m in dialogue if m["role"] == "assistant"]
+    matches = set()
+    for msg in dialogue:
+        if msg.get("role") != "tool" or not msg.get("tool_call_id"):
+            continue
+        value = msg.get("content")
+        if (not isinstance(value, str) or "ToolResult 已截断" in value
+                or value.startswith(("[未执行]", "[结果未知]", "[错误]"))):
+            continue
+        obs = (msg.get("_meta") or {}).get("observation", {})
+        if obs.get("effect") in ("结果未知", "工具报告失败或未执行"):
+            continue
+        for line in value.splitlines():
+            if quote and line != quote:
+                continue
+            if not 4 <= len(line) <= 300 or line not in fact:
+                continue
+            if not quote and (len(line) < 8 or not obs.get("attempt") or line.startswith("[")):
+                continue
+            if any(line in answer for answer in answers):
+                matches.add((obs.get("attempt") or msg["tool_call_id"], line))
+    if len(matches) == 1:
+        return matches.pop()
+    return None
+
 
 def _norm_source(raw: Any) -> str:
     """source 归一：只认模型自己声明的 source 字段（category 不参与）。"""
@@ -290,14 +368,22 @@ class MemoryExtractor:
           门面 ingest(store=...) 用它，避免「收下 store 参数却写 extractor 自己那个库」。
         """
         store = store if store is not None else self.store
+        synthetic_texts = {m["content"].strip() for m in history
+                           if (m.get("_meta") or {}).get("synthetic")
+                           and isinstance(m.get("content"), str)}
+        history = _current_dialogue(history)
+        if not history:
+            return 0, 0
+        user_text = _last_user_text(history)
+        temporary = any((m.get("_meta") or {}).get("temporary") for m in history)
         existing = store.list_memories()
         existing_text = "\n".join(
             f"{m['id']}. [{m['category']}] {m['fact']}" for m in existing
         ) or "(无)"
         conv = "\n".join(
-            f"{'用户' if m['role'] == 'user' else '模型'}: {str(m.get('content'))[:500]}"
+            f"{'用户' if m['role'] == 'user' else '模型'}: {_text_content(m)}"
             for m in history
-            if m.get("content") and m["role"] in ("user", "assistant")
+            if m["role"] in ("user", "assistant") and _text_content(m)
         )
         try:
             resp = self.llm.chat(
@@ -305,7 +391,7 @@ class MemoryExtractor:
                     {"role": "system",
                      "content": EXTRACT_PROMPT.format(
                          existing=existing_text, max_chars=MAX_FACT_CHARS)},
-                    {"role": "user", "content": conv},
+                    {"role": "user", "content": _excerpt(conv)},
                 ],
                 temperature=0.1,
             )
@@ -323,66 +409,75 @@ class MemoryExtractor:
             )
             return 0, 0
 
-        existing_ids = {m["id"] for m in existing}
-        conflicts = 0
-
-        # ---- MIG-4: 先把这次对话落成 Event（A1.3 OBJ-1），再让每条记忆的证据指向它 ----
-        # 这样「每条记忆能追溯到证据、证据指向一个具体 Event」(OBJ3-3 / OBJ2-1)。
-        # 1:N —— 多条记忆引用同一个 Event（OBJ1-3）。
+        existing_by_id = {m["id"]: m for m in existing}
+        accepted = updated = 0
         # SDD: A1.3-OBJ1-3, A1.3-OBJ3-3
+        # 一次抽取共用一个事件。整批原子提交，拒绝的候选不写证据、不计成功。
         try:
-            event_id = store.add_event(
-                session_id, conv, kind="message", source="conversation",
-            )
-        except Exception:
-            event_id = None
-
-        # ============ MIG-5.3（2026-12-18）：同事务 ============
-        # memory 行 + version 行 + evidence 行 都在**同一个连接/事务**里写：
-        # 要么全成、要么全不成（避免「版本更新了、证据没写进去」的半完成态）。
-        with store._connect() as conn:
-            for f in facts:
-                rid = f["replace_id"] if f["replace_id"] in existing_ids else None
-                if rid is not None:
-                    conflicts += 1
-                mid = store.add_memory(
-                    session_id, f["fact"], f["category"], f["confidence"], rid,
-                    source=f["source"],
-                    semantic_type=f.get("semantic_type", "fact"),
-                    constraints=f.get("constraints", ""),
-                    conn=conn,
-                )
-                # 证据：每条记忆 → 本次 Event。
-                # ============ 2026-12-18：snippet 取自**用户原文**，不是模型提炼的 fact ============
-                # 旧实现 snippet=f["fact"][:80] → 拿模型生成的事实当证据 → 循环自证。
-                # 现在：从 history 里 role=user 的 content 找一段佐证片段（_user_evidence_snippet）。
-                # kind 也**不能只看 source 的字面**：
-                #   user_said **且** 找到了用户原文佐证 → direct（用户明说）
-                #   否则 → inferred（推断依据；没有用户原文就不能算 direct）
-                if event_id is not None:
-                    try:
-                        snip = _user_evidence_snippet(f["fact"], history)
-                        kind = "direct" if (f["source"] == "user_said" and snip) else "inferred"
-                        # MIG-5.3（2026-12-18）：证据要绑到**当前版本**（不是裸 memory_id）
-                        # 同事务查询（不能用 current_version_id —— 它另开连接，看不到未提交的版本）
-                        _vr = conn.execute(
-                            "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
-                            (mid,),
-                        ).fetchone()
-                        vid = _vr[0] if _vr and _vr[0] else None
-                        store.add_evidence(
-                            mid, event_id, snippet=snip or f["fact"][:80],
-                            kind=kind, version_id=vid, conn=conn,
-                        )
-                    except Exception:
-                        self._log_event(
-                            {"event": "evidence_failed", "session": session_id})
-            conn.commit()
-        self._log_event(
-            {"event": "extract", "session": session_id,
-             "facts": len(facts), "conflicts": conflicts}
-        )
-        return len(facts), conflicts
+            with store.memory_transaction() as conn:
+                event_id = None
+                for f in facts:
+                    if f["fact"] in synthetic_texts and f["fact"] != user_text:
+                        continue
+                    if temporary and (f["scope"] != "durable" or f["fact"] != user_text
+                                      or _question(user_text)):
+                        continue
+                    if f["scope"] == "turn" or (
+                            f["semantic_type"] == "intent" and f["scope"] != "durable"):
+                        continue  # 当轮任务意图留在对话历史
+                    if (_question(user_text) and
+                            (f["semantic_type"] == "preference" or f["category"] == "偏好")):
+                        continue
+                    rid = f["replace_id"]
+                    if rid is not None:
+                        if type(rid) is not int or rid not in existing_by_id:
+                            continue
+                        old = existing_by_id[rid]
+                        # 同主题的计划、事实和偏好并非一个属性，不能相互覆盖。
+                        if old["semantic_type"] != f["semantic_type"]:
+                            if old["lifecycle"] != "active":
+                                continue
+                            rid = None
+                        elif (old["fact"] == f["fact"] and old["constraints"] == f["constraints"]
+                              and old["state"] == "confirmed"):
+                            continue
+                    state, snippet = _assess_candidate(f["fact"], f["source"], history)
+                    reference = _tool_reference(f, history) if state != "confirmed" else None
+                    tool_id = None
+                    if reference:
+                        tool_id, snippet = reference
+                        state = "inferred"
+                    result = store.write_memory(
+                        session_id, f["fact"], f["category"], f["confidence"], rid,
+                        source="model_inferred" if tool_id else f["source"],
+                        state=state, semantic_type=f["semantic_type"],
+                        constraints=f["constraints"], conn=conn,
+                    )
+                    if result.outcome == "rejected":
+                        continue
+                    if tool_id:
+                        evidence_event = store.add_event(
+                            session_id, snippet, kind="tool", source=tool_id, conn=conn)
+                        kind = "indirect"
+                    else:
+                        if event_id is None:
+                            event_id = store.add_event(session_id, conv, kind="message",
+                                                       source="conversation", conn=conn)
+                        evidence_event = event_id
+                        kind = "direct" if state == "confirmed" else "inferred"
+                    store.add_evidence(
+                        result.memory_id, evidence_event, snippet=snippet, kind=kind,
+                        version_id=result.version_id, conn=conn,
+                    )
+                    accepted += 1
+                    updated += int(result.outcome == "updated")
+        except Exception as exc:
+            self._log_event({"event": "extract_failed", "session": session_id,
+                             "error_type": type(exc).__name__})
+            return 0, 0
+        self._log_event({"event": "extract", "session": session_id, "facts": accepted,
+                         "conflicts": updated, "rejected": len(facts) - accepted})
+        return accepted, updated
 
     def _log_event(self, event: dict) -> None:
         """追加事件日志;日志失败静默(不影响主流程)。"""

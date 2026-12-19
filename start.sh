@@ -61,4 +61,4 @@ fi
 
 # ---- 4. 启动 ----
 # terminal 工具需要 bash(本项目在 Linux 上直接用系统 bash,无需额外配置)
-exec "$PY" main.py
+exec "$PY" main.py "$@"

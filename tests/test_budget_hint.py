@@ -23,7 +23,8 @@ import core  # noqa: E402
 from conftest import ScriptedLLM, _Msg, _TC  # noqa: E402
 from tools import create_default_registry  # noqa: E402
 
-pytestmark = pytest.mark.core
+# 测预算时不能让无人回答的交互确认抛出异常，触发未决行动保护。
+pytestmark = [pytest.mark.core, pytest.mark.usefixtures("fast_tools")]
 
 
 class _ToolForeverLLM(ScriptedLLM):

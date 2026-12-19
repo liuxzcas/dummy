@@ -46,7 +46,7 @@ from colors import paint, YELLOW, CYAN
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from env_probe import describe_environment   # noqa: E402
 import workspace                            # noqa: E402
-from .registry import InterruptSignal       # noqa: E402
+from .registry import InterruptSignal, UncertainResult, check_before_action       # noqa: E402
 from ui import ui                            # noqa: E402
 from tools.tasks import tasks, kill_process_tree   # noqa: E402
 
@@ -132,7 +132,7 @@ def _run_shell(command: str, timeout: int = DEFAULT_TIMEOUT, task=None,
     bash = _find_bash()
     if bash:
         argv = [bash, "-lc", command]
-        shell_name = "git-bash"
+        shell_name = "git-bash" if os.name == "nt" else "bash"
     else:
         argv = command
         shell_name = "cmd" if os.name == "nt" else "sh"
@@ -163,6 +163,7 @@ def _run_shell(command: str, timeout: int = DEFAULT_TIMEOUT, task=None,
     else:
         kwargs["start_new_session"] = True      # POSIX:setsid,配合 os.killpg 使用
 
+    check_before_action()
     if bash:
         proc = subprocess.Popen(argv, **kwargs)
     else:
@@ -558,7 +559,7 @@ def _marked_command(command: str, shell_name: str) -> str:
 
     修法:先存 $?,跑完 pwd 再 `exit $__rc` 还原。
     """
-    if shell_name == "git-bash":
+    if shell_name in ("git-bash", "bash", "sh"):
         return (
             f"{command}\n"
             f"__dummy_rc=$?\n"
@@ -642,7 +643,13 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         hint = _command_hint(command)
         if hint:
             ui.raw(f"     {hint}")
-        choice = _confirm("    按 Enter 确认执行, 输入 n 取消: ").strip().lower()
+        try:
+            choice = _confirm("    按 Enter 确认执行, 输入 n 取消: ").strip().lower()
+        except InterruptSignal as exc:
+            if exc.phase == "before":
+                raise
+            # 这里尚未注册或启动命令，第三方确认函数可能没有标注阶段。
+            raise InterruptSignal(phase="before") from exc
         if choice == "n":
             return "[用户取消] 命令未执行"
 
@@ -666,7 +673,8 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 这样模型只需在换目录时 cd 一次,后续命令自动在正确目录跑。
         global _session_cwd
         cwd = _safe_cwd(_session_cwd or workspace.ensure())
-        marked = _marked_command(command, "git-bash" if _find_bash() else "cmd")
+        marked = _marked_command(command, "sh" if os.name == "posix" else (
+            "git-bash" if _find_bash() else "cmd"))
         on_poll = on_poll or _default_on_poll
         stdout_b, stderr_b, rc, shell_name, timed_out, interrupted = _run_shell(
             marked, secs, task, cwd=cwd, on_poll=on_poll)
@@ -675,7 +683,10 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 也不等检查点。这是 autopilot 下唯一能打断长命令的路径
         # (那边没有 confirm 的输入环节)。
         if interrupted:
-            raise InterruptSignal()
+            partial = [_decode_and_clean(stdout_b)]
+            if stderr_b:
+                partial.append("[STDERR]\n" + _decode_and_clean(stderr_b))
+            raise InterruptSignal(phase="running", partial_output="\n".join(partial).strip())
         new_cwd = _read_back_cwd()
         if new_cwd:
             _session_cwd = new_cwd
@@ -702,7 +713,7 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
                 f"可以缩小范围，或改用更快的查找方式。"
             )
             _append_if_any(output_parts, _lingering_note(task))
-            return "\n".join(output_parts)
+            return UncertainResult("\n".join(output_parts))
 
         if rc != 0:
             output_parts.append(f"[EXIT CODE: {rc}]")
@@ -724,7 +735,7 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 于是打断变成"工具报错"——模型收到这条错误,以为工具失败了,
         # 换个命令接着干,loop 根本停不下来。
         # 这正是用户报的"autopilot 下 /p 不能终止 tool calling loop"。
-        tasks.finish(task, timed_out=True)
+        tasks.interrupt(task)
         raise
     except Exception as e:
         tasks.finish(task, timed_out=True)

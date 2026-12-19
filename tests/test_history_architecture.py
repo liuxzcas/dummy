@@ -321,9 +321,9 @@ def _disk_snapshots(tmp_path, monkeypatch) -> list[tuple[list[dict], str]]:
     snapshots: list[list[dict]] = []
     real_save = SessionStore.save_history
 
-    def spying_save(self, session_id, history):
+    def spying_save(self, session_id, history, **kwargs):
         snapshots.append([dict(m) for m in history])
-        return real_save(self, session_id, history)
+        return real_save(self, session_id, history, **kwargs)
 
     monkeypatch.setattr(SessionStore, "save_history", spying_save)
 

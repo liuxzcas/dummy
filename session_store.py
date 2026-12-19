@@ -17,7 +17,8 @@ import sqlite3
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from text_tokenize import tokenize, TOKENIZE_VERSION
 
@@ -51,8 +52,13 @@ SKIPPED_TEXT = (
 # 工具**执行到一半被打断**(最坏情况:已经产生了副作用但结果未知)
 CANCELLED_TEXT = (
     "[结果未知] 这次调用已开始执行,期间用户请求了中断,"
-    "结果未能取得。它可能已经产生了副作用(改文件 / 发请求等),"
+    "未取得完整结果。它可能已经产生了副作用(改文件 / 发请求等),"
     "请不要假设它成功了;需要的话先核实再决定下一步。"
+)
+
+INTERRUPT_UNKNOWN_TEXT = (
+    "[结果未知] 用户请求了中断，无法确认这次调用是否开始或产生副作用。"
+    "请先核实实际状态，再决定是否重试。"
 )
 
 # 缺失 tool 回复时补入的占位内容(**自愈场景** —— 不知道当时发生了什么)
@@ -295,6 +301,18 @@ def close_interrupted_tool_sequence(
     return history, False
 
 
+class ProtectedMemoryError(Exception):
+    """会话删除会连带删除 P0 记忆。"""
+
+
+@dataclass(frozen=True)
+class MemoryWriteResult:
+    outcome: Literal["created", "updated", "rejected"]
+    memory_id: int | None = None
+    version_id: int | None = None
+    reason: str = ""
+
+
 class SessionStore:
     """持久化会话消息到 SQLite。"""
 
@@ -354,11 +372,22 @@ class SessionStore:
             # 会话占用锁(2026-08-21 多进程防双开)
             ("locked_by", "TEXT"),
             ("locked_at", "TEXT"),
+            ("control_state", "TEXT NOT NULL DEFAULT 'ready'"),
+            ("custom_prompt", "TEXT"),
         ]:
             if col not in cols:
                 conn.execute(
                     f"ALTER TABLE sessions ADD COLUMN {col} {ddl}"
                 )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS runtime_attempts (
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, owner TEXT NOT NULL,
+                tool TEXT NOT NULL, call_id TEXT NOT NULL, started_at TEXT NOT NULL,
+                status TEXT NOT NULL, receipt TEXT, resolved_at TEXT
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS runtime_pending "
+                     "ON runtime_attempts(session_id, status)")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS messages (
@@ -811,7 +840,78 @@ class SessionStore:
                 out.append(blk)
         return out
 
-    def save_history(self, session_id: str, history: list[dict[str, Any]]) -> None:
+    @staticmethod
+    def _owned_control(conn, sid, owner):
+        row = conn.execute(
+            "SELECT control_state FROM sessions WHERE id=? AND locked_by=?", (sid, owner)
+        ).fetchone()
+        if not row:
+            raise RuntimeError("会话已释放或被接管，已禁止旧运行段继续写入或派发。")
+        return row[0]
+
+    def runtime_snapshot(self, sid):
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            row = conn.execute(
+                "SELECT control_state,custom_prompt,locked_by FROM sessions WHERE id=?", (sid,)
+            ).fetchone()
+            if not row:
+                raise RuntimeError("会话不存在")
+            pending = conn.execute(
+                "SELECT id,tool,started_at,receipt FROM runtime_attempts "
+                "WHERE session_id=? AND status='pending' ORDER BY started_at,id", (sid,)
+            ).fetchall()
+            return dict(state=row[0], custom_prompt=row[1], owner=row[2], pending=pending)
+
+    def set_control(self, sid, owner, command):
+        with self._connect() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            state = self._owned_control(conn, sid, owner)
+            if command == "pause" and state != "cancelled":
+                state = "paused"
+            elif command == "cancel":
+                state = "cancelled"
+            elif command == "continue" and state == "paused":
+                state = "ready"
+            elif command not in ("pause", "continue"):
+                raise ValueError(command)
+            conn.execute("UPDATE sessions SET control_state=?,updated_at=? WHERE id=?",
+                         (state, self._now_iso(), sid))
+            return state
+
+    def prepare_attempt(self, sid, owner, tool, call_id):
+        """执行前先留恢复依据。单前台串行执行，不覆盖未决尝试。"""
+        with self._connect() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if self._owned_control(conn, sid, owner) != "ready":
+                return None
+            if conn.execute("SELECT 1 FROM runtime_attempts WHERE session_id=? "
+                            "AND status='pending'", (sid,)).fetchone():
+                return None
+            attempt = uuid.uuid4().hex
+            conn.execute("INSERT INTO runtime_attempts "
+                         "(id,session_id,owner,tool,call_id,started_at,status) "
+                         "VALUES(?,?,?,?,?,?,'pending')",
+                         (attempt, sid, owner, tool, call_id, self._now_iso()))
+            return attempt
+
+    def record_late_receipt(self, sid, owner, attempt, receipt):
+        """旧运行段只能补自己的回执。不能解除限制或改写新历史。"""
+        with self._connect() as conn, conn:
+            return conn.execute("UPDATE runtime_attempts SET receipt=? WHERE id=? "
+                                "AND session_id=? AND owner=? AND receipt IS NULL",
+                                (receipt[:500], attempt, sid, owner)).rowcount == 1
+
+    def acknowledge_attempt(self, sid, owner, attempt):
+        with self._connect() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._owned_control(conn, sid, owner)
+            return conn.execute("UPDATE runtime_attempts SET status='acknowledged',resolved_at=? "
+                                "WHERE id=? AND session_id=? AND status='pending'",
+                                (self._now_iso(), attempt, sid)).rowcount == 1
+
+    def save_history(self, session_id: str, history: list[dict[str, Any]], *,
+                     owner=None, settled=(), custom_prompt=None) -> None:
         """保存完整 history 到指定 session。
 
         逐条 upsert（以 `(session_id, sequence)` 为稳定键）：
@@ -836,6 +936,13 @@ class SessionStore:
         with self._connect() as conn:
             try:
                 conn.execute("BEGIN IMMEDIATE")
+                if owner is not None:
+                    self._owned_control(conn, session_id, owner)
+                    conn.execute("UPDATE sessions SET locked_at=?,custom_prompt=? WHERE id=?",
+                                 (self._now_iso(), custom_prompt, session_id))
+                    for attempt in settled:
+                        conn.execute("DELETE FROM runtime_attempts WHERE session_id=? AND id=? "
+                                     "AND owner=? AND status='pending'", (session_id, attempt, owner))
                 now = self._now_iso()
                 for idx, msg in enumerate(history, start=1):
                     # 落库前把图片换成路径说明(内存版不动,模型当轮还要看)
@@ -887,8 +994,7 @@ class SessionStore:
                 self._mark_index_synced(conn)
                 conn.commit()
             except Exception:
-                if own:
-                    conn.rollback()
+                conn.rollback()
                 raise
 
     # ---------------------------------------------------------------
@@ -948,6 +1054,11 @@ class SessionStore:
                 (str(TOKENIZE_VERSION),))
         except sqlite3.Error:
             pass          # meta 表缺失时退化为"下次启动全量重建"
+
+    def has_session_history(self, session_id: str) -> bool:
+        with self._connect() as conn:
+            return conn.execute("SELECT 1 FROM messages WHERE session_id=? LIMIT 1",
+                                (session_id,)).fetchone() is not None
 
     def load_history(self, session_id: str) -> list[dict[str, Any]]:
         """从 SQLite 读取历史消息并恢复为 OpenAI 风格消息列表。
@@ -1154,6 +1265,19 @@ class SessionStore:
             [(source, sid, seq, tokenize(txt))
              for sid, seq, txt in rows],
         )
+
+    def is_dialogue_message(self, session_id: str, sequence: int) -> bool:
+        """历史兜底只允许真实对话。保留全文搜索对其他消息的可见性。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload FROM messages WHERE session_id=? AND sequence=?",
+                (session_id, sequence),
+            ).fetchone()
+        if not row:
+            return False
+        msg = json.loads(row[0])
+        return (msg.get("role") in ("user", "assistant")
+                and not (msg.get("_meta") or {}).get("synthetic"))
 
     def has_messages(self) -> bool:
         """库里有没有任何 message 行（用于决定要不要花一次 LLM 调用做历史兜底）。
@@ -1418,7 +1542,7 @@ class SessionStore:
         self, conn: sqlite3.Connection, part: str,
         source: str | None, limit: int,
     ) -> list[dict[str, Any]]:
-        """中文 2 字片段:LIKE 退化(转义 % _ \)。"""
+        r"""中文 2 字片段:LIKE 退化(转义 % _ \)。"""
         esc = part.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{esc}%"
         rows = conn.execute(
@@ -1466,8 +1590,15 @@ class SessionStore:
     # ---------------------------------------------------------------
     # Phase 2.4: 跨 Session 记忆(memories 表 CRUD)
     # ---------------------------------------------------------------
+    @contextmanager
+    def memory_transaction(self):
+        """串行判定和写入，异常时回滚事件、版本、证据与全文索引。"""
+        with self._connect() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+
     def add_event(self, session_id: str, content: str, kind: str = "message",
-                  source: str = "", occurred_at: str = "") -> int:
+                  source: str = "", occurred_at: str = "", conn=None) -> int:
         """记录一个 Event（A1.3 OBJ-1）——「发生过的一件真实事情」。
 
         occurred_at 发生时间（可空 → 默认=记录时间）与 recorded_at 分开保留
@@ -1475,7 +1606,8 @@ class SessionStore:
         SDD: A1.3-OBJ1-1, A1.3-OBJ1-2
         """
         now = self._now_iso()
-        with self._connect() as conn:
+        own = conn is None
+        with (self._connect() if own else nullcontext(conn)) as conn:
             cur = conn.execute(
                 """
                 INSERT INTO events (session_id, kind, content, occurred_at,
@@ -1484,7 +1616,8 @@ class SessionStore:
                 """,
                 (session_id, kind, content, occurred_at or now, now, source),
             )
-            conn.commit()
+            if own:
+                conn.commit()
             return cur.lastrowid
 
     def add_evidence(self, memory_id: int, event_id: int, snippet: str = "",
@@ -1503,6 +1636,15 @@ class SessionStore:
         own = conn is None
         ctx = self._connect() if own else nullcontext(conn)
         with ctx as c:
+            if version_id is None:
+                version_id = c.execute(
+                    "SELECT MAX(id) FROM memory_versions WHERE memory_id=?", (memory_id,)
+                ).fetchone()[0]
+            if not c.execute(
+                "SELECT 1 FROM memory_versions WHERE id=? AND memory_id=?",
+                (version_id, memory_id)
+            ).fetchone():
+                raise ValueError("证据必须属于该记忆的一个版本")
             cur = c.execute(
                 """
                 INSERT INTO evidence (memory_id, event_id, snippet, kind,
@@ -1606,97 +1748,75 @@ class SessionStore:
             ).fetchone()
         return row[0] if row and row[0] else None
 
-    def add_memory(
+    def add_memory(self, *args, **kwargs) -> int | None:
+        """兼容原有按 ID 调用的代码。拒绝时返回 None。"""
+        return self.write_memory(*args, **kwargs).memory_id
+
+    def write_memory(
         self, session_id: str, fact: str, category: str = "general",
         confidence: float = 0.8, replace_id: int | None = None,
         source: str = "unknown", semantic_type: str = "fact",
         constraints: str = "", state: str | None = None,
         lifecycle: str = "active", conn=None, priority: str = "P2",
-    ) -> int:
+    ) -> MemoryWriteResult:
         """写入一条记忆。
 
-        replace_id 非空时覆盖旧条目(保留 id 与 hits,更新事实与置信度),
-        返回记忆 id;否则新增并返回新 id。
-
-        source 记录"谁说的"(user_said / model_inferred / unknown)——
-        见 _ensure_schema 里补列的说明:模型自己脑补的东西如果能被当成
-        "用户偏好",下次会话就会把它当验收标准照做。
-
-        semantic_type / constraints: A1.3 OBJ-3 的两个要素 ——
-          语义类型(fact/intent/plan/preference/commitment/opinion/guess)
-          **不是** category(主题);上下文约束(否定/条件/范围…原文照录)。
-          SDD: A1.3-OBJ3-2, A1.3-OBJ3-4
-
-        state / lifecycle: A1.3 OBJ-5 状态 —— state 为 None 时**按 source 推**：
-          source == "user_said" → "confirmed"（用户明确表达）
-          其他 → "inferred"
-          （A1.3 OBJ-5：「Confirmed = 用户明确表达 / 可信工具证据」）
-          SDD: A1.3-OBJ5-1, A1.3-OBJ5-3
+        source 只记录声明。显式 state 由可信调用方判定，普通更新保留治理属性。
+        SDD: A1.3-OBJ3-2, A1.3-OBJ3-4, A1.3-OBJ5-1, A1.3-OBJ5-3
         """
-        if state is None:
-            state = ("confirmed" if source == "user_said" else "inferred")
+        state = state or "inferred"
+        if state not in ("confirmed", "inferred"):
+            raise ValueError("invalid memory state")
         now = self._now_iso()
         # MIG-5.3：conn 可由调用方传入（与 add_evidence 同事务 → 事务一致）
         own = conn is None
         ctx = self._connect() if own else nullcontext(conn)
         with ctx as conn:
             try:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
                 if replace_id is not None:
-                    # ============ MIG-5.2：FLOW-3 最小规则（2026-12-18）============
-                    # ① A1.3-OBJ5-1：**推断不得静默覆盖确认** → 拒（返回旧 id，不动）
-                    # ② A1.3-OBJ5-3：invalid/historical 的**不自动恢复 active**（保持原 lifecycle）
-                    # SDD: A1.3-OBJ5-1, A1.3-OBJ5-3
                     old = conn.execute(
-                        "SELECT state, lifecycle FROM memories WHERE id = ?",
-                        (replace_id,),
+                        "SELECT state, lifecycle FROM memories WHERE id = ?", (replace_id,)
                     ).fetchone()
                     if old is None:
-                        if own:
-                            conn.rollback()
-                        return replace_id
-                    old_state = old[0] or "inferred"
-                    old_lifecycle = old[1] or "active"
-                    if old_state == "confirmed" and state == "inferred":
-                        # 推断想覆盖已确认 → 拒绝（保留原确认事实）
-                        if own:
-                            conn.rollback()
-                        return replace_id
-                    if old_lifecycle in ("invalid", "historical"):
-                        # 失效/历史的记录，普通 replace 不自动恢复为 active
-                        lifecycle = old_lifecycle
+                        return MemoryWriteResult("rejected", reason="missing")
+                    if old[0] == "confirmed" and state != "confirmed":
+                        return MemoryWriteResult("rejected", reason="protected_confirmation")
+                    lifecycle = old[1]
                     cur = conn.execute(
                         """
                         UPDATE memories SET fact = ?, category = ?, confidence = ?,
                             session_id = ?, updated_at = ?, source = ?,
                             semantic_type = ?, constraints = ?,
-                            state = ?, lifecycle = ?, priority = ?
+                            state = ?
                         WHERE id = ?
                         """,
                         (fact, category, confidence, session_id, now, source,
-                         semantic_type, constraints, state, lifecycle,
-                         priority, replace_id),
+                         semantic_type, constraints, state, replace_id),
                     )
-                    if cur.rowcount > 0:
-                        # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
-                        # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
-                        self._delete_fts_entry(conn, "memory", replace_id)
-                        self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
-                        self._mark_index_synced(conn)
-                        # ============ MIG-5.2：覆盖 = 新版本（旧版本不丢）============
-                        # 旧版本 → historical + superseded_by=新版本 id（A1.3-OBJ4-1/2）
-                        cur_v = conn.execute(
-                            "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
-                            (replace_id,),
-                        ).fetchone()
-                        old_vid = cur_v[0] if cur_v and cur_v[0] else None
-                        new_vid = self._create_version(
-                            conn, replace_id, fact, category, confidence, source,
-                            state, lifecycle, now, semantic_type, constraints)
-                        if old_vid is not None:
-                            self._supersede_version(conn, old_vid, new_vid)
+                    if cur.rowcount != 1:
+                        raise RuntimeError("记忆更新失败")
+                    # 同事务增量同步 FTS 并更新快照：ensure_search_index() 同进程只校验一次，
+                    # 旧版只调 mark_index_dirty() 未清 _index_checked，导致同进程内搜不到更新。
+                    self._delete_fts_entry(conn, "memory", replace_id)
+                    self._fill_index(conn, [(session_id, replace_id, fact)], "memory")
+                    self._mark_index_synced(conn)
+                    # ============ MIG-5.2：覆盖 = 新版本（旧版本不丢）============
+                    # 旧版本 → historical + superseded_by=新版本 id（A1.3-OBJ4-1/2）
+                    cur_v = conn.execute(
+                        "SELECT MAX(id) FROM memory_versions WHERE memory_id = ?",
+                        (replace_id,),
+                    ).fetchone()
+                    old_vid = cur_v[0] if cur_v and cur_v[0] else None
+                    new_vid = self._create_version(
+                        conn, replace_id, fact, category, confidence, source,
+                        state, lifecycle, now, semantic_type, constraints)
+                    if old_vid is not None:
+                        self._supersede_version(conn, old_vid, new_vid)
                     if own:
                         conn.commit()  # UPDATE 分支也要提交(否则连接关闭回滚)
-                    return replace_id
+                    return MemoryWriteResult("updated", replace_id, new_vid)
                 cur = conn.execute(
                     """
                     INSERT INTO memories (session_id, fact, category, confidence,
@@ -1712,14 +1832,15 @@ class SessionStore:
                 self._fill_index(conn, [(session_id, mem_id, fact)], "memory")
                 self._mark_index_synced(conn)
                 # MIG-5.2：首次新增就建 v1 版本（A1.3-OBJ4-1，同事务）
-                self._create_version(
+                new_vid = self._create_version(
                     conn, mem_id, fact, category, confidence, source,
                     state, lifecycle, now, semantic_type, constraints)
                 if own:
                     conn.commit()
-                return mem_id
+                return MemoryWriteResult("created", mem_id, new_vid)
             except Exception:
-                conn.rollback()
+                if own:
+                    conn.rollback()
                 raise
 
     def list_memories(self) -> list[dict[str, Any]]:
@@ -1730,7 +1851,8 @@ class SessionStore:
                 SELECT id, session_id, fact, category, confidence,
                        created_at, updated_at, hits, source,
                        semantic_type, constraints, state, lifecycle,
-                       priority
+                       priority, (SELECT MAX(v.id) FROM memory_versions v
+                                  WHERE v.memory_id = memories.id)
                 FROM memories ORDER BY id DESC
                 """
             ).fetchall()
@@ -1739,7 +1861,7 @@ class SessionStore:
              "confidence": r[4], "created_at": r[5], "updated_at": r[6],
              "hits": r[7], "source": r[8], "semantic_type": r[9],
              "constraints": r[10], "state": r[11], "lifecycle": r[12],
-             "priority": r[13]}
+             "priority": r[13], "version_id": r[14]}
             for r in rows
         ]
 
@@ -1778,11 +1900,13 @@ class SessionStore:
         """治理：改 lifecycle + 记 GovernanceAction（同事务）。"""
         with self._connect() as conn:
             try:
+                conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
-                    "SELECT priority FROM memories WHERE id = ?",
-                    (memory_id,),
+                    "SELECT priority, lifecycle FROM memories WHERE id = ?", (memory_id,)
                 ).fetchone()
-                if row is None:
+                allowed = {"restore": {"evicted", "archived"}, "evict": {"active"},
+                           "archive": {"active", "evicted"}}
+                if row is None or row[1] not in allowed[action]:
                     return False
                 cur = conn.execute(
                     "UPDATE memories SET lifecycle = ?, updated_at = ? WHERE id = ?",
@@ -1810,35 +1934,24 @@ class SessionStore:
         SDD: A1.3-OBJ9-1, A1.3-OBJ9-2, A1.4-FLOW6-4, A1.6-TC-G3
         """
         with self._connect() as conn:
-            try:
-                row = conn.execute(
-                    "SELECT priority FROM memories WHERE id = ?",
-                    (memory_id,),
-                ).fetchone()
-                if row is None:
-                    return False
-                # P0 保护：手滑删 P0 → 拒（要 force=True 才删）
-                if str(row[0] or "") == "P0" and not force:
-                    conn.rollback()
-                    return False
-                # 先记治理动作（记忆删了之后就得能审计）
-                self._record_governance(conn, memory_id, "forget", actor,
-                                        reason, row[0] or "")
-                # 连带：删掉指向它的 evidence（不留「指着空气」的证据）
-                conn.execute("DELETE FROM evidence WHERE memory_id = ?",
-                             (memory_id,))
-                # 连带：版本记录也清掉（以免孤儿）
-                conn.execute("DELETE FROM memory_versions WHERE memory_id = ?",
-                             (memory_id,))
-                cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
-                if cur.rowcount > 0:
-                    self._delete_fts_entry(conn, "memory", memory_id)
-                    self._mark_index_synced(conn)
-                conn.commit()
-                return cur.rowcount > 0
-            except Exception:
-                conn.rollback()
-                raise
+            conn.execute("BEGIN IMMEDIATE")
+            deleted = self._forget(conn, memory_id, actor, reason, force)
+            if deleted:
+                self._mark_index_synced(conn)
+            conn.commit()
+            return deleted
+
+    def _forget(self, conn, memory_id, actor, reason, force=False):
+        """调用者持有写事务，负责同步索引快照。"""
+        row = conn.execute("SELECT priority FROM memories WHERE id=?", (memory_id,)).fetchone()
+        if not row or (row[0] == "P0" and not force):
+            return False
+        self._record_governance(conn, memory_id, "forget", actor, reason, row[0])
+        conn.execute("DELETE FROM evidence WHERE memory_id=?", (memory_id,))
+        conn.execute("DELETE FROM memory_versions WHERE memory_id=?", (memory_id,))
+        conn.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+        self._delete_fts_entry(conn, "memory", memory_id)
+        return True
 
     def list_governance_actions(self, memory_id: int | None = None) -> list[dict[str, Any]]:
         """列治理动作记录（可审计，OBJ-9-3）。可按 memory_id 过滤。"""
@@ -1862,18 +1975,8 @@ class SessionStore:
         ]
 
     def delete_memory(self, memory_id: int) -> bool:
-        """删除一条记忆;不存在返回 False。"""
-        with self._connect() as conn:
-            try:
-                cur = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
-                if cur.rowcount > 0:
-                    self._delete_fts_entry(conn, "memory", memory_id)
-                    self._mark_index_synced(conn)
-                conn.commit()
-                return cur.rowcount > 0
-            except Exception:
-                conn.rollback()
-                raise
+        """保留原接口，所有删除都经过治理。"""
+        return self.govern_forget(memory_id, actor="legacy", reason="delete_memory")
 
     def delete_session(self, session_id: str) -> bool:
         """删除一个会话(连带消息、归档、该会话产生的记忆)。
@@ -1885,12 +1988,19 @@ class SessionStore:
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+                conn.execute("DELETE FROM runtime_attempts WHERE session_id=?", (session_id,))
                 conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
                 conn.execute(
                     "DELETE FROM tool_result_archive WHERE session_id = ?",
                     (session_id,),
                 )
-                conn.execute("DELETE FROM memories WHERE session_id = ?", (session_id,))
+                if not cur.rowcount:
+                    conn.rollback()
+                    return False
+                ids = conn.execute("SELECT id FROM memories WHERE session_id=?", (session_id,))
+                for (mid,) in ids.fetchall():
+                    if not self._forget(conn, mid, "user", "delete_session"):
+                        raise ProtectedMemoryError(mid)
                 conn.execute("DELETE FROM lessons WHERE session_id = ?", (session_id,))
                 conn.commit()
                 if cur.rowcount:
@@ -2060,7 +2170,7 @@ class SessionStore:
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     def acquire_session_lock(self, session_id: str, owner: str,
-                             force: bool = False) -> tuple[bool, str]:
+                             force: bool = False, previous_owner=None) -> tuple[bool, str]:
         """获取会话占用锁。
 
         返回 (成功, 消息):成功 = 拿到锁(或已是自己持有);
@@ -2070,6 +2180,7 @@ class SessionStore:
         """
         now = self._now_iso_utc()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT locked_by, locked_at FROM sessions WHERE id = ?",
                 (session_id,),
@@ -2079,7 +2190,7 @@ class SessionStore:
             locked_by, locked_at = row
             if locked_by == owner:
                 return True, "已是本进程持有"
-            if locked_by and locked_at and not force:
+            if locked_by and locked_at and not force and locked_by != previous_owner:
                 from datetime import datetime, timezone
                 try:
                     ts = datetime.fromisoformat(locked_at)

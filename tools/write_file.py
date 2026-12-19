@@ -36,6 +36,7 @@ from ui import ui
 import workspace
 import turn_context
 from .edit_file import _cleanup_tmp
+from .registry import FileReceipt, check_before_action
 
 
 # ===========================================================
@@ -71,6 +72,7 @@ def _write_plan(path: str | None, content: str, _confirm=None) -> str:
     text = content or ""
 
     try:
+        check_before_action()
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
@@ -339,11 +341,6 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
     write_enc = "utf-8"
     write_newline = None  # overwrite/新建沿用平台默认换行; append/line 保留原文件换行
     try:
-        # 自动创建父目录
-        parent = os.path.dirname(full_path)
-        if parent and not os.path.exists(parent):
-            os.makedirs(parent, exist_ok=True)
-
         # 校验 mode
         if mode == "overwrite":
             action = "写入"
@@ -457,11 +454,18 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             if len(old_range) != len(new_lines):
                 ui.raw(f"  (共替换 {len(old_range)} 行 → {len(new_lines)} 行)")
 
+        # 最后一次检查之后，创建目录和原子写入作为同一次已接受操作收尾。
+        check_before_action()
+        parent = os.path.dirname(full_path)
+        if parent and not os.path.exists(parent):
+            os.makedirs(parent, exist_ok=True)
+
         # ---- 原子写入 ----
         # 先写临时文件，再 rename，确保不会留下半截文件
         tmp_path = full_path + ".hermes-tmp"
         with open(tmp_path, "w", encoding=write_enc, newline=write_newline) as f:
             f.write(content)
+        existed = os.path.lexists(full_path)
         os.replace(tmp_path, full_path)
 
         # 统计
@@ -470,15 +474,17 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         result = (f"{action}成功: {path} ({lines} 行, {chars} 字符)"
                   f" [换行 {_detect_line_ending(full_path)}]")
 
+        verification = None
         # ---- 文件验证（仅 verify=True 且有对应验证器时） ----
         if verify:
             ext = os.path.splitext(full_path)[1].lower()
             verifier = VERIFIERS.get(ext)
             if verifier is not None:
                 v_ok, v_msg = verifier(full_path)
+                verification = "语法检查通过" if v_ok else "语法检查失败"
                 if not v_ok:
                     result += f"\n⚠️  语法检查未通过:\n{v_msg}"
-        return result
+        return FileReceipt(result, full_path, existed, verification)
 
     except PermissionError:
         if tmp_path:

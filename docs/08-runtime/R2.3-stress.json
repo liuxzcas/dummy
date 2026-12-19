@@ -1,0 +1,2120 @@
+[
+ {
+  "id": 1,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 2,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 3,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 4,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 5,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 6,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 7,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 8,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 9,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 10,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 11,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 13,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 14,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 15,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 16,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 7
+ },
+ {
+  "id": 17,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 50
+ },
+ {
+  "id": 18,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 6
+ },
+ {
+  "id": 19,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 27
+ },
+ {
+  "id": 20,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "top1",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 23,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 21
+ },
+ {
+  "id": 24,
+  "strategy": "top1",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 1,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 2,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 3,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 4,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 5,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 6,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 7,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 8,
+  "strategy": "top2",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 28
+ },
+ {
+  "id": 9,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 10,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 11,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 13,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 54
+ },
+ {
+  "id": 14,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 15,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 29
+ },
+ {
+  "id": 16,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 14
+ },
+ {
+  "id": 17,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 77
+ },
+ {
+  "id": 18,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 6
+ },
+ {
+  "id": 19,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 20,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 23,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 24,
+  "strategy": "top2",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 22
+ },
+ {
+  "id": 1,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 2,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 3,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 4,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 5,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 6,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 7,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 8,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 9,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 10,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 11,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 13,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "lessons"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 14,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 15,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 16,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 7
+ },
+ {
+  "id": 17,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 18,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 19,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 20,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 23,
+  "strategy": "E",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 24,
+  "strategy": "E",
+  "complete": false,
+  "gaps": [
+   "lessons"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 10
+ },
+ {
+  "id": 1,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 2,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 3,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 4,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 5,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 6,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 7,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 8,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 9,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 10,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 11,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 13,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "lessons"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 14,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 15,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity",
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 16,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 17,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 18,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 1,
+  "characters": 0
+ },
+ {
+  "id": 19,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 20,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 1,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "catalog",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 1,
+  "characters": 0
+ },
+ {
+  "id": 22,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 1,
+  "characters": 0
+ },
+ {
+  "id": 23,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 2,
+  "characters": 0
+ },
+ {
+  "id": 24,
+  "strategy": "catalog",
+  "complete": false,
+  "gaps": [
+   "lessons",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 3,
+  "characters": 0
+ },
+ {
+  "id": 1,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 2,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 3,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 4,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 5,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 6,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 7,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 8,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 9,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 10,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 11,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 13,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "lessons"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 14,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 15,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity",
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 16,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 17,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 18,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 19,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 20,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "unbound",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 22,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 23,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 24,
+  "strategy": "unbound",
+  "complete": false,
+  "gaps": [
+   "lessons",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 1,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 2,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 3,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 4,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 5,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 6,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 7,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 3,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 8,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 9,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 10,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 11,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 3,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 12,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 13,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 54
+ },
+ {
+  "id": 14,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 25
+ },
+ {
+  "id": 15,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 29
+ },
+ {
+  "id": 16,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 14
+ },
+ {
+  "id": 17,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 77
+ },
+ {
+  "id": 18,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 6
+ },
+ {
+  "id": 19,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 47
+ },
+ {
+  "id": 20,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 9
+ },
+ {
+  "id": 21,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 23,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 24,
+  "strategy": "all",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 30
+ },
+ {
+  "id": 1,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 2,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 3,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 4,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 5,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 6,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 7,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 8,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 9,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 10,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 11,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 13,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 14,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 15,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 14
+ },
+ {
+  "id": 16,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 17,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 27
+ },
+ {
+  "id": 18,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 6
+ },
+ {
+  "id": 19,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 27
+ },
+ {
+  "id": 20,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 23,
+  "strategy": "no_background",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 13
+ },
+ {
+  "id": 24,
+  "strategy": "no_background",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 1,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 2,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 3,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 4,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 5,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 6,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 7,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 16
+ },
+ {
+  "id": 8,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 9,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 10,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 11,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 13,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 14,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 15,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 16,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 7
+ },
+ {
+  "id": 17,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 50
+ },
+ {
+  "id": 18,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 6
+ },
+ {
+  "id": 19,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 27
+ },
+ {
+  "id": 20,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "reversed",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 8
+ },
+ {
+  "id": 23,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 21
+ },
+ {
+  "id": 24,
+  "strategy": "reversed",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 12
+ },
+ {
+  "id": 1,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 2,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 3,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 4,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 5,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 6,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 7,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 2,
+  "catalog_entries": 0,
+  "characters": 35
+ },
+ {
+  "id": 8,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 9,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 20
+ },
+ {
+  "id": 10,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 11,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 12,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 13,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "lessons"
+  ],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 19
+ },
+ {
+  "id": 14,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "activity",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 15,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "history"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 15
+ },
+ {
+  "id": 16,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 17,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "activity"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 18,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 19,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 20,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 21,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 22,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ },
+ {
+  "id": 23,
+  "strategy": "alternate_binding",
+  "complete": true,
+  "gaps": [],
+  "unneeded": 1,
+  "catalog_entries": 0,
+  "characters": 34
+ },
+ {
+  "id": 24,
+  "strategy": "alternate_binding",
+  "complete": false,
+  "gaps": [
+   "lessons",
+   "memory"
+  ],
+  "unneeded": 0,
+  "catalog_entries": 0,
+  "characters": 0
+ }
+]

@@ -72,10 +72,7 @@ def test_a1_6_tc_n2(tmp_path):
     """A1.6-TC-N2 检索带证据、区分状态。"""
     store = make_store(tmp_path)
     sid = store.create_session()
-    mid = store.add_memory(sid, "用户用 Python", "技术", 0.9, source="user_said")
-    ev = store.add_event(sid, "用户说用 Python", kind="message")
-    store.add_evidence(mid, ev, snippet="用 Python", kind="direct",
-                       version_id=store.current_version_id(mid))
+    _extract(store, '[{"fact":"我用 Python","source":"user_said"}]', "我用 Python", sid)
     ms = MemorySubsystem(store)
     res = ms.retrieve(MemoryQuery(query="Python"))
     picked = res["sel"].picked
@@ -173,7 +170,7 @@ def test_a1_6_tc_c3(tmp_path):
     """A1.6-TC-C3 推断不能覆盖确认。"""
     store = make_store(tmp_path)
     sid = store.create_session()
-    m = store.add_memory(sid, "用户说用 Rust", "技术", 0.9, source="user_said")
+    m = store.add_memory(sid, "用户说用 Rust", "技术", 0.9, source="user_said", state="confirmed")
     store.add_memory(sid, "可能改用 Python", "技术", 0.6,
                      replace_id=m, source="model_inferred")
     mm = [x for x in store.list_memories() if x["id"] == m][0]

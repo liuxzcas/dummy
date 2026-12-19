@@ -1,0 +1,179 @@
+{
+  "facts": [
+    [
+      "\u7528\u6237\u7684\u62a5\u8868\u9ed8\u8ba4\u8bed\u8a00\u662f Spanish",
+      "active"
+    ],
+    [
+      "\u7528\u6237\u7684\u62a5\u8868\u9ed8\u8ba4\u8bed\u8a00\u662f French",
+      "historical"
+    ],
+    [
+      "\u5ba2\u6237\u4e59\u7684\u62a5\u8868\u9ed8\u8ba4\u8bed\u8a00\u662f German",
+      "active"
+    ],
+    [
+      "\u7528\u6237\u4e0d\u63a5\u53d7\u5468\u672b\u5b89\u6392\u4f1a\u8bae",
+      "active"
+    ],
+    [
+      "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+      "active"
+    ],
+    [
+      "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9",
+      "active"
+    ]
+  ],
+  "results": [
+    {
+      "query": "\u62a5\u8868\u9ed8\u8ba4\u8bed\u8a00",
+      "expected": [
+        0
+      ],
+      "raw": [
+        0,
+        1,
+        2
+      ],
+      "dropped": [
+        [
+          1,
+          "\u975e\u5f53\u524d"
+        ]
+      ],
+      "forced": [
+        0,
+        2
+      ],
+      "routed": [
+        0,
+        2
+      ]
+    },
+    {
+      "query": "\u6211\u901a\u5e38\u7528\u54ea\u95e8\u8bed\u8a00\u5199\u62a5\u8868\uff1f",
+      "expected": [
+        0
+      ],
+      "raw": [
+        0,
+        1,
+        2
+      ],
+      "dropped": [
+        [
+          1,
+          "\u975e\u5f53\u524d"
+        ]
+      ],
+      "forced": [
+        0,
+        2
+      ],
+      "routed": [
+        0,
+        2
+      ]
+    },
+    {
+      "query": "What is my preferred language for reports?",
+      "expected": [
+        0
+      ],
+      "raw": [],
+      "dropped": [],
+      "forced": [],
+      "routed": []
+    },
+    {
+      "query": "\u4f1a\u8bae\u80fd\u5b89\u6392\u5728\u5468\u672b\u5417\uff1f",
+      "expected": [
+        3
+      ],
+      "raw": [
+        3
+      ],
+      "dropped": [],
+      "forced": [
+        3
+      ],
+      "routed": [
+        3
+      ]
+    },
+    {
+      "query": "\u6211\u7684\u65f6\u533a",
+      "expected": [
+        4,
+        5
+      ],
+      "raw": [
+        4,
+        5,
+        0,
+        1,
+        2
+      ],
+      "dropped": [
+        [
+          1,
+          "\u975e\u5f53\u524d"
+        ],
+        [
+          5,
+          "\u8fd1\u4f3c\u91cd\u590d"
+        ]
+      ],
+      "forced": [
+        4,
+        0,
+        2
+      ],
+      "routed": [
+        4,
+        0,
+        2
+      ]
+    },
+    {
+      "query": "\u8fd9\u6b21\u6539\u7528 German\uff0c\u4ee5\u540e\u4fdd\u6301\u539f\u8bbe\u7f6e",
+      "expected": [],
+      "raw": [
+        2
+      ],
+      "dropped": [],
+      "forced": [
+        2
+      ],
+      "routed": []
+    },
+    {
+      "query": "\u89e3\u91ca\u4e00\u4e0b\u65f6\u533a\u7684\u6982\u5ff5",
+      "expected": [],
+      "raw": [
+        4,
+        5,
+        0,
+        1,
+        2
+      ],
+      "dropped": [
+        [
+          1,
+          "\u975e\u5f53\u524d"
+        ],
+        [
+          5,
+          "\u8fd1\u4f3c\u91cd\u590d"
+        ]
+      ],
+      "forced": [
+        4,
+        0,
+        2
+      ],
+      "routed": []
+    }
+  ]
+}

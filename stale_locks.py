@@ -36,7 +36,7 @@ _GRACE_SECONDS = 60
 
 def _parse_owner(owner: str) -> tuple[int, int] | None:
     """"pid:27312:1796119396" → (27312, 1796119396);格式不符返回 None。"""
-    m = re.fullmatch(r"pid:(\d+):(\d+)", (owner or "").strip())
+    m = re.fullmatch(r"pid:(\d+):(\d+)(?::[0-9a-f]{32})?", (owner or "").strip())
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 

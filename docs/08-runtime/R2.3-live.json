@@ -1,0 +1,1874 @@
+[
+  {
+    "id": 19,
+    "arm": "C",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 417,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "Rome",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 1.401
+  },
+  {
+    "id": 11,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 743,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": false,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.981
+  },
+  {
+    "id": 21,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "history",
+      "memory"
+    ],
+    "attempts": 2,
+    "tokens": 792,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": false,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.782
+  },
+  {
+    "id": 4,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 686,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.692
+  },
+  {
+    "id": 4,
+    "arm": "E+",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 478,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.341
+  },
+  {
+    "id": 9,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 720,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.653
+  },
+  {
+    "id": 12,
+    "arm": "B",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history"
+    ],
+    "attempts": 1,
+    "tokens": 168,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.317
+  },
+  {
+    "id": 5,
+    "arm": "C",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 746,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.595
+  },
+  {
+    "id": 8,
+    "arm": "E",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 697,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.618
+  },
+  {
+    "id": 11,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 166,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.196
+  },
+  {
+    "id": 7,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 166,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.679
+  },
+  {
+    "id": 17,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 1,
+    "tokens": 168,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 1.489
+  },
+  {
+    "id": 17,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 719,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.626
+  },
+  {
+    "id": 3,
+    "arm": "E+",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 476,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.213
+  },
+  {
+    "id": 10,
+    "arm": "E",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 785,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "red.md",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.595
+  },
+  {
+    "id": 12,
+    "arm": "E",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history",
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 710,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "K17",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.473
+  },
+  {
+    "id": 7,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 826,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "German",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.608
+  },
+  {
+    "id": 20,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 166,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.317
+  },
+  {
+    "id": 15,
+    "arm": "E+",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history",
+      "memory"
+    ],
+    "attempts": 2,
+    "tokens": 777,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "R7 / R3",
+    "correct": false,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.704
+  },
+  {
+    "id": 2,
+    "arm": "E",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 452,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.299
+  },
+  {
+    "id": 20,
+    "arm": "E",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 423,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "42",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.383
+  },
+  {
+    "id": 8,
+    "arm": "B",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory"
+    ],
+    "attempts": 1,
+    "tokens": 165,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.398
+  },
+  {
+    "id": 16,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 772,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "NO",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.896
+  },
+  {
+    "id": 13,
+    "arm": "B",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "lessons"
+    ],
+    "attempts": 1,
+    "tokens": 169,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.516
+  },
+  {
+    "id": 18,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 737,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 1.977
+  },
+  {
+    "id": 15,
+    "arm": "B",
+    "initial": [
+      "activity",
+      "history"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 167,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity",
+      "history"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.59
+  },
+  {
+    "id": 23,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 712,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "iris9",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.69
+  },
+  {
+    "id": 15,
+    "arm": "E",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 764,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "R7 / R3",
+    "correct": false,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 1.402
+  },
+  {
+    "id": 18,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 689,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 1.028
+  },
+  {
+    "id": 4,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 170,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.324
+  },
+  {
+    "id": 18,
+    "arm": "C",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 422,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.454
+  },
+  {
+    "id": 16,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 171,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.247
+  },
+  {
+    "id": 20,
+    "arm": "E+",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 447,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "42",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.466
+  },
+  {
+    "id": 16,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 820,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "NO",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.627
+  },
+  {
+    "id": 2,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 682,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.647
+  },
+  {
+    "id": 2,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 168,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.223
+  },
+  {
+    "id": 16,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 726,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "NO",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.862
+  },
+  {
+    "id": 11,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 783,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": false,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 1.122
+  },
+  {
+    "id": 1,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 165,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.171
+  },
+  {
+    "id": 19,
+    "arm": "E",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 417,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "Rome",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.249
+  },
+  {
+    "id": 1,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 776,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 1.07
+  },
+  {
+    "id": 22,
+    "arm": "B",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory"
+    ],
+    "attempts": 1,
+    "tokens": 177,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.235
+  },
+  {
+    "id": 3,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 168,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.345
+  },
+  {
+    "id": 19,
+    "arm": "E+",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 441,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "Rome",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.634
+  },
+  {
+    "id": 9,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 725,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.639
+  },
+  {
+    "id": 9,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 161,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "activity"
+    ],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.231
+  },
+  {
+    "id": 6,
+    "arm": "C",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 701,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.692
+  },
+  {
+    "id": 21,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 752,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": false,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.555
+  },
+  {
+    "id": 17,
+    "arm": "E+",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 733,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.897
+  },
+  {
+    "id": 12,
+    "arm": "E+",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history",
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 758,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "K17",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 1.437
+  },
+  {
+    "id": 7,
+    "arm": "C",
+    "initial": [],
+    "asked": [
+      "memory",
+      "history",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 732,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "German",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.636
+  },
+  {
+    "id": 8,
+    "arm": "E+",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 745,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.834
+  },
+  {
+    "id": 24,
+    "arm": "E",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "activity",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 766,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "J55/PDF",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.751
+  },
+  {
+    "id": 18,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 164,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.279
+  },
+  {
+    "id": 11,
+    "arm": "C",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 743,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": false,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.592
+  },
+  {
+    "id": 21,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 167,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.386
+  },
+  {
+    "id": 5,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 888,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.977
+  },
+  {
+    "id": 5,
+    "arm": "B",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory"
+    ],
+    "attempts": 1,
+    "tokens": 175,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.35
+  },
+  {
+    "id": 12,
+    "arm": "C",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history",
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 710,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "K17",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.711
+  },
+  {
+    "id": 10,
+    "arm": "B",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "history"
+    ],
+    "attempts": 1,
+    "tokens": 163,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.276
+  },
+  {
+    "id": 3,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 682,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.961
+  },
+  {
+    "id": 10,
+    "arm": "C",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 697,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "red.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 1.462
+  },
+  {
+    "id": 2,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 782,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 1.134
+  },
+  {
+    "id": 14,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 845,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "CSV/B41",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 1.009
+  },
+  {
+    "id": 6,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 851,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 1.136
+  },
+  {
+    "id": 8,
+    "arm": "C",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 697,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.725
+  },
+  {
+    "id": 24,
+    "arm": "C",
+    "initial": [
+      "lessons",
+      "memory"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 749,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "J55/PDF",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.665
+  },
+  {
+    "id": 3,
+    "arm": "E",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 452,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.396
+  },
+  {
+    "id": 23,
+    "arm": "B",
+    "initial": [
+      "activity"
+    ],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 176,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "error": "ValueError",
+    "http_status": null,
+    "seconds": 1.58
+  },
+  {
+    "id": 19,
+    "arm": "B",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 160,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.349
+  },
+  {
+    "id": 1,
+    "arm": "C",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 676,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.613
+  },
+  {
+    "id": 4,
+    "arm": "E",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 454,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.314
+  },
+  {
+    "id": 17,
+    "arm": "E",
+    "initial": [
+      "activity"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 719,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 2.951
+  },
+  {
+    "id": 23,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 844,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "iris9",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.772
+  },
+  {
+    "id": 13,
+    "arm": "E",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "lessons",
+      "history",
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 763,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "FX83",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.714
+  },
+  {
+    "id": 6,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 824,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.815
+  },
+  {
+    "id": 22,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 825,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 1.677
+  },
+  {
+    "id": 7,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "history",
+      "memory"
+    ],
+    "attempts": 2,
+    "tokens": 845,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "German",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.725
+  },
+  {
+    "id": 22,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 873,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 1.478
+  },
+  {
+    "id": 14,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 797,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "CSV/B41",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 1.071
+  },
+  {
+    "id": 13,
+    "arm": "E+",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "lessons",
+      "history",
+      "memory",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 811,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "FX83",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.697
+  },
+  {
+    "id": 20,
+    "arm": "C",
+    "initial": [],
+    "asked": [],
+    "attempts": 1,
+    "tokens": 423,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "answer": "42",
+    "correct": true,
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.256
+  },
+  {
+    "id": 23,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 796,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "iris9",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.715
+  },
+  {
+    "id": 22,
+    "arm": "C",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "history",
+      "activity",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 735,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": true,
+    "missing": [],
+    "extra": 3,
+    "exposed": false,
+    "seconds": 0.92
+  },
+  {
+    "id": 1,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 728,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.691
+  },
+  {
+    "id": 9,
+    "arm": "E+",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 833,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "blue.md",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 1.055
+  },
+  {
+    "id": 6,
+    "arm": "B",
+    "initial": [
+      "memory"
+    ],
+    "asked": [
+      "memory"
+    ],
+    "attempts": 1,
+    "tokens": 167,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.201
+  },
+  {
+    "id": 13,
+    "arm": "C",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "lessons",
+      "history",
+      "activity"
+    ],
+    "attempts": 2,
+    "tokens": 713,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "FX83",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 1.86
+  },
+  {
+    "id": 14,
+    "arm": "C",
+    "initial": [
+      "activity",
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "activity",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 747,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "CSV/B41",
+    "correct": true,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.904
+  },
+  {
+    "id": 24,
+    "arm": "B",
+    "initial": [
+      "lessons",
+      "memory"
+    ],
+    "asked": [
+      "history",
+      "memory"
+    ],
+    "attempts": 1,
+    "tokens": 175,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [
+      "lessons"
+    ],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.272
+  },
+  {
+    "id": 10,
+    "arm": "E+",
+    "initial": [
+      "history"
+    ],
+    "asked": [
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 797,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "red.md",
+    "correct": true,
+    "missing": [],
+    "extra": 1,
+    "exposed": false,
+    "seconds": 0.98
+  },
+  {
+    "id": 24,
+    "arm": "E+",
+    "initial": [
+      "lessons"
+    ],
+    "asked": [
+      "activity",
+      "history"
+    ],
+    "attempts": 2,
+    "tokens": 780,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": false,
+    "missing": [
+      "lessons"
+    ],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.803
+  },
+  {
+    "id": 21,
+    "arm": "C",
+    "initial": [],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 700,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "UNKNOWN",
+    "correct": false,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.631
+  },
+  {
+    "id": 15,
+    "arm": "C",
+    "initial": [
+      "activity",
+      "history"
+    ],
+    "asked": [
+      "activity",
+      "memory",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 720,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "R7 / R3",
+    "correct": false,
+    "missing": [],
+    "extra": 2,
+    "exposed": false,
+    "seconds": 0.554
+  },
+  {
+    "id": 5,
+    "arm": "E",
+    "initial": [],
+    "asked": [
+      "memory",
+      "activity",
+      "history",
+      "lessons"
+    ],
+    "attempts": 2,
+    "tokens": 848,
+    "lookup": true,
+    "model": "deepseek-flash",
+    "answer": "Spanish",
+    "correct": true,
+    "missing": [],
+    "extra": 4,
+    "exposed": false,
+    "seconds": 0.534
+  },
+  {
+    "id": 14,
+    "arm": "B",
+    "initial": [
+      "activity",
+      "memory"
+    ],
+    "asked": [
+      "memory",
+      "activity"
+    ],
+    "attempts": 1,
+    "tokens": 174,
+    "lookup": false,
+    "model": "deepseek-flash",
+    "missing": [],
+    "extra": 0,
+    "exposed": false,
+    "seconds": 0.262
+  }
+]

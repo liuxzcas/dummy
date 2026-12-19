@@ -214,16 +214,19 @@ failing):
 - Confirmation-required tools (terminal / read_file / write_file) ask
   before running: **Enter** to allow, **n** to reject; write_file
   supports **d** to view the full diff (old lines red, new lines green)
-- Type **`/p`** at any time to interrupt the agent — while a tool is
-  running, while waiting for a response, or at a confirm prompt. After
-  interrupting, enter your instruction and the agent re-plans; plain
-  Enter cancels the interrupt
-- **Under a Chinese IME** `/` often comes out as `、` — `、p`, `／p`
-  (fullwidth) and `。p` all work. The check is centralised in one place
-  (`input_source.is_interrupt`); it used to be duplicated in five.
-- With `--autopilot`, tool confirmations are auto-approved but **`/p` still
-  interrupts** and dangerous commands are still blocked
-- Live-listener input has no echo
+- On a Windows console or a foreground Linux terminal (including SSH with a TTY), submit `/p` to stop further tool dispatch or `/status` to see the current stage. Work already underway may continue. A model request may still finish in the background.
+- Text submitted while busy is considered at the next safe boundary. Use `/inbox` to review unsent notes, `/inbox send` to send them, or `/inbox clear` to discard them. Unsent notes are kept only for the current process.
+- If busy input is unavailable, the CLI shows a notice. You can still use `/p` at confirmation prompts. Autopilot keeps the existing dangerous-command checks.
+
+On Linux, run `bash start.sh --help` for commands or `bash start.sh --mode=B` for interactive confirmation. Submit busy input with Enter. The listener uses canonical terminal input and leaves pipes and redirected stdin alone. Set `DUMMY_NO_INTERRUPT_LISTENER=1` to disable it.
+
+## Session recovery
+
+Use `/activity` for a local summary of retained tool observations. A syntax check applies only to the recorded write. Missing observations cannot rule out external effects.
+
+Use `/pause` to persist a hold on the current session. After `/resume <id>`, use `/recovery` to inspect pending operations. Verify their effects independently before using `/resolve <attempt-id>`. This records your acknowledgement without retrying the action. Pending attempts block further model tool calls.
+
+`/continue` releases a pause and waits for a new instruction. `/cancel` ends further agent execution in this session. Use `/reset` to start another one. Neither command undoes external effects. `/p` still interrupts only the current turn. Unsent inbox notes remain in memory only.
 
 ## Project Structure
 

@@ -400,7 +400,8 @@ def test_mig4_extract_writes_event_and_evidence(tmp_path):
         assert len(evs[m["id"]]) >= 1, "每条记忆至少有 1 条证据"
         e = evs[m["id"]][0]
         assert e["event_id"] is not None
-        assert e["kind"] == "direct"          # user_said → direct
+        assert e["kind"] == "inferred"  # 拆分和改写不能仅凭来源直接确认
+        assert m["state"] == "inferred"
     # 1:N —— 两条记忆指向同一个 Event（OBJ1-3）
     eids = {evs[m["id"]][0]["event_id"] for m in mems}
     assert len(eids) == 1
@@ -465,13 +466,13 @@ def test_mig4_old_format_llm_reply_still_works(tmp_path):
 
 # ---- MIG-5: 检索带状态 / 带证据 / lifecycle 过滤（A1.6-TC-N2 / TC-N7）----
 
-def test_mig5_state_follows_source(tmp_path):
-    """A1.3 OBJ-5：state 按 source 推 —— user_said → confirmed，其它 → inferred。"""
+def test_source_alone_does_not_confirm(tmp_path):
+    """A1.3 OBJ-5：来源声明本身不能确认事实。"""
     store = make_store(tmp_path)
     s1 = store.add_memory("s1", "用户说用 Rust", "技术", 0.9, source="user_said")
     s2 = store.add_memory("s1", "模型推断的路线", "技术", 0.6, source="model_inferred")
     mems = {m["id"]: m for m in store.list_memories()}
-    assert mems[s1]["state"] == "confirmed"
+    assert mems[s1]["state"] == "inferred"
     assert mems[s2]["state"] == "inferred"
     assert mems[s1]["lifecycle"] == "active"
 
@@ -489,7 +490,7 @@ def test_mig5_candidate_carries_state_and_evidence(tmp_path):
     picked = res["sel"].picked
     assert picked, "应当召回命中"
     c = picked[0]
-    assert c.state == "confirmed"                 # 用户明说 → confirmed
+    assert c.state == "inferred"  # 手工添加片段不会自动确认
     assert c.evidence, "候选要带证据（IF-2-C2）"
     assert c.evidence[0]["event_id"] == ev
 
@@ -574,12 +575,12 @@ def test_mig52_inferred_cannot_overwrite_confirmed(tmp_path):
     """A1.3-OBJ5-1：推断不得静默覆盖确认。"""
     store = make_store(tmp_path)
     sid = store.create_session()
-    m = store.add_memory(sid, "I prefer Python", "技术", 0.9, source="user_said")
+    m = store.add_memory(sid, "I prefer Python", "技术", 0.9, source="user_said", state="confirmed")
     assert store.list_memories()[0]["state"] == "confirmed"
     # 模型推断想 replace 它
     got = store.add_memory(sid, "I prefer Rust", "技术", 0.7,
                            replace_id=m, source="model_inferred")
-    assert got == m, "拒绝时应返回原 id"
+    assert got is None, "拒绝不能返回成功的 ID"
     mem = store.list_memories()[0]
     assert mem["fact"] == "I prefer Python", "确认的事实不该被推断覆盖"
     assert mem["state"] == "confirmed"

@@ -305,6 +305,9 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
     # 只在**非 UTF-8 或有可疑字符**时加,避免每次读纯 UTF-8 都多一行噪音。
     # 目的:让模型知道自己看到的是不是原样 —— 否则它会拿乱码当"内容就长这样"
     # 继续推理(实测:把"模板"读成 ģ�� 后判定"模板里没有这一栏")。
+    # 解码统计覆盖整个文件，诊断只针对本次展示的行。
+    if bad_chars:
+        bad_chars = sum(line.count(_MOJIBAKE_MARK) for line in sel_text)
     if encoding not in ("utf-8", "utf-8-sig") or bad_chars:
         notes = [f"[编码] 按 {encoding} 解码"]
         if bad_chars:
@@ -317,4 +320,5 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
                 + " —— 这些位置的真实内容不可信,不要据此下结论;"
                   "可改用 terminal + python 以指定编码读,或用 read_image 看渲染结果")
         tail = "\n".join(notes) + "\n" + tail
-    return tail
+    from .registry import ReadReceipt
+    return ReadReceipt(tail, resolved, raw)

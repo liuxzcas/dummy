@@ -17,6 +17,8 @@
 
 ## 按时间（文件夹顺序）
 
+**Runtime 研究入口（2026-12-19）**　[现状盘点](08-runtime/R0.1-inventory.md) → [场景研究](08-runtime/R0.2-scenarios.md) → [概念与生命周期](08-runtime/R0.3-lifecycle.md) → [架构选择与验收](08-runtime/R0.4-acceptance.md) → [实时交互与执行控制](08-runtime/R0.5-interaction.md) → [R1 执行控制对照实验](08-runtime/R1-control-experiment.md) → [R2.1 总体架构](08-runtime/R2.1-runtime-architecture.md) → [R2.2 迁移与验收](08-runtime/R2.2-migration.md) → [R2.3 信息需求实验](08-runtime/R2.3-findings.md) → [真实模型对照](08-runtime/R2.3-live-report.md)。M1～M5 已接入，M5 的语义与来源覆盖仍需评估，M6 待实施。
+
 | 文件夹 | 阶段 | 时间 | 主题 | 文档数 |
 |---|---|---|---|---|
 | [`00-overview/`](#00-overview) | 总览 | — | 设计总文档、路线图、演进史、SRS / MG / MIS | 9 |
@@ -26,6 +28,7 @@
 | [`05-cross-platform/`](#05-cross-platform) | 跨平台期 | 09-17 ~ 12-09 | 输出层 / 环境探测 / terminal 超时 / 工具层超时 / 并发打断调研 | 8 |
 | [`06-multimodal/`](#06-multimodal) | 多模态期 | 11-02 | 读图 / 截图设计调研 | 1 |
 | [`07-phase4-proactive/`](#07-phase4-proactive) | **事实供给期** ★ | 11-25 ~ 12-09 | 计划与判据 / 推断检查点 / 交互模式 / 记忆注入设计与实现 / UX 与摘要设计 | 4 |
+| [`08-runtime/`](08-runtime/R0.1-inventory.md) | Runtime 研究 | 12-19 ~ | 会话恢复、任务边界、实时交互、执行控制、架构迁移与证据供给实验 | 11 |
 | [`90-research/`](#90-research) | 调研 | 跨阶段 | 记忆系统调研、记忆检索实验、**标识符子词实验**、知识图谱调研、工具结果调研、System 1 评测、输出截断调研 | 12 |
 | [`91-experiences/`](#91-experiences) | 复盘 | 跨阶段 | STAR 复盘、测试盲区诊断、验证记录 | 5 |
 | [`99-scratch/`](#99-scratch) | 草稿 | 跨阶段 | ★ NEXT-STEPS（待办入口）、体检/评估/排期依据、讨论记录 | 11 |

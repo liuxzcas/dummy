@@ -31,7 +31,10 @@ Hermes cli.py:6083
 | interrupt | agent **忙**时用户回车 | agent 检查点 → 打断 + 注入 |
 | pending   | agent **空闲**时用户回车 | 主循环 → 下一轮任务 |
 """
+import os
 import queue
+import sys
+import threading
 
 
 class InputSource:
@@ -54,21 +57,216 @@ class InputSource:
         raise NotImplementedError
 
 
+class PosixBusyReader:
+    """只在 chat 期间读取交互 TTY。复用终端行编辑和回显，不修改 termios。"""
+
+    def __init__(self, submit, echo):
+        self.submit = submit
+        self.echo = echo
+        self._gate = threading.Lock()
+        self._paused = False
+        self._fd = None
+        self._thread = None
+        self._done = threading.Event()
+
+    @staticmethod
+    def available():
+        if os.name != "posix" or sys.stdin is None:
+            return False
+        try:
+            import termios
+        except ImportError:
+            return False
+        try:
+            fd = sys.stdin.fileno()
+            return (os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp()
+                    and bool(termios.tcgetattr(fd)[3] & termios.ICANON))
+        except (OSError, ValueError, AttributeError, termios.error):
+            return False
+
+    def start(self):
+        if not self.available():
+            return False
+        # 单独打开，避免把 stdin 或继承它的进程切换成非阻塞。
+        self._fd = os.open(os.ttyname(sys.stdin.fileno()),
+                           os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        self._encoding = sys.stdin.encoding or "utf-8"
+        self._done.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="busy-tty")
+        try:
+            self._thread.start()
+        except BaseException:
+            os.close(self._fd)
+            self._fd = None
+            self._thread = None
+            raise
+        return True
+
+    def pause(self):
+        # 与实际读取互斥，返回后前台 prompt 可独占终端。
+        with self._gate:
+            self._paused = True
+
+    def resume(self):
+        with self._gate:
+            self._paused = False
+
+    def close(self):
+        self._done.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+
+    def _loop(self):
+        import select
+        try:
+            while not self._done.is_set():
+                if self._paused:
+                    self._done.wait(.02)
+                    continue
+                if not select.select([self._fd], [], [], .02)[0]:
+                    continue
+                with self._gate:
+                    if self._paused or self._done.is_set():
+                        continue
+                    if os.tcgetpgrp(self._fd) != os.getpgrp():
+                        return
+                    try:
+                        data = os.read(self._fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        return
+                    reply = self.submit(data.decode(self._encoding, "replace").strip())
+                if reply:
+                    self.echo(f"[{reply}]\n")
+        except (OSError, ValueError):
+            if not self._done.is_set():
+                self.echo("[忙时终端输入已断开，本轮不再监听]\n")
+
+
+class BusyInput:
+    """单个前台轮次的控制状态。监听线程只交付输入，不写 history 或调用模型。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.control = None
+        self._phase = ""
+        self._stopped = False
+        self._notes = []
+        self._seq = 0
+        self._held = {}
+        self._session = None
+
+    def begin(self, session):
+        with self._lock:
+            self._session = session
+            self._phase = "准备上下文"
+            self._stopped = False
+
+    def stage(self, text):
+        with self._lock:
+            self._phase = text
+
+    def submit(self, line):
+        """先限制派发，再在锁外持久化。保存失败不谎报成功。"""
+        if line.lower() in ("/pause", "/cancel") and self.control:
+            with self._lock:
+                if not self._phase:
+                    return None
+                self._stopped = True
+            try:
+                state = self.control(line.lower()[1:])
+            except Exception:
+                return "本轮已限制后续派发，控制状态保存失败，恢复前请核实。"
+            label = "暂停" if state == "paused" else "取消"
+            return f"已保存{label}决定，已限制后续派发。在途效果仍需核实。"
+        with self._lock:
+            if not self._phase:
+                return None
+            if line.lower() == "/status":
+                state = "已限制后续派发" if self._stopped else "处理中"
+                return f"当前阶段：{self._phase}，{state}，待处理补充 {len(self._notes)} 条。"
+            if is_interrupt(line):
+                self._stopped = True
+                return "收到停止请求，已限制后续派发。当前调用可能仍在进行。"
+            if line:
+                self._seq += 1
+                if line.startswith("/") or line.lower() in ("y", "n", "yes", "no"):
+                    self._held.setdefault(self._session, []).append((self._seq, line))
+                    return "未作为命令或确认执行，已暂存到 /inbox。"
+                self._notes.append((self._seq, line))
+                return ("补充已暂存，停止后用 /inbox 查看。" if self._stopped
+                        else "已收到补充，将在下一次交互前处理。")
+            return ""
+
+    def hold(self, line):
+        with self._lock:
+            self._seq += 1
+            self._held.setdefault(self._session, []).append((self._seq, line))
+
+    def stopped(self):
+        with self._lock:
+            return self._stopped
+
+    def restricted(self):
+        with self._lock:
+            return self._stopped or bool(self._notes)
+
+    def take_notes(self):
+        with self._lock:
+            if self._stopped:
+                return []
+            notes, self._notes = self._notes, []
+            return [line for _, line in notes]
+
+    def _hold_remaining(self):
+        if self._notes:
+            self._held.setdefault(self._session, []).extend(self._notes)
+        self._notes = []
+
+    def redirect(self):
+        """显式转向时隔离停止前的补充。"""
+        with self._lock:
+            self._hold_remaining()
+            self._stopped = False
+
+    def finish(self):
+        with self._lock:
+            self._hold_remaining()
+            self._phase = ""
+            self._stopped = False
+            return len(self._held.get(self._session, []))
+
+    def pending(self, session, *, remove=False):
+        with self._lock:
+            items = self._held.pop(session, []) if remove else self._held.get(session, [])
+            return [line for _, line in sorted(items)]
+
+
 class ListenerSource(InputSource):
-    """现在的实现：msvcrt 后台监听器。
+    """Windows 按键监听与 POSIX 整行读取共用的输入源。
 
     语义保持与原 _drain_interrupt 一致：只有 /p 前缀算打断。
     """
 
     def __init__(self, listener):
         self._listener = listener
+        self.busy = BusyInput()
+        listener.on_submit = self.busy.submit
 
     def take(self) -> str | None:
         return self._listener.take_line()
 
     def poll(self) -> bool:
         # consume_interrupt：只吃掉 /p 那一行，其他行原样留着
-        return self._listener.consume_interrupt()
+        return self.busy.stopped() or self._listener.consume_interrupt()
+
+    def before_dispatch(self):
+        return self.poll() or self.busy.restricted()
 
     def drain(self) -> None:
         while self._listener.take_line() is not None:

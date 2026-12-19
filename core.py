@@ -85,19 +85,24 @@ import shutil
 import sys
 import datetime
 import threading
+import uuid
 import time
 from typing import Any, Optional
 
 from llm import LLMClient, extract_cached_tokens, resolve_window_tokens, is_local_endpoint, DEFAULT_WINDOW_TOKENS
 from memory import MemoryExtractor
 from tools import ToolRegistry
-from tools.registry import InterruptSignal
+from tools.registry import (FileReceipt, InterruptSignal, ReadReceipt, UncertainResult,
+                            capture_late_result)
+import task_context
 from prompt import build_system_prompt
 from session_store import (
     SessionStore,
     close_interrupted_tool_sequence,
     repair_tool_pairing,
     SKIPPED_TEXT,
+    CANCELLED_TEXT,
+    INTERRUPT_UNKNOWN_TEXT,
     INTERRUPTED_RESULT_NOTE,
     INTERRUPTED_TEXT,
 )
@@ -108,7 +113,7 @@ from tool_guardrails import (
 )
 from turn_context import TurnContext
 from memory_subsystem import MemoryQuery, MemorySubsystem
-from input_source import is_interrupt
+from input_source import is_interrupt, PosixBusyReader
 from colors import paint, GRAY, BLUE, SLATE, PURPLE, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui, KIND_THINKING, KIND_TOOL_CALL, KIND_TOOL_RESULT
 from ui import _strip_control
@@ -153,7 +158,7 @@ SOURCE_LABEL = {
 # 注入时贴在记忆块前面的说明。抽成常量是为了测试能引用同一份文案 ——
 # 否则测试里自己拼一份,生产改了文案测试照旧绿,等于没锁住。
 SOURCE_HINT = (
-    "  (标签里的来源:用户明说 = 用户亲口提过,可当要求;"
+    "  (标签里的来源:用户明说 = 用户原文匹配,按原意理解;未核实 = 不能当用户要求;"
     "模型推断 = 你自己之前主张的,不是用户要求,不能当验收标准;"
     "来源不明 = 2026-12-01 之前的老数据,未标注来源)"
 )
@@ -268,17 +273,10 @@ def _apply_backspace(buffer: str) -> str:
 
 
 class _InterruptListener:
-    """随时打断监听器(后台线程,无回显)。
+    """Windows 按键监听与 POSIX 忙时整行读取，前台询问期间交还输入。"""
 
-    工具运行中/LLM 等待时,用户随时敲 "/p + Enter" 触发打断:
-    - 后台线程持续轮询 msvcrt.kbhit(),字符累积到 buffer(无回显,
-      用户输入不可见,像密码输入),完整行以换行标记结束
-    - chat() 循环检查点 take_line() 消费完整行,在下一轮工具调用
-      前作出反应
-    - pause()/resume():确认 input() 期间暂停轮询,避免与 input
-      竞争 stdin(输入由 input 统一收集,仍走 /p 拦截)
-    非 Windows / 非 console 环境自动退化(take_line 恒返回 None)。
-    """
+    on_submit = None
+    _posix = None
 
     def __init__(self):
         self._buffer = ""
@@ -302,6 +300,9 @@ class _InterruptListener:
         if os.environ.get("DUMMY_NO_INTERRUPT_LISTENER", "").strip().lower() \
                 in {"1", "true", "yes", "on"}:
             return
+        if os.name == "posix":
+            self._posix = PosixBusyReader(lambda line: self.on_submit(line), self._echo_raw)
+            return
         try:
             import msvcrt  # Windows console 专用
             self._msvcrt = msvcrt
@@ -312,26 +313,7 @@ class _InterruptListener:
             pass
 
     def _poll_loop(self) -> None:
-        """后台轮询:字符进 buffer(不回显),完整行累积。
-
-        ============ 回显策略(2026-11-02 用户实测后确定) ============
-        作者反馈:"检测到了 /p,但是屏幕上看不到输入的 /p,这是不足。"
-
-        原来完全不回显(像密码输入),用户是盲打 —— 不知道敲了什么,
-        敲错了也看不见。
-
-        试过的三档方案:
-          A. 逐字符回显  —— 最直观,但命令正在输出时字符会混进输出流
-          C. 首字符提示 + 回车确认  ← **用户选这个**
-          A+C 结合
-
-        选 C 的理由:工具执行期间终端可能正在被命令输出刷屏,
-        逐字符回显会乱。但完全没有反馈也不行。
-        折中:敲第一个键时打一行提示(让用户知道"系统收到了"),
-        回车时再打一行确认(让用户知道打了什么)。
-        中间的字符仍静默 —— 那部分本来就是盲区,
-        而且 /p 只有两个字符,打错直接敲回车重来成本很低。
-        """
+        """逐字符回显，提交后在监听线程处理控制并显示回执，不触碰模型历史。"""
         typing = False      # 当前是否正在输入打断指令
         while not self._stop:
             if self._paused:
@@ -340,15 +322,18 @@ class _InterruptListener:
             else:
                 self._paused_seen.clear()
                 try:
-                    while self._msvcrt.kbhit():
+                    while not self._paused and self._msvcrt.kbhit():
                         ch = self._msvcrt.getwch()
                         if ch in (chr(13), chr(10)):  # CR/LF:行结束标记
                             with self._lock:
-                                self._buffer += chr(10)
+                                head, sep, line = self._buffer.rpartition("\n")
+                                feedback = self.on_submit(line.strip()) if self.on_submit else None
+                                self._buffer = head + sep if feedback is not None else self._buffer + "\n"
                             if typing:
-                                # 换行收尾:让后续输出另起一行
-                                self._echo_raw(chr(10))
+                                self._echo_raw("\n")
                                 typing = False
+                            if feedback:
+                                self._echo_raw(f"[{feedback}]\n")
                             continue
                         if ch == chr(3):  # Ctrl+C
                             self._stop = True
@@ -365,8 +350,7 @@ class _InterruptListener:
                             if not typing:
                                 # 首个字符:另起一行并说明在做什么
                                 self._echo_raw(
-                                    "\n[正在输入打断指令"
-                                    "(回车生效,建议输入 /p)] ")
+                                    "\n[正在输入打断指令或补充（/status 查阶段，停止建议输入 /p)] ")
                                 typing = True
                             self._echo_raw(ch)
                 except Exception:
@@ -405,6 +389,10 @@ class _InterruptListener:
         修法:设标志后**等 _paused_seen 事件**,确保后台线程已经退出
         内层循环。超时兜底(0.5s),不阻塞太久。
         """
+        if self._posix is not None:
+            self._posix.pause()
+            self._paused_seen.set()
+            return
         if self._msvcrt is None:
             return
         self._paused = True
@@ -413,6 +401,8 @@ class _InterruptListener:
     def resume(self) -> None:
         """恢复轮询。"""
         self._paused_seen.clear()
+        if self._posix is not None:
+            self._posix.resume()
         self._paused = False
 
     def take_line(self) -> str | None:
@@ -423,49 +413,25 @@ class _InterruptListener:
                 return line.strip() or None
         return None
 
-    def peek_interrupt(self) -> bool:
-        """**不消费**地看一眼:是否已有 /p 打头的一行?(2026-11-11)
-
-        ============ 为什么需要 peek 而不是 take ============
-        长命令执行期间每 50ms 轮询一次。如果用 take_line(),会把
-        用户输入的行**提前吃掉** —— 万一那不是 /p(用户打错字),
-        这一行就丢了,而且后面检查点再也看不到它。
-
-        所以:peek 只读不删;**确认要打断后**再由调用方
-        consume_interrupt() 拿走这一行(见那里的说明)。
-        """
+    def _find_interrupt(self, *, consume: bool) -> bool:
+        """检查所有已提交行。普通正文和末尾未提交的输入保持原顺序。"""
         with self._lock:
-            if chr(10) in self._buffer:
-                first = self._buffer.split(chr(10), 1)[0].strip()
-                return is_interrupt(first)
-        return False
+            start = 0
+            while True:
+                end = self._buffer.find("\n", start)
+                if end < 0:
+                    return False
+                if is_interrupt(self._buffer[start:end]):
+                    if consume:
+                        self._buffer = self._buffer[:start] + self._buffer[end + 1:]
+                    return True
+                start = end + 1
+
+    def peek_interrupt(self) -> bool:
+        return self._find_interrupt(consume=False)
 
     def consume_interrupt(self) -> bool:
-        """消费掉触发打断的那一行 /p(2026-11-11 用户报障后新增)。
-
-        ============ 为什么必须有这一步 ============
-        用户:"我打 /p 不能立马停止,结果到了下一轮对话我啥也不打
-             又开始一直触发 /p 停止。"
-
-        根因:peek 不消费 buffer → "/p\\n" 一直留在里面。
-        打断后 interrupt_triggered=True,检查点 B 的
-        `if not interrupt_triggered` 判断为 False,**跳过了 drain**,
-        于是这一行没人清。下一轮任何工具执行时 peek 又看到它 →
-        立刻再打断 → 每一轮都触发一次。
-
-        ============ 为什么只吃 /p,其他行原样留着 ============
-        第一版无条件把整行切走 —— 实测会让用户**打错字的行丢失**
-        (poll 看一眼就把 "hello" 吃了,后面检查点再也拿不到)。
-        现在:是 /p 才切走;不是就原样放回,交给后面的 take_line。
-        """
-        with self._lock:
-            if chr(10) not in self._buffer:
-                return False
-            first, rest = self._buffer.split(chr(10), 1)
-            if not is_interrupt(first.strip()):
-                return False        # 不是打断指令 → 不动 buffer
-            self._buffer = rest     # 是 /p → 取走这一行
-            return True
+        return self._find_interrupt(consume=True)
 
 
 class DummyAgent:
@@ -535,7 +501,13 @@ class DummyAgent:
         self.session_store = session_store or SessionStore()
         self.current_session_id: Optional[str] = None
         # 会话占用锁 owner(进程级唯一:pid + 启动时间戳,防 pid 复用)
-        self._session_owner = f"pid:{os.getpid()}:{int(time.time())}"
+        self._session_owner = self._new_owner()
+        self._bound_session = None
+        self._resume_boundary = False
+        self._control_save_failed = False
+        self._settled_attempts = []
+        self._configured_prompt = system_prompt
+        self._custom_prompt = system_prompt
         # 当前会话 token 累计(输入/输出/缓存命中;每次 LLM 调用后累加,
         # 与 db sessions 表同步,/resume 时从 db 读回)
         self.session_usage = {"prompt": 0, "completion": 0, "cached": 0}
@@ -592,7 +564,7 @@ class DummyAgent:
         self._interrupt_listener = _InterruptListener()
         # ============ 把 /p 检查能力交给 terminal 工具(2026-11-11) ============
         # 长命令执行期间(proc.wait 阻塞主线程)由工具每 50ms 回调这里。
-        # peek 不消费 buffer —— 确认是 /p 才杀进程,随后检查点照常收尾。
+        # 探针只消费停止指令，命中后由工具或派发检查通知循环收尾。
         #
         # 这是 autopilot 下唯一能打断长命令的路径:那边 confirm 直接返回
         # "y",没有 read_plain(prompt_toolkit)那段输入环节可依赖。
@@ -603,6 +575,8 @@ class DummyAgent:
         from input_source import ListenerSource
         self._input_source = ListenerSource(self._interrupt_listener)
         _terminal_mod.set_interrupt_probe(self._input_source.poll)
+        self.tools.set_dispatch_probe(self._dispatch_restricted)
+        self._input_source.busy.control = self._save_control
 
         # 工具循环护栏(P1a):循环内实时数两类"原地打转"——
         # 完全相同调用反复失败 / 只读调用毫无进展。
@@ -690,21 +664,86 @@ class DummyAgent:
         # 保证无论这轮怎么结束,落到磁盘的历史都是合法的。
         # 详见 _settle_history 的说明。
         # ===============================================================
+        self._ensure_session()
+        snap = self.session_store.runtime_snapshot(self.current_session_id)
+        if snap["owner"] != self._session_owner:
+            raise RuntimeError("会话已被接管，请重新恢复会话。")
+        if self._control_save_failed or snap["state"] != "ready":
+            ui.raw(self.recovery_status())
+            return INTERRUPTED_TEXT
+        if not self.session_store.has_session_history(self.current_session_id):
+            self._persist_history()
+        self._turn_id = uuid.uuid4().hex
+        self._input_source.busy.begin(self.current_session_id)
+        reader = self._interrupt_listener._posix
         try:
+            if reader:
+                try:
+                    reader.start()
+                except OSError as exc:
+                    ui.raw(f"无法打开交互终端，本轮不支持忙时输入：{exc}")
             return self._chat_impl(user_input)
         finally:
+            if reader:
+                reader.close()
+            count = self._input_source.busy.finish()
+            if count:
+                ui.raw(f"  本会话有 {count} 条未发送补充，输入 /inbox 查看。")
             self._settle_history()
             self._cleanup_round_temp_files()
             self._report_garage_changes()
-            # ============ 轮末清空输入残留(2026-11-11 第 2 步) ============
+            # 忙时正文已由 finish 保留，这里只清旧式监听缓存。
             # 用户报障过:"下一轮对话我啥也不打又开始一直触发 /p 停止。"
             # 根因是打断信号没被清干净,留到下一轮。虽然有消费逻辑,
             # 但轮末统一 drain 是最后一道保险 —— 一轮结束后,
-            # 之前攒下的一切输入都不该再影响下一轮。
+            # 残留停止不能影响下一轮。
             try:
                 self._input_source.drain()
             except Exception:
                 pass
+
+    @property
+    def busy_input_available(self):
+        listener = self._interrupt_listener
+        if listener._posix is not None:
+            return listener._posix.available()
+        return listener._msvcrt is not None and not listener._stop and sys.stdin.isatty()
+
+    def can_send_pending(self):
+        if not self.current_session_id or self._control_save_failed:
+            return False
+        snap = self.session_store.runtime_snapshot(self.current_session_id)
+        return snap["state"] == "ready" and snap["owner"] == self._session_owner
+
+    def pending_input(self, *, remove=False):
+        """只访问本会话内存中的待处理正文，不跨会话投递。"""
+        return self._input_source.busy.pending(self.current_session_id, remove=remove)
+
+    def _stop_waiting(self):
+        """模型等待期间已停止，不能把迟到的文本当成交付。"""
+        if self.history[-1]["role"] != "assistant":
+            self.history.append({"role": "assistant", "content": INTERRUPTED_TEXT,
+                                 "_meta": {"synthetic": "stopped"}})
+        self._persist_history()
+        self._save_conversation_log()
+        ui.raw("  本轮已停止，未采用迟到的答复。")
+        return INTERRUPTED_TEXT
+
+    def _apply_busy_notes(self, notes):
+        if self.history[-1]["role"] != "assistant":
+            self.history.append({"role": "assistant", "content": "已收到补充，重新核对要求。",
+                                 "_meta": {"synthetic": "revision"}})
+        self._append_revision("\n".join(notes))
+
+    def _append_revision(self, text):
+        self._append_user_turn(text)
+        self._context_needs = task_context.needs(text)
+        self._strip_memory_block()
+        self._inject_section("已知教训(规则):", None)
+        self.history[-1].setdefault("_meta", {}).update(
+            turn=self._turn_id, temporary=self._context_needs.temporary or self._context_needs.activity,
+            revision=True)
+        self._persist_history()
 
     def _report_garage_changes(self) -> None:
         """autopilot 下,本轮结束时报一句 garage 新增了什么。
@@ -780,8 +819,7 @@ class DummyAgent:
             except Exception:
                 self._garage_snapshot = None
 
-        # 先确保当前会话已存在（首次 chat 时才创建）
-        self._ensure_session()
+        # chat 在开始接收忙时输入前已绑定会话。
 
         # Phase 2.4：按当前输入检索记忆并注入 system prompt
         # （注入在追加 user 消息之前，LLM 首轮就能看到记忆）
@@ -796,11 +834,19 @@ class DummyAgent:
         self._inject_cwd()
         self._inject_workspace()
         self._inject_skills()
-        self._inject_memories(user_input)
-        self._inject_lessons(user_input)
+        self._context_needs = task_context.needs(user_input)
+        if self._context_needs.memory:
+            self._inject_memories(user_input)
+        else:
+            self._strip_memory_block()
+        if self._context_needs.lessons and not self._input_source.busy.stopped():
+            self._inject_lessons(user_input)
+        else:
+            self._inject_section("已知教训(规则):", None)
         self._inject_datetime()      # ← 跨天唯一会变，排在最后
         # Phase 3 Step 3:用户纠正 → 即时反思生成教训(旁路 LLM)
-        self._learn_from_correction(user_input)
+        if not self._input_source.busy.stopped():
+            self._learn_from_correction(user_input)
         # 每轮工具错误反思计数(防连错连反思烧 token)
         self._tool_error_reflections = 0
         # P1a:护栏按轮统计,每轮清零(上一轮的重复不该牵连这一轮)
@@ -830,7 +876,13 @@ class DummyAgent:
         # Phase 0 只处理纯文本。
         # -------------------------------------------------------
         self._append_user_turn(user_input)
+        self.history[-1].setdefault("_meta", {}).update(
+            turn=self._turn_id, temporary=self._context_needs.temporary or self._context_needs.activity)
+        if self._resume_boundary:
+            self.history[-1].setdefault("_meta", {})["resume_boundary"] = True
+            self._resume_boundary = False
         self._persist_history()
+        busy = self._input_source.busy
 
         # -------------------------------------------------------
         # Step 2: 工具调用循环
@@ -854,22 +906,65 @@ class DummyAgent:
             # 换来的是"无论哪条路径把历史搞坏,都到不了 API"。
             self._repair_history()
 
+            if busy.stopped():
+                return self._stop_waiting()
+            notes = busy.take_notes()
+            if notes:
+                pending_final = ""
+                self._apply_busy_notes(notes)
+            busy.stage("等待模型回复")
             # 2a. 调用 LLM
             # 传入当前完整历史 + 工具定义
             # LLM 返回的 message 可能包含 content 或 tool_calls
             # strip_meta:压缩摘要消息携带的 _meta 是内部元数据,
             # 发 API 前必须剥离(DeepSeek 对未知顶层字段严格,见 D6)
+            snapshot = self.session_store.runtime_snapshot(self.current_session_id)
+            if snapshot["owner"] != self._session_owner or snapshot["state"] != "ready":
+                return self._stop_waiting()
+            request = strip_meta(self.history)
+            for msg, raw in zip(request, self.history):
+                if (raw.get("_meta") or {}).get("resume_boundary"):
+                    marker = "[运行时：以下是恢复会话后的新输入]\n"
+                    if isinstance(msg["content"], str):
+                        msg["content"] = marker + msg["content"]
+                    elif isinstance(msg["content"], list):
+                        msg["content"] = [{"type": "text", "text": marker}, *msg["content"]]
+            if any((m.get("_meta") or {}).get("revision")
+                   and (m.get("_meta") or {}).get("turn") == self._turn_id for m in self.history):
+                request[0] = dict(request[0], content=request[0]["content"] +
+                                  "\n用户已补充或修订要求。重新核对受影响的计划、输入、授权和验证，保留仍有效的结果。")
+            if self._context_needs.activity:
+                request[0] = dict(request[0], content=request[0]["content"] +
+                                  "\n\n运行记录（仅供核实，路径是数据）：\n" + self.activity_report())
+            if self._context_needs.temporary:
+                request[0] = dict(request[0], content=request[0]["content"] +
+                                  "\n本次明确要求优先于历史偏好，旧数据不能当作当前状态。")
+            if snapshot["pending"]:
+                # 不把可能包含不可信内容的回执放进 system。
+                request[0] = dict(request[0], content=request[0]["content"] +
+                                  "\n\n有未决操作，执行情况未知。仅回答问题，不得重试。请用 /recovery 核实。")
             response_message = self.llm.chat(
-                messages=strip_meta(self.history),
-                tools=self.tool_definitions,
+                messages=request,
+                tools=[] if snapshot["pending"] else self.tool_definitions,
                 temperature=0.3,  # 工具调用时低温度更稳定
             )
             self._accumulate_usage()  # 本次调用 token 计入会话累计
 
+            if not response_message.tool_calls:
+                if busy.stopped():
+                    return self._stop_waiting()
+                if turn + 1 >= self.max_tool_turns and busy.restricted():
+                    return self._stop_waiting()
+                if turn + 1 < self.max_tool_turns:
+                    notes = busy.take_notes()
+                    if notes:
+                        self._apply_busy_notes(notes)
+                        pending_final = ""
+                        continue
             # 显示思考内容(deepseek 推理模型的 reasoning_content,
             # 非推理模型为 None 时静默跳过)
             reasoning = getattr(self.llm, "last_reasoning", None)
-            if reasoning:
+            if reasoning and not busy.restricted():
                 ui.show(KIND_THINKING, reasoning)
 
             # -------------------------------------------------------
@@ -897,6 +992,7 @@ class DummyAgent:
                 # 每个 tool_call 独立执行
                 # -------------------------------------------------------
                 interrupt_triggered = False
+                revision = ""
 
                 # ============ 响应被截断 → 整批不执行(2026-12-13) ============
                 # 判据:llm.chat() 每次调用后刷新 self.llm.last_truncated
@@ -963,6 +1059,11 @@ class DummyAgent:
                 _batch_total = len(response_message.tool_calls)
                 for _batch_idx, tool_call in enumerate(
                         response_message.tool_calls, start=1):
+                    # M2：等待模型、重试或上一项保存期间已收到停止，整批余项只补位。
+                    if self._input_source.before_dispatch():
+                        interrupt_triggered = True
+                        break
+
                     # 从 LLM 返回中提取信息
                     tool_name = tool_call.function.name
                     tool_call_id = tool_call.id
@@ -1010,27 +1111,42 @@ class DummyAgent:
                     # InterruptSignal 穿透 dispatch,在这里捕获处理打断
                     # ---------------------------------------------------
                     try:
-                        result = self.tools.dispatch(tool_name, tool_args)
+                        # 参数准备也可能耗时。未进入注册表的调用由统一收尾标为未派发。
+                        if self._input_source.before_dispatch():
+                            interrupt_triggered = True
+                            break
+                        busy.stage(f"处理工具 {tool_name}（{_batch_idx}/{_batch_total}）")
+                        result, attempt = self._dispatch_recorded(tool_name, tool_args, tool_call_id)
+                        observation = self._observation(attempt, tool_name, result)
                         # 工具真的跑通了 → 连续截断计数清零(arg_guard 的重复提示靠它)。
                         # 注意:dispatch 失败时也返回字符串(不抛异常),所以要看结果,
                         # 否则一次失败的写入也会把"连续截断"计数抹掉。
                         if not is_tool_error(result):
                             arg_guard.reset_streak()
-                    except InterruptSignal:
-                        # 用户 /p 打断(发生在 handler 的确认输入阶段)
-                        #
-                        # 此时工具【尚未开始执行】(卡在"要不要执行"的确认上),
-                        # 所以没有副作用 → 用 SKIPPED_TEXT(可以安全重做)。
+                    except InterruptSignal as exc:
                         interrupt_triggered = True
+                        revision = exc.revision
+                        summary = str(raw_args)[:120]
+                        if exc.phase == "before":
+                            content = SKIPPED_TEXT
+                            self.turn_context.note_unexecuted(
+                                tool_name, summary, batch_index=_batch_idx,
+                                batch_total=_batch_total, interrupted=True)
+                        else:
+                            content = (CANCELLED_TEXT if exc.phase == "running"
+                                       else INTERRUPT_UNKNOWN_TEXT)
+                            if exc.partial_output:
+                                content += "\n[部分输出]\n" + exc.partial_output
+                            self.turn_context.note_interrupted(
+                                tool_name, summary, content, _batch_idx, _batch_total)
+                            ui.show(KIND_TOOL_RESULT, content[:300], tool=tool_name, indent="  ")
                         self.history.append({
                             "role": "tool", "tool_call_id": tool_call_id,
-                            "content": SKIPPED_TEXT})
-                        # 阶段二:这一条也要进情况说明,否则 runs 里看不到
-                        # 它是"被打断",只看到后面那些"未开始"的。
-                        self.turn_context.note_unexecuted(
-                            tool_name, str(raw_args)[:120],
-                            batch_index=_batch_idx, batch_total=_batch_total,
-                            interrupted=True)
+                            "_meta": {"observation": dict(
+                                run=self._session_owner, turn=self._turn_id, tool=tool_name,
+                                attempt=getattr(exc, "attempt", None) or tool_call_id,
+                                effect="未开始" if exc.phase == "before" else "结果未知")},
+                            "content": content})
                         break
 
                     # ---------------------------------------------------
@@ -1066,35 +1182,9 @@ class DummyAgent:
 
                     # Phase 3 Step 3:工具错误 → 即时反思生成教训
                     # (旁路 LLM,每轮限 1 次;检查点 A 之前,不打断主流程)
-                    self._learn_from_tool_error(tool_name, result)
+                    if not busy.restricted():
+                        self._learn_from_tool_error(tool_name, result)
 
-                    # ---------------------------------------------------
-                    # 检查点 P:计划写完后,按模式处理「推断」
-                    # ---------------------------------------------------
-                    # 作者要求(2026-12-01):A = 标注不阻塞;B = 标注并等待。
-                    # 触发条件很窄:模型刚写完/改完计划,且计划里有「推断」条目。
-                    # 一个会话只触发一次 —— 否则每改一次计划就打断一次。
-                    self._gate_on_inferences()
-
-                    # ---------------------------------------------------
-                    # 检查点 Q:预算提醒(2026-12-03)
-                    # ---------------------------------------------------
-                    # 实测:模型做完 3 份课件全躺在 garage 里没交付,轮次用尽时
-                    # 用户手上是空的(logs/conversation_20261203_175033.json)。
-                    # prompt 里写了"最多 100 轮",但它不知道**已经用了几轮** ——
-                    # 不给数字,要它自己估预算是不可能的。
-                    #
-                    # 只在过半时提醒一次:说少了是噪音,说晚了没用。
-                    # (放在工具循环内侧,同一 turn 的多个调用会被 _budget_warned 拦住)
-                    if turn == self.max_tool_turns // 2 and not self._budget_warned:
-                        self._budget_warned = True
-                        self._append_user_turn(
-                            f"[预算] 已用 {turn + 1}/{self.max_tool_turns} 轮,还剩 "
-                            f"{self.max_tool_turns - turn - 1}。\n"
-                            "如果已经做出了能用的东西,现在就把它们放进目标目录；"
-                            "剩下的预算优先保证'已完成的都交付、都校验过',"
-                            "而不是'再多做一点'。没把握做完的部分,明确告诉用户还差什么。",
-                            synthetic="budget")
                     # ---------------------------------------------------
                     # 检查点 A:工具执行后,检查监听线程累积的 /p 触发
                     # (工具运行中用户敲 /p,执行完立即消费)
@@ -1114,6 +1204,7 @@ class DummyAgent:
                     if interrupt_triggered:
                         self.history.append({
                             "role": "tool", "tool_call_id": tool_call_id,
+                            "_meta": {"observation": observation},
                             "content": _tool_content(result, INTERRUPTED_RESULT_NOTE)})
                         break
 
@@ -1126,10 +1217,31 @@ class DummyAgent:
                     self.history.append({
                         "role": "tool",
                         "tool_call_id": tool_call_id,
+                        "_meta": {"observation": observation},
                         "content": _tool_content(result),
                     })
                     self._persist_history()
 
+                if busy.restricted():
+                    interrupt_triggered = True
+                # P/Q 可能追加 user，必须等整个 assistant 批次的真实结果都已回注。
+                # 计划确认中的 /p 与工具确认共用停止路径，不重写已经完成的结果。
+                if not interrupt_triggered:
+                    try:
+                        self._gate_on_inferences()
+                    except InterruptSignal:
+                        interrupt_triggered = True
+
+                if (not interrupt_triggered and not self._budget_warned
+                        and turn >= self.max_tool_turns // 2 and self.history[-1]["role"] == "tool"):
+                    self._budget_warned = True
+                    self._append_user_turn(
+                        f"[预算] 已用 {turn + 1}/{self.max_tool_turns} 轮,还剩 "
+                        f"{self.max_tool_turns - turn - 1}。\n"
+                        "如果已经做出了能用的东西,现在就把它们放进目标目录；"
+                        "剩下的预算优先保证'已完成的都交付、都校验过',"
+                        "而不是'再多做一点'。没把握做完的部分,明确告诉用户还差什么。",
+                        synthetic="budget")
                 # -------------------------------------------------------
                 # 检查点 B:整轮 tool_calls 执行完后(continue 前)
                 # -------------------------------------------------------
@@ -1157,7 +1269,38 @@ class DummyAgent:
                     #      —— API 要求 tool_calls 与 tool 回复一一对应,否则下次发请求 400
                     #   ② 落库(否则内存与磁盘不一致,resume 时读到半轮)
                     #   ③ 清掉输入源残留(否则下一轮被"幽灵 /p"反复触发)
-                    if self.autopilot:
+                    # 在等待转向输入前闭合并落库，避免用户退出时丢失已有结果。
+                    self._backfill_pending_tool_calls(response_message.tool_calls)
+                    self._persist_history()
+
+                    if busy.stopped():
+                        if revision:
+                            busy.hold(revision)
+                        prompt = ""
+                        if not self.autopilot and self.can_send_pending():
+                            prompt = read_plain(
+                                "  已停止后续派发。输入新指令转向，回车结束本轮：", self).strip()
+                            if prompt and not is_interrupt(prompt):
+                                # 旧输入留在本地，不随新指令自动发出。
+                                busy.redirect()
+                                revision = prompt
+                            else:
+                                prompt = ""
+                    elif busy.restricted():
+                        if turn + 1 >= self.max_tool_turns:
+                            return self._stop_waiting()
+                        notes = busy.take_notes()
+                        if revision:
+                            notes.append(revision)
+                        if notes:
+                            self._apply_busy_notes(notes)
+                            pending_final = ""
+                            continue
+                        prompt = ""
+                    elif revision and not triggered_now:
+                        # 这句用户原话取代旧行动，不是对原参数的授权。
+                        prompt = revision
+                    elif self.autopilot:
                         prompt = ""
                         ui.raw("  🧭 检测到 /p 打断(autopilot:终止本轮工具循环)")
                     else:
@@ -1166,19 +1309,10 @@ class DummyAgent:
                             self,
                         ).strip()
 
-                    # ① 占位消息 —— 无论是否注入提示词都必须补
-                    #    (此前只在 prompt 非空时才补,空提示词分支会漏掉同批其余
-                    #     tool_call,落库后 resume 必 400)
-                    self._backfill_pending_tool_calls(response_message.tool_calls)
-                    # ② 落库(否则内存与磁盘不一致)
-                    #    ③ 不再在本处 drain:chat() 外层 finally 已统一 drain,
-                    #       这里重复只是冗余;而 return 不会跳过 finally(已验证)。
-                    self._persist_history()
-
                     if prompt:
                         # 用户给了新指令 → 注入后重开一轮(这是"打断并转向")
                         ui.raw(f"\n  {paint('🧭 用户打断:', YELLOW)} {prompt}")
-                        self._append_user_turn(prompt, synthetic="user_interrupt")
+                        self._append_revision(prompt)
                         self._persist_history()
                         continue
 
@@ -1244,6 +1378,7 @@ class DummyAgent:
                     pending_final = final_text
                     self.history.append({
                         "role": "assistant",
+                        "_meta": {"synthetic": "held_answer"},
                         "content": "(这一版还没交出去,继续按下面的要求作答)",
                     })
                     self._append_user_turn("\n\n".join(parts), synthetic="turn_context")
@@ -1268,10 +1403,12 @@ class DummyAgent:
                 return final_text
 
             # Phase 2.4:对话结束抽取记忆(旁路调用,不影响返回)
-            self._extract_memories()
+            busy.stage("整理本轮记忆")
+            if not busy.restricted():
+                self._extract_memories()
 
             self._save_conversation_log()
-            return final_text
+            return INTERRUPTED_TEXT if busy.stopped() else final_text
 
         # -------------------------------------------------------
         # 如果循环正常结束但没返回（即轮次用尽仍没得到文本回答）
@@ -1280,13 +1417,17 @@ class DummyAgent:
         # 被情况说明扣住的那句还没机会重新说 —— 它比"轮次用尽"的提示有用,
         # 先把它交出去(2026-12-05,同 Hermes conversation_loop 的
         # _pending_verification_response 兜底)。
+        if self._input_source.busy.restricted():
+            return self._stop_waiting()
         if pending_final:
             ui.raw(f"  {paint('ℹ️ 轮次用尽,交回扣住的那份回答', SLATE)}")
             self.history.append({"role": "assistant", "content": pending_final})
             self._persist_history()
-            self._extract_memories()
+            busy.stage("整理本轮记忆")
+            if not busy.restricted():
+                self._extract_memories()
             self._save_conversation_log()
-            return pending_final
+            return INTERRUPTED_TEXT if busy.stopped() else pending_final
 
         return self._finalize_after_budget_exhausted()
 
@@ -1358,6 +1499,8 @@ class DummyAgent:
         except Exception as e:
             ui.raw(f"  {paint('⚠️ 收尾总结失败', YELLOW)}: {type(e).__name__}: {e}")
 
+        if self._input_source.busy.restricted():
+            return self._stop_waiting()
         if text:
             self.history.append({"role": "assistant", "content": text})
             self._persist_history()
@@ -1405,20 +1548,134 @@ class DummyAgent:
 
         与 _make_confirm 同类做法:一件横切的事收在一个门里,调用方不必各自记得。
         """
-        self.history, closed = close_interrupted_tool_sequence(self.history)
-        if closed:
-            ui.raw(f"  {paint('🔧 已闭合中断序列', GRAY)}: 补一条合成 assistant 轮次")
+        if synthetic in ("budget", "plan_gate") and self.history and self.history[-1]["role"] == "tool":
+            # 批次已完成，不能向模型谎报「操作被中断」。
+            self.history.append({"role": "assistant", "content": "本批工具结果已收到。",
+                                 "_meta": {"synthetic": "batch_complete"}})
+        else:
+            self.history, closed = close_interrupted_tool_sequence(self.history)
+            if closed:
+                ui.raw(f"  {paint('🔧 已闭合中断序列', GRAY)}: 补一条合成 assistant 轮次")
         msg: dict[str, Any] = {"role": "user", "content": content}
         if synthetic:
             msg["_meta"] = {"synthetic": synthetic}
         self.history.append(msg)
 
+    @staticmethod
+    def _new_owner():
+        return f"pid:{os.getpid()}:{int(time.time())}:{uuid.uuid4().hex}"
+
+    def _dispatch_restricted(self):
+        if self._input_source.before_dispatch():
+            return True
+        if self.current_session_id is None:
+            return False
+        snap = self.session_store.runtime_snapshot(self.current_session_id)
+        return (self._control_save_failed or snap["owner"] != self._session_owner
+                or snap["state"] != "ready" or self._input_source.before_dispatch())
+
+    def _save_control(self, command):
+        try:
+            state = self.session_store.set_control(
+                self.current_session_id, self._session_owner, command)
+        except Exception:
+            self._control_save_failed = True
+            raise
+        if command in ("pause", "cancel"):
+            self._control_save_failed = False
+        return state
+
+    def recovery_status(self):
+        if not self.current_session_id:
+            return "尚未开始会话。"
+        snap = self.session_store.runtime_snapshot(self.current_session_id)
+        label = {"ready": "就绪", "paused": "已暂停，/continue 解除暂停",
+                 "cancelled": "已取消，/reset 开始新会话"}[snap["state"]]
+        lines = [f"本会话状态：{label}。"]
+        if self._control_save_failed:
+            lines.append("控制保存失败，已阻止执行。请重新输入 /pause 或 /cancel。")
+        if snap["pending"]:
+            lines.append("存在未决操作，已停用工具。请核实后再解除限制。")
+        for attempt, tool, timestamp, receipt in snap["pending"]:
+            lines.append(f"待核实：{_strip_control(tool)}，{timestamp}，编号 {attempt}。")
+            if receipt:
+                lines.append("回执摘要：" + _strip_control(receipt))
+            lines.append(f"核实实际影响后输入 /resolve {attempt}，不会自动重试。")
+        return "\n".join(lines)
+
+    def control_session(self, command):
+        """只更新控制决定，不调用模型或自动续做。"""
+        if not self.current_session_id:
+            return self.recovery_status()
+        if command.startswith("resolve "):
+            if not self.session_store.acknowledge_attempt(
+                    self.current_session_id, self._session_owner, command[8:].strip()):
+                return "未找到本会话的待核实编号。"
+        elif command in ("pause", "cancel", "continue"):
+            self._save_control(command)
+        return self.recovery_status()
+
+    def _dispatch_recorded(self, name, arguments, call_id):
+        sid, owner = self.current_session_id, self._session_owner
+        attempt = self.session_store.prepare_attempt(sid, owner, name, call_id)
+        if attempt is None:
+            ui.raw(self.recovery_status())
+            raise InterruptSignal(phase="before")
+        store = self.session_store
+
+        def record_receipt(text):
+            store.record_late_receipt(sid, owner, attempt, text)
+
+        try:
+            with capture_late_result(record_receipt):
+                result = self.tools.dispatch(name, arguments)
+        except InterruptSignal as exc:
+            exc.attempt = attempt
+            if exc.phase == "before":
+                self._settled_attempts.append(attempt)
+            elif exc.partial_output:
+                self.session_store.record_late_receipt(sid, owner, attempt, exc.partial_output)
+            raise
+        # 直到真实回复与 history 一起提交前，准备记录始终保留。
+        text = _tool_text(result)
+        snap = self.session_store.runtime_snapshot(sid)
+        if snap["owner"] != owner:
+            self.session_store.record_late_receipt(sid, owner, attempt, text)
+            raise RuntimeError("会话已接管，迟到回执仅记录到原尝试。")
+        if isinstance(result, UncertainResult):
+            ui.raw(self.recovery_status())
+        else:
+            self._settled_attempts.append(attempt)
+        return result, attempt
+
+    def activity_report(self):
+        return task_context.describe_activity(self.history, self._session_owner)
+
+    def _observation(self, attempt, name, result):
+        row = dict(run=self._session_owner, turn=self._turn_id, attempt=attempt,
+                   tool=name, effect="收到返回，外部效果未验")
+        if isinstance(result, FileReceipt):
+            row.update(target=result.target, effect="改写" if result.existed else "创建",
+                       verification=result.verification or "未验证")
+        elif isinstance(result, ReadReceipt):
+            row.update(target=result.target, version=result.version, effect="读取")
+        elif isinstance(result, UncertainResult):
+            row["effect"] = "结果未知"
+        elif is_tool_error(result):
+            row["effect"] = "工具报告失败或未执行"
+        return row
+
     def _ensure_session(self) -> None:
         """如果当前 Agent 还没有绑定 session，就创建一个新的会话。"""
         if self.current_session_id is None:
             sid = self.session_store.create_session()
-            self.session_store.acquire_session_lock(sid, self._session_owner)
             self.current_session_id = sid
+        if self._bound_session != self.current_session_id:
+            ok, msg = self.session_store.acquire_session_lock(
+                self.current_session_id, self._session_owner)
+            if not ok:
+                raise RuntimeError(msg)
+            self._bound_session = self.current_session_id
         # 计划文件按会话隔离:模型统一写 _plan.md,workspace.resolve 会把它
         # 重定向到 _plan_<sid8>.md。新建 / resume 换了会话都要跟随。
         self.turn_context.session_id = self.current_session_id
@@ -1427,7 +1684,13 @@ class DummyAgent:
     def _persist_history(self) -> None:
         """把当前内存历史同步持久化到 SQLite。"""
         self._ensure_session()
-        self.session_store.save_history(self.current_session_id, self.history)
+        if self.history and self.history[0].get("role") == "system":
+            self.history[0].setdefault("_meta", {})["runtime"] = True
+        self.session_store.save_history(self.current_session_id, self.history,
+                                        owner=self._session_owner,
+                                        settled=self._settled_attempts,
+                                        custom_prompt=self._custom_prompt)
+        self._settled_attempts.clear()
 
     def _repair_history(self) -> None:
         """内存历史的 tool 配对自愈(每次发请求前的保险丝)。
@@ -1544,10 +1807,13 @@ class DummyAgent:
         ★ 幂等性很重要(2026-10-16):检查点 A 在保留真实结果后 break,
           那条 id 已经被回复过 → 这里会跳过它,不会覆盖成占位符。
         """
-        replied = {
-            m.get("tool_call_id")
-            for m in self.history if m.get("role") == "tool"
-        }
+        # 调用 ID 可能在另一轮被复用，只检查当前批次。
+        replied = set()
+        for message in reversed(self.history):
+            if message.get("role") == "assistant" and message.get("tool_calls"):
+                break
+            if message.get("role") == "tool":
+                replied.add(message.get("tool_call_id"))
         added = 0
         total = len(tool_calls)
         for idx, tc in enumerate(tool_calls, start=1):
@@ -1737,6 +2003,7 @@ class DummyAgent:
             exclude_max_seq=len(self.history),
             budget=MEMORY_BLOCK_BUDGET,
             recall_limit=MEMORY_RECALL_LIMIT,
+            include_history=task_context.needs(user_input).history,
         )
         # SDD: A1.5-IF2-5, A1.5-IF2-6
         return self._memory_subsystem().retrieve(
@@ -1783,7 +2050,10 @@ class DummyAgent:
             # 现在由 _inject_section 统一管理段间 \n\n 分隔，首项必须直接是 marker。
             block_lines = ["已知事实(记忆):", SOURCE_HINT]
             for c in sel.picked:
-                tag = f"{c.category}·{SOURCE_LABEL.get(c.source, '来源不明')}"
+                label = SOURCE_LABEL.get(c.source, "来源不明")
+                if c.source == "user_said" and c.state != "confirmed":
+                    label = "未核实"
+                tag = f"{c.category}·{label}"
                 # _inject_section 以 \n\n 判定分段结束，正文中连续空行会让段界提前截断（格式约束）。
                 block_lines.append(c.line(tag).replace("\n\n", "\n"))
                 ids.append(c.id)
@@ -2164,21 +2434,14 @@ class DummyAgent:
         多进程防呆:会话被其他进程持有时(TTL 内)询问用户——
         继续会导致历史交错,由用户决定;选择继续则接管锁。
         """
-        history = self.session_store.load_history(session_id)
-        if not history:
+        if self._control_save_failed:
+            ui.raw("控制决定尚未保存，请先重试 /pause 或 /cancel。")
             return False
-        # ============ 恢复时清掉历史里的控制序列(2026-11-17) ============
-        # 2026-11-05 起,terminal 工具的输出尾部带着 \x1b[H\x1b[2J\x1b[3J
-        # (清屏 + 清 scrollback),已经存进了 db。旧会话一恢复就带着这些,
-        # 每次打印(尤其 /history)都会真的清屏。
-        #
-        # 这里在**入口**清洗:内存中的 history 从此干净,
-        # 后续 persist 会把干净版本写回 db,存量污染自然消解。
-        _cleaned = _clean_history_controls(history)
-        if _cleaned:
-            ui.raw(f"  🧹 已清理 {_cleaned} 条历史消息里的终端控制序列")
+        if not self.session_store.has_session_history(session_id):
+            return False
+        next_owner = self._new_owner()
         ok, msg = self.session_store.acquire_session_lock(
-            session_id, self._session_owner)
+            session_id, next_owner, previous_owner=self._session_owner)
         if not ok and "持有" in msg:
             # ============ autopilot 下不等人(2026-11-02) ============
             # 全托管时没人会回答"强制接管吗" —— 直接放弃恢复(保守):
@@ -2199,12 +2462,41 @@ class DummyAgent:
                 return False
             # 强制接管:force 覆盖他人锁
             ok, msg = self.session_store.acquire_session_lock(
-                session_id, self._session_owner, force=True)
+                session_id, next_owner, force=True)
         if not ok:
             ui.raw(f"  无法锁定会话: {msg}")
             return False
-        self.current_session_id = session_id
+        previous = self.current_session_id
+        if previous and previous != session_id:
+            self.session_store.release_session_lock(previous, self._session_owner)
+        self._session_owner = next_owner
+        self._control_save_failed = False
+        self.current_session_id = self._bound_session = session_id
+        self._resume_boundary = True
+        self._settled_attempts.clear()
+        # 先锁定再重新读，不能使用等待接管确认前的旧快照。
+        history = self.session_store.load_history(session_id)
+        cleaned = _clean_history_controls(history)
+        if cleaned:
+            ui.raw(f"  已清理 {cleaned} 条历史消息里的终端控制序列")
+        snap = self.session_store.runtime_snapshot(session_id)
+        if (self._configured_prompt and snap["custom_prompt"]
+                and self._configured_prompt != snap["custom_prompt"]):
+            ui.raw("当前显式提示与已保存的会话提示不同。本次使用当前提示，保留原会话配置。")
+        self._custom_prompt = snap["custom_prompt"] or self._configured_prompt
+        self.system_prompt = self._configured_prompt or self._custom_prompt or build_system_prompt(self.tools.list_tools())
+        self.tool_definitions = self.tools.get_tool_definitions()
+        content = self.system_prompt + "\n\n当前运行段已恢复历史会话。旧观察仅代表当时状态，恢复不授权重做。"
+        current = {"role": "system", "content": content}
+        if history and history[0].get("role") == "system":
+            if not snap["custom_prompt"] and not (history[0].get("_meta") or {}).get("runtime"):
+                ui.raw("旧会话未标记提示来源，已使用当前规则。旧自定义要求如有需要请重新说明。")
+            history[0] = current
+        else:
+            history.insert(0, current)
         self.history = history
+        self._ensure_session()
+        ui.raw(self.recovery_status())
 
         # resume 是"磁盘上的历史进入内存"的唯一入口,在这里做一次配对自愈:
         # 若该会话曾被中断/Ctrl+C 打断在一批多个 tool_calls 中间,库里会留下
@@ -2403,6 +2695,9 @@ class DummyAgent:
         ui.raw("  这些推断对吗?(Enter 继续 / 输入说明让我改 / 输入 n 先别动): ")
         ans = read_plain(
             "     或输入 /p(或 、p)打断,随后输入提示词: ", self).strip()
+        if ans.lower() in ("/pause", "/cancel"):
+            ui.raw(self._input_source.busy.submit(ans) or self.control_session(ans[1:].lower()))
+            raise InterruptSignal()
         if is_interrupt(ans):
             raise InterruptSignal()
         if ans.strip().lower() == "n":
@@ -2422,6 +2717,10 @@ class DummyAgent:
         if ans.strip():
             self._append_user_turn(
                 "[用户对推断的说明] " + ans.strip(), synthetic="plan_gate")
+            if self.history[-1].get("_meta", {}).get("synthetic") == "plan_gate":
+                self.history[-1]["_meta"].update(
+                    user_text=ans.strip(), turn=getattr(self, "_turn_id", None),
+                    temporary=task_context.needs(ans).temporary, revision=True)
 
     def _make_confirm(self):
         """创建注入给 handler 的确认函数(dispatch 时注入 _confirm 参数)。
@@ -2429,7 +2728,7 @@ class DummyAgent:
         职责(两条):
         1. 输入收集:所有确认输入统一经此函数(单点 /p 检查)
         2. /p 拦截:命中 '/p' 前缀抛 InterruptSignal(纯触发,后缀忽略),
-           普通输入原样返回,由 handler 处理(y/n/d 等工具语义)
+           选项由 handler 处理，其余正文中止旧行动并转交模型重新理解
 
         设计决策(2026-08-14 定稿):确认语义归 handler(每种工具展示
         内容不同),/p 拦截归 core(全局一致)——handler 不裸调 input(),
@@ -2441,11 +2740,7 @@ class DummyAgent:
             # 用户要的场景:沙箱里全自动跑完 tool-calling loop,
             # 不打断、不等人敲 y / 回车,但保留 /p 打断能力。
             #
-            # 为什么这里不做 /p 检查:
-            #   /p 在工具执行期间由监听线程收进 buffer,
-            #   chat() 的工具间隙检查点(_drain_interrupt)会消费它。
-            #   这里再查一遍是多余的 —— 而且会贪掉本属于检查点的那一行。
-            #
+            # 注册表在确认前后均检查忙时停止，自动批准也不能略过。
             # 为什么返回 "y":
             #   各工具对"批准"的判定不同:
             #     read_file / terminal → 只要不是 "n" 就继续("y" 可以)
@@ -2459,27 +2754,29 @@ class DummyAgent:
                 return "y"
             # 走输入层:已含 pause/resume(避免与监听器抢控制台)
             ui.raw(prompt)
-            raw = read_plain(
-                "     或输入 /p(或 、p)打断,随后输入提示词: ", self).strip()
+            while True:
+                raw = read_plain(
+                    "     或输入 /p 打断。其他说明会停止本批并作为新指令发送给模型: ", self).strip()
+                if raw.lower() != "/status":
+                    break
+                ui.raw("  当前阶段：等待确认，尚未批准。")
+                ui.raw(prompt)
+            if raw.lower() in ("/pause", "/cancel"):
+                ui.raw(self._input_source.busy.submit(raw) or self.control_session(raw[1:].lower()))
+                raise InterruptSignal(phase="before")
             if is_interrupt(raw):
-                raise InterruptSignal()  # 纯触发,提示词在打断处理点统一收集
-            return raw
+                raise InterruptSignal(phase="before")  # 工具执行前确认
+            choice = raw.lower()
+            if choice in ("yes", "no"):
+                return choice[0]
+            if choice in ("", "y", "n") or (choice == "d" and "查看完整 diff" in prompt):
+                return raw
+            raise InterruptSignal(phase="before", revision=raw)
         return confirm
 
     def _drain_interrupt(self) -> bool:
-        """检查点调用:输入源里有没有待处理的中断?
-
-        ============ 2026-11-11 起走 input_source 抽象 ============
-        原来直接调 _interrupt_listener.take_line() + 判 /p 前缀。
-        现在改成委托给 self._input_source —— 这样第 3-4 步把
-        msvcrt 监听器换成 prompt_toolkit 的 queue 时,
-        core 这边一行都不用改。
-
-        当前是 ListenerSource:只有 /p 前缀算打断(保持原行为)。
-        换成 QueueSource 后:**任何回车提交的非空行**都算打断。
-        """
-        line = self._input_source.take()
-        return bool(line and is_interrupt(line))
+        """与派发前检查共用输入源，当前监听器只消费已提交的停止信号。"""
+        return self._input_source.poll()
 
     # ---------------------------------------------------------------
     # Token 用量统计(当前会话累计 + 显示行)
@@ -2559,6 +2856,12 @@ class DummyAgent:
         if self.current_session_id is not None:
             self.session_store.release_session_lock(
                 self.current_session_id, self._session_owner)
+        self._session_owner = self._new_owner()
+        self._resume_boundary = False
+        self._settled_attempts.clear()
+        self._control_save_failed = False
+        self._custom_prompt = self._configured_prompt
+        self.system_prompt = self._custom_prompt or build_system_prompt(self.tools.list_tools())
         self.history = [
             {"role": "system", "content": self.system_prompt}
         ]

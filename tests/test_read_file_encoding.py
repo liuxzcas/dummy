@@ -276,3 +276,9 @@ def test_missing_file_message(tmp_path):
 def test_directory_message(tmp_path):
     out = read_file_handler(str(tmp_path))
     assert "目录" in out
+
+
+def test_replacement_outside_slice_has_no_empty_line_warning(tmp_path):
+    path = _w(tmp_path, "slice.txt", "a�b\nclean\nc�d".encode())
+    assert "[可疑]" not in read_file_handler(path, offset=2, limit=1)
+    assert "第 3 行" in read_file_handler(path, offset=3, limit=1)

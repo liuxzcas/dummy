@@ -127,7 +127,7 @@ def test_injection_shows_source_tag(store):
     """
     sid = store.create_session()
     store.add_memory(sid, "反思栏要独立成页", "项目", 0.95, source="model_inferred")
-    store.add_memory(sid, "只写标题不写内容", "偏好", 0.95, source="user_said")
+    store.add_memory(sid, "只写标题不写内容", "偏好", 0.95, source="user_said", state="confirmed")
 
     text = _inject(store)
     assert "模型推断" in text, text
@@ -143,7 +143,7 @@ def test_injection_distinguishes_same_topic(store):
     sid = store.create_session()
     store.add_memory(sid, "反思栏应为独立表格+强制另起一页", "项目", 0.95,
                      source="model_inferred")
-    store.add_memory(sid, "反思栏只写标题不写内容", "偏好", 0.95, source="user_said")
+    store.add_memory(sid, "反思栏只写标题不写内容", "偏好", 0.95, source="user_said", state="confirmed")
 
     text = _inject(store)
     assert "项目·模型推断" in text, text
@@ -162,6 +162,7 @@ def test_injection_explains_labels(store):
     # 记忆内容要能被 _inject 的查询("反思栏规格")命中 —— 2026-12-07 起注入是相关性驱动的
     store.add_memory(sid, "反思栏规格见模板末段", "项目", 0.9, source="user_said")
     text = _inject(store)
+    assert "项目·未核实" in text and "项目·用户明说" not in text
     assert "不能当验收标准" in text, f"说明没注入: {text}"
     assert "模型推断" in text
 

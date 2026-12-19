@@ -96,7 +96,7 @@ def _branch_name(idx: int | None) -> str:
         6: "/resume(exact)", 7: "/resume(id)", 8: "/sessions",
         9: "/workspace", 10: "/tools", 11: "/history",
         12: "/search", 13: "/archive", 14: "/memories",
-        15: "/skills", 16: "/lessons", 17: "/improve",
+        15: "/skills", 16: "/lessons", 17: "/improve", 18: "/activity", 19: "/status", 20: "/inbox",
     }
     return names.get(idx, f"#{idx}")
 
@@ -236,6 +236,8 @@ class TestAllCommandsReachable:
         "/quit", "/help", "/mode a", "/reset", "/resume", "/resume id1",
         "/sessions", "/workspace", "/tools", "/history", "/search x",
         "/archive", "/memories", "/skills", "/lessons", "/improve terminal",
+        "/status", "/inbox", "/inbox send", "/inbox clear",
+        "/pause", "/cancel", "/continue", "/recovery", "/resolve abc", "/activity",
     ]
 
     def test_every_command_hits_a_branch(self):
@@ -246,8 +248,8 @@ class TestAllCommandsReachable:
         """分支数变了要显式更新这条测试 —— 提醒同步改 print_help()。"""
         cmds = [s for _, s, _ in _dispatch_conditions()
                 if s not in ("drop", "not user_input", "response != INTERRUPTED_TEXT")]
-        assert len(cmds) == 16, (
-            f"命令分支数从 16 变成 {len(cmds)} —— 若是有意新增/删除,"
+        assert len(cmds) == 19, (
+            f"命令分支数从 19 变成 {len(cmds)} —— 若是有意新增/删除,"
             "请同时更新 print_help() 和本测试")
 
 # ============================================================
