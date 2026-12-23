@@ -424,3 +424,25 @@ def test_numbers_in_premise_sections_not_counted_as_steps(monkeypatch, tmp_path)
             "## 推断\n1. 应该拆成两页\n"
             "## 步骤\n1. [判据: 命令: x] 真步骤\n")
     assert len(tc.parse_plan_steps(plan)) == 1, tc.parse_plan_steps(plan)
+
+
+def test_unchanged_previous_plan_is_not_a_current_instruction(with_plan):
+    ctx = tc.TurnContext(session_id="test0001")
+    assert ctx.build_plan_context()
+    ctx.reset_for_turn()
+    assert ctx.plan_state() is None and ctx.build_plan_context() is None
+    with open(tc.plan_path(ctx.session_id), "a", encoding="utf8") as f:
+        f.write("\n新证据推翻了原基线\n")
+    assert ctx.build_plan_context()
+
+
+def test_branch_evidence_survives_long_turn_only(with_plan):
+    ctx = tc.TurnContext(session_id="test0001")
+    ctx.note_tool_result("terminal", {"command": "git log -1 origin/main && git branch --show-current"},
+                         "32ce748\nfeat/memory-subsystem-design")
+    for i in range(20):
+        ctx.note_tool_result("terminal", {"command": f"echo {i}"}, str(i))
+    rendered = ctx.build_plan_context()
+    assert "32ce748" in rendered and "feat/memory-subsystem-design" in rendered
+    ctx.reset_for_turn()
+    assert not ctx.build_plan_context()

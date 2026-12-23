@@ -106,7 +106,8 @@ def test_assistant_placeholder_keeps_alternation():
     a, llm, out = _run()
     contents = [m.get("content") or "" for m in a.history]
     assert not any("操作被中断" in c for c in contents), "历史被中断收尾污染了"
-    assert any("还没交出去" in c for c in contents), "缺少 assistant 占位"
+    assert not any("还没交出去" in c for c in contents)
+    assert any("还没交出去" in (m.get("content") or "") for ms in llm.seen for m in ms)
 
 
 def test_final_answer_is_complete_not_self_check():

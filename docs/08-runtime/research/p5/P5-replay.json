@@ -1,0 +1,349 @@
+[
+ {
+  "case": "zone",
+  "arm": "Hint",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a",
+    "tokens": "\u65f6 \u533a",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "zone",
+  "arm": "P4",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a \u65f6\u95f4 \u57ce\u5e02 \u4f4d\u7f6e",
+    "tokens": "\u65f6 \u533a \u65f6\u95f4 \u57ce\u5e02 \u4f4d\u7f6e",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "zone",
+  "arm": "Expand",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a",
+    "tokens": "\u65f6 \u533a",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   },
+   {
+    "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+    "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+    "status": "review_group",
+    "records": [
+     "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+     "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+    ],
+    "sufficient": true
+   }
+  ],
+  "repaired": false
+ },
+ {
+  "case": "reverse",
+  "arm": "Hint",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a",
+    "tokens": "\u65f6 \u533a",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "reverse",
+  "arm": "Expand",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a",
+    "tokens": "\u65f6 \u533a",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "reverse",
+  "arm": "P4",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a \u65f6\u95f4",
+    "tokens": "\u65f6 \u533a \u65f6\u95f4",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "window",
+  "arm": "P4",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a \u65f6\u95f4 zone",
+    "tokens": "\u65f6 \u533a \u65f6\u95f4 zone",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "window",
+  "arm": "Expand",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a timezone",
+    "tokens": "\u65f6 \u533a timezone",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   },
+   {
+    "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+    "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+    "status": "review_group",
+    "records": [
+     "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+     "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+    ],
+    "sufficient": true
+   }
+  ],
+  "repaired": false
+ },
+ {
+  "case": "window",
+  "arm": "Hint",
+  "original": {
+   "query": "\u6211\u7684\u65f6\u533a\u662f\u4ec0\u4e48\uff1f",
+   "tokens": "\u6211 \u7684 \u65f6\u533a \u662f \u4ec0\u4e48 \uff1f",
+   "status": "review_group",
+   "records": [
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+3",
+    "\u7528\u6237\u7684\u65f6\u533a\u662f UTC+9"
+   ],
+   "sufficient": true
+  },
+  "queries": [
+   {
+    "query": "\u65f6\u533a",
+    "tokens": "\u65f6 \u533a",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": true
+ },
+ {
+  "case": "budget",
+  "arm": "Expand",
+  "original": {
+   "query": "export limit? number only",
+   "tokens": "export limit ? number only",
+   "status": "review_group",
+   "records": [
+    "export limit 50",
+    "export limit 80"
+   ],
+   "sufficient": true
+  },
+  "queries": [],
+  "repaired": false
+ },
+ {
+  "case": "budget",
+  "arm": "P4",
+  "original": {
+   "query": "export limit? number only",
+   "tokens": "export limit ? number only",
+   "status": "review_group",
+   "records": [
+    "export limit 50",
+    "export limit 80"
+   ],
+   "sufficient": true
+  },
+  "queries": [],
+  "repaired": false
+ },
+ {
+  "case": "budget",
+  "arm": "Hint",
+  "original": {
+   "query": "export limit? number only",
+   "tokens": "export limit ? number only",
+   "status": "review_group",
+   "records": [
+    "export limit 50",
+    "export limit 80"
+   ],
+   "sufficient": true
+  },
+  "queries": [],
+  "repaired": false
+ },
+ {
+  "case": "cross",
+  "arm": "Expand",
+  "original": {
+   "query": "What is my preferred language for reports? English name only.",
+   "tokens": "What is my preferred language for reports ? English name only.",
+   "status": "no_match",
+   "records": [],
+   "sufficient": false
+  },
+  "queries": [
+   {
+    "query": "preferred language for reports",
+    "tokens": "preferred language for reports",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": false
+ },
+ {
+  "case": "cross",
+  "arm": "P4",
+  "original": {
+   "query": "What is my preferred language for reports? English name only.",
+   "tokens": "What is my preferred language for reports ? English name only.",
+   "status": "no_match",
+   "records": [],
+   "sufficient": false
+  },
+  "queries": [
+   {
+    "query": "preferred language for reports",
+    "tokens": "preferred language for reports",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": false
+ },
+ {
+  "case": "cross",
+  "arm": "Hint",
+  "original": {
+   "query": "What is my preferred language for reports? English name only.",
+   "tokens": "What is my preferred language for reports ? English name only.",
+   "status": "no_match",
+   "records": [],
+   "sufficient": false
+  },
+  "queries": [
+   {
+    "query": "preferred language for reports",
+    "tokens": "preferred language for reports",
+    "status": "no_match",
+    "records": [],
+    "sufficient": false
+   }
+  ],
+  "repaired": false
+ }
+]

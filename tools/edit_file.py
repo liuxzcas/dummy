@@ -39,6 +39,7 @@ import os
 
 from colors import paint, YELLOW, NEUTRAL, GREEN, RED
 from ui import ui
+from .registry import FileReceipt, check_before_action, file_version
 import workspace
 
 
@@ -197,6 +198,7 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
         if not _show_edit_preview(old_string, new_string, path, _confirm):
             return "[用户拒绝] 修改已取消"
 
+    check_before_action()
     # ============ 原子写 ============
     try:
         tmp_path = full_path + ".hermes-tmp"
@@ -208,6 +210,8 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
                     else new_content.replace("\n", _newline))
         with open(tmp_path, "w", encoding=enc, newline="") as f:
             f.write(out_text)
+        existed = os.path.lexists(full_path)
+        version = file_version(tmp_path) if workspace.active_task_id() else None
         os.replace(tmp_path, full_path)
     except PermissionError:
         return f"[错误] 无权限写入: {path}"
@@ -233,12 +237,13 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
     removed = old_string.count("\n") + (0 if old_string.endswith("\n") else 1)
     added = new_string.count("\n") + (0 if not new_string or new_string.endswith("\n") else 1)
     result = (f"修改成功: {path} (替换了 {removed} 行 → {added} 行, "
-              f"文件共 {new_content.count(chr(10)) + 1} 行)")
+              f"文件共 {len(new_content.splitlines())} 行)")
     # 非 utf-8 时告诉模型用的什么编码(同 read_file 的做法 —— 不告诉它,
     # 它会以为文件本来就是 utf-8)
     if enc not in ("utf-8", "utf-8-sig"):
         result += f" [编码: {enc}]"
 
+    verification = None
     # ---- 语法检查(仅 .py) ----
     if verify:
         ext = os.path.splitext(full_path)[1].lower()
@@ -246,6 +251,8 @@ def edit_file_handler(path: str, old_string: str, new_string: str,
             import py_compile
             try:
                 py_compile.compile(full_path, doraise=True)
+                verification = "语法检查通过"
             except py_compile.PyCompileError as e:
+                verification = "语法检查失败"
                 result += f"\n⚠️  语法检查未通过:\n{e}"
-    return result
+    return FileReceipt(result, full_path, existed, verification, version)

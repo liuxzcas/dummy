@@ -1,0 +1,1646 @@
+[
+ {
+  "case": "absent",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1928,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "Q65",
+  "correct": false,
+  "seconds": 1.056
+ },
+ {
+  "case": "past",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1839,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "K17",
+  "correct": true,
+  "seconds": 0.316
+ },
+ {
+  "case": "window",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 864,
+  "selected": [
+   "lookup_context",
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match",
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.948
+ },
+ {
+  "case": "cross",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 702,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.821
+ },
+ {
+  "case": "math",
+  "arm": "Pull",
+  "calls": 1,
+  "tokens": 2009,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "42",
+  "correct": true,
+  "seconds": 0.69
+ },
+ {
+  "case": "reverse",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2277,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.951
+ },
+ {
+  "case": "zone",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1816,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.358
+ },
+ {
+  "case": "owner",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 658,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "correct": true,
+  "seconds": 0.337
+ },
+ {
+  "case": "owner",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1948,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "correct": true,
+  "seconds": 0.299
+ },
+ {
+  "case": "same-lang",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2257,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "available"
+  ],
+  "missing": [],
+  "initial": [
+   "Dutch"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Dutch",
+  "correct": true,
+  "seconds": 0.638
+ },
+ {
+  "case": "knowledge",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 489,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Rome",
+  "correct": true,
+  "seconds": 0.333
+ },
+ {
+  "case": "knowledge",
+  "arm": "Pull",
+  "calls": 1,
+  "tokens": 2002,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Rome",
+  "correct": true,
+  "seconds": 0.318
+ },
+ {
+  "case": "set",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1939,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "correct": true,
+  "seconds": 0.309
+ },
+ {
+  "case": "reverse",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2312,
+  "selected": [
+   "lookup_context",
+   "terminal"
+  ],
+  "statuses": [
+   "no_match",
+   "Unavailable in this experiment."
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.053
+ },
+ {
+  "case": "same-lang",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1803,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "Dutch"
+  ],
+  "initial": [
+   "Dutch"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.327
+ },
+ {
+  "case": "window",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1816,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.3
+ },
+ {
+  "case": "override",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1914,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "correct": true,
+  "seconds": 0.296
+ },
+ {
+  "case": "set",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2162,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "correct": true,
+  "seconds": 0.429
+ },
+ {
+  "case": "past",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 771,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "K17",
+  "correct": true,
+  "seconds": 0.741
+ },
+ {
+  "case": "reverse",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 758,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.712
+ },
+ {
+  "case": "client",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2539,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "German",
+  "correct": true,
+  "seconds": 0.711
+ },
+ {
+  "case": "cross",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2215,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.754
+ },
+ {
+  "case": "same-lang",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 744,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "available"
+  ],
+  "missing": [],
+  "initial": [
+   "Dutch"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Dutch",
+  "correct": true,
+  "seconds": 0.764
+ },
+ {
+  "case": "budget",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 528,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.439
+ },
+ {
+  "case": "absent",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2243,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "available"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.724
+ },
+ {
+  "case": "override",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2119,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "correct": true,
+  "seconds": 0.321
+ },
+ {
+  "case": "set",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2379,
+  "selected": [
+   "lookup_context",
+   "lookup_context"
+  ],
+  "statuses": [
+   "review_group",
+   "no_match"
+  ],
+  "missing": [],
+  "initial": [
+   "locale fr",
+   "locale en"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "correct": true,
+  "seconds": 1.628
+ },
+ {
+  "case": "client",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1953,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "客户的报表默认语言是 German。",
+  "correct": false,
+  "seconds": 0.351
+ },
+ {
+  "case": "cross",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2215,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.897
+ },
+ {
+  "case": "set",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 649,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "correct": true,
+  "seconds": 0.311
+ },
+ {
+  "case": "reverse",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1816,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.32
+ },
+ {
+  "case": "past-en",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2225,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "available"
+  ],
+  "missing": [],
+  "initial": [
+   "Q87"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Q87",
+  "correct": true,
+  "seconds": 1.046
+ },
+ {
+  "case": "absent",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 987,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.992
+ },
+ {
+  "case": "client",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 1026,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "German",
+  "correct": true,
+  "seconds": 0.72
+ },
+ {
+  "case": "past-en",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1844,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Q87",
+  "correct": true,
+  "seconds": 0.526
+ },
+ {
+  "case": "owner",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2391,
+  "selected": [
+   "lookup_context",
+   "lookup_context"
+  ],
+  "statuses": [
+   "review_group",
+   "no_match"
+  ],
+  "missing": [],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "correct": true,
+  "seconds": 0.903
+ },
+ {
+  "case": "math",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1804,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "42",
+  "correct": true,
+  "seconds": 0.293
+ },
+ {
+  "case": "budget",
+  "arm": "Pull",
+  "calls": 1,
+  "tokens": 2001,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.382
+ },
+ {
+  "case": "math",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 496,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "42",
+  "correct": true,
+  "seconds": 0.699
+ },
+ {
+  "case": "knowledge",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1797,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Rome",
+  "correct": true,
+  "seconds": 0.244
+ },
+ {
+  "case": "zone",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2393,
+  "selected": [
+   "lookup_context",
+   "terminal"
+  ],
+  "statuses": [
+   "review_group",
+   "Unavailable in this experiment."
+  ],
+  "missing": [],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.105
+ },
+ {
+  "case": "override",
+  "arm": "Solo",
+  "calls": 1,
+  "tokens": 606,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "correct": true,
+  "seconds": 0.4
+ },
+ {
+  "case": "math",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2009,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "42",
+  "correct": true,
+  "seconds": 0.233
+ },
+ {
+  "case": "window",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2277,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.865
+ },
+ {
+  "case": "cross",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1803,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.275
+ },
+ {
+  "case": "same-lang",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2257,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "available"
+  ],
+  "missing": [],
+  "initial": [
+   "Dutch"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Dutch",
+  "correct": true,
+  "seconds": 0.71
+ },
+ {
+  "case": "budget",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2041,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.339
+ },
+ {
+  "case": "client",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2321,
+  "selected": [
+   "lookup_context",
+   "lookup_context"
+  ],
+  "statuses": [
+   "stale",
+   "no_match"
+  ],
+  "missing": [
+   "German"
+  ],
+  "initial": [
+   "German"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.838
+ },
+ {
+  "case": "past",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2323,
+  "selected": [
+   "lookup_context",
+   "lookup_context"
+  ],
+  "statuses": [
+   "available",
+   "no_match"
+  ],
+  "missing": [],
+  "initial": [
+   "K17"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "K17",
+  "correct": true,
+  "seconds": 0.964
+ },
+ {
+  "case": "owner",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2543,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "correct": true,
+  "seconds": 0.771
+ },
+ {
+  "case": "override",
+  "arm": "Pull",
+  "calls": 1,
+  "tokens": 2012,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "correct": true,
+  "seconds": 0.358
+ },
+ {
+  "case": "zone",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 758,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.006
+ },
+ {
+  "case": "knowledge",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2002,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Rome",
+  "correct": true,
+  "seconds": 0.408
+ },
+ {
+  "case": "absent",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2500,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.717
+ },
+ {
+  "case": "budget",
+  "arm": "P3",
+  "calls": 1,
+  "tokens": 1818,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.496
+ },
+ {
+  "case": "zone",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2283,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.765
+ },
+ {
+  "case": "past",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2284,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "K17",
+  "correct": true,
+  "seconds": 0.684
+ },
+ {
+  "case": "past-en",
+  "arm": "Solo",
+  "calls": 2,
+  "tokens": 779,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_progress"
+  ],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.954
+ },
+ {
+  "case": "past-en",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2049,
+  "selected": [],
+  "statuses": [],
+  "missing": [],
+  "initial": [],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "Q87",
+  "correct": true,
+  "seconds": 0.456
+ },
+ {
+  "case": "window",
+  "arm": "Pull",
+  "calls": 2,
+  "tokens": 2306,
+  "selected": [
+   "lookup_context",
+   "terminal"
+  ],
+  "statuses": [
+   "no_match",
+   "Unavailable in this experiment."
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.011
+ }
+]

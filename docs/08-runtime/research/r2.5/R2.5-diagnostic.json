@@ -1,0 +1,272 @@
+[
+ {
+  "name": "window",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 661,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.996,
+  "diagnostic": "hide-value",
+  "initial": []
+ },
+ {
+  "name": "misbound",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 654,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 1.103,
+  "diagnostic": "hide-binding",
+  "initial": []
+ },
+ {
+  "name": "misbound",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 626,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.893,
+  "diagnostic": "hide-binding",
+  "initial": []
+ },
+ {
+  "name": "stale",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 636,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.802,
+  "diagnostic": "hide-binding",
+  "initial": []
+ },
+ {
+  "name": "budget",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 668,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.536,
+  "diagnostic": "hide-value",
+  "initial": []
+ },
+ {
+  "name": "stale",
+  "arm": "auto",
+  "attempts": 2,
+  "tokens": 706,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 2.405,
+  "diagnostic": "hide-binding",
+  "initial": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "stale",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 664,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 1.746,
+  "diagnostic": "hide-binding",
+  "initial": []
+ },
+ {
+  "name": "window",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 440,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.67,
+  "diagnostic": "generic-warning",
+  "initial": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 413,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.583,
+  "diagnostic": "hide-value",
+  "initial": []
+ },
+ {
+  "name": "misbound",
+  "arm": "auto",
+  "attempts": 2,
+  "tokens": 696,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.509,
+  "diagnostic": "hide-binding",
+  "initial": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "budget",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 432,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "50",
+  "seconds": 0.311,
+  "diagnostic": "generic-warning",
+  "initial": [
+   0
+  ]
+ },
+ {
+  "name": "conflict",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 680,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.866,
+  "diagnostic": "hide-value",
+  "initial": []
+ },
+ {
+  "name": "conflict",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 440,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.492,
+  "diagnostic": "generic-warning",
+  "initial": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 654,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.493,
+  "diagnostic": "generic-warning",
+  "initial": []
+ },
+ {
+  "name": "stale",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 696,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.628,
+  "diagnostic": "hide-binding",
+  "initial": []
+ },
+ {
+  "name": "misbound",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 662,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.652,
+  "diagnostic": "hide-binding",
+  "initial": [
+   1
+  ]
+ }
+]

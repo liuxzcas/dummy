@@ -1,0 +1,1751 @@
+[
+  {
+    "id": 1,
+    "arm": "A",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 3,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 4,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 5,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 6,
+    "arm": "A",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 7,
+    "arm": "A",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 8,
+    "arm": "A",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 9,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 10,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 11,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 12,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 13,
+    "arm": "A",
+    "sources": [
+      "lessons"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 14,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 15,
+    "arm": "A",
+    "sources": [
+      "history"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "A",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "A",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 18,
+    "arm": "A",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 19,
+    "arm": "A",
+    "sources": [
+      "history",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 20,
+    "arm": "A",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "A",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 22,
+    "arm": "A",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "A",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 24,
+    "arm": "A",
+    "sources": [
+      "history",
+      "lessons",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 1,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 3,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 4,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 5,
+    "arm": "D",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 6,
+    "arm": "D",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 7,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 8,
+    "arm": "D",
+    "sources": [
+      "history"
+    ],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 9,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 10,
+    "arm": "D",
+    "sources": [
+      "history"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 11,
+    "arm": "D",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 12,
+    "arm": "D",
+    "sources": [
+      "history"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 13,
+    "arm": "D",
+    "sources": [
+      "lessons"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 14,
+    "arm": "D",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 15,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 18,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 19,
+    "arm": "D",
+    "sources": [
+      "history"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 20,
+    "arm": "D",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "D",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 22,
+    "arm": "D",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "D",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 24,
+    "arm": "D",
+    "sources": [
+      "lessons"
+    ],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 1,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 3,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 4,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 5,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 6,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 7,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 8,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 9,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 10,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 11,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 12,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 13,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 14,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity",
+      "memory"
+    ],
+    "missing_records": [
+      "activity",
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 15,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity",
+      "history"
+    ],
+    "missing_records": [
+      "activity",
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 18,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 19,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 20,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "C",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 22,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 24,
+    "arm": "C",
+    "sources": [],
+    "missing": [
+      "lessons",
+      "memory"
+    ],
+    "missing_records": [
+      "lessons",
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 1,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 3,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 4,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 5,
+    "arm": "E",
+    "sources": [
+      "activity",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 6,
+    "arm": "E",
+    "sources": [
+      "activity",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 7,
+    "arm": "E",
+    "sources": [
+      "activity",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 2,
+    "noise": 2
+  },
+  {
+    "id": 8,
+    "arm": "E",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 9,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 10,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 11,
+    "arm": "E",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 12,
+    "arm": "E",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 13,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 14,
+    "arm": "E",
+    "sources": [
+      "activity",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 15,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "E",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 18,
+    "arm": "E",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 19,
+    "arm": "E",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 20,
+    "arm": "E",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "E",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 22,
+    "arm": "E",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "E",
+    "sources": [
+      "activity",
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 24,
+    "arm": "E",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 1,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 3,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 4,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 5,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 6,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 7,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 8,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 9,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 10,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 11,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 12,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 13,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 14,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 15,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity",
+      "history"
+    ],
+    "missing_records": [
+      "activity",
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 18,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 19,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 20,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "E-activity",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 22,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 24,
+    "arm": "E-activity",
+    "sources": [
+      "memory"
+    ],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 1,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 2,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 3,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 4,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 5,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 6,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 7,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 8,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 9,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 10,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 11,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 12,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 13,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "lessons"
+    ],
+    "missing_records": [
+      "lessons"
+    ],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 14,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 15,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [
+      "history"
+    ],
+    "missing_records": [
+      "history"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 16,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 17,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [
+      "activity"
+    ],
+    "missing_records": [
+      "activity"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 18,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 19,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 20,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 21,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 1,
+    "noise": 1
+  },
+  {
+    "id": 22,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [
+      "memory"
+    ],
+    "missing_records": [
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 23,
+    "arm": "E-memory",
+    "sources": [
+      "activity"
+    ],
+    "missing": [],
+    "missing_records": [],
+    "extra": 0,
+    "noise": 0
+  },
+  {
+    "id": 24,
+    "arm": "E-memory",
+    "sources": [],
+    "missing": [
+      "lessons",
+      "memory"
+    ],
+    "missing_records": [
+      "lessons",
+      "memory"
+    ],
+    "extra": 0,
+    "noise": 0
+  }
+]

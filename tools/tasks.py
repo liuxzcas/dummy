@@ -223,7 +223,7 @@ class TaskRecord:
     pid: int
     command: str
     started_at: float
-    status: str = "running"          # running | done | killed
+    status: str = "running"          # running | done | killed | interrupted
     descendants: list[int] = field(default_factory=list)
 
     def elapsed(self) -> float:
@@ -282,6 +282,10 @@ class TaskRegistry:
         if found:
             merged = set(rec.descendants) | set(found)
             rec.descendants = sorted(merged)
+
+    def interrupt(self, rec: TaskRecord) -> None:
+        """用户要求停止。该标记不保证进程树已退出，也不表示超时。"""
+        rec.status = "interrupted"
 
     def finish(self, rec: TaskRecord, timed_out: bool) -> None:
         """标记一条记录的状态。"""

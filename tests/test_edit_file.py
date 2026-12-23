@@ -45,6 +45,34 @@ def _write(tmp_path, name, text):
 # ============================================================
 class TestHappyPath:
 
+    @pytest.mark.parametrize("before,after,total", [
+        (b"old", b"new", 1),
+        (b"old\n", b"new\n", 1),
+        (b"old\r\n", b"new\r\n", 1),
+        (b"old\n\n", b"new\n\n", 2),
+        (b"old", b"", 0),
+    ])
+    def test_line_count_matches_read_view(self, tmp_path, before, after, total):
+        from tools.read_file import read_file_handler
+        from tools.write_file import write_file_handler
+
+        p = tmp_path / "lines.txt"
+        p.write_bytes(before)
+        out = edit_file_handler(str(p), "old", "new" if after else "")
+        assert f"文件共 {total} 行" in out
+        assert p.read_bytes() == after
+        view = read_file_handler(str(p))
+        if total:
+            assert sum(line.startswith(f"{i}|") for line in view.splitlines()
+                       for i in range(1, total + 1)) == total
+        else:
+            assert "文件共 0 行" in view
+        # A write receipt uses the same convention, including an empty file.
+        out = write_file_handler(str(tmp_path / "written.txt"),
+                                 after.decode().replace("\r\n", "\n"),
+                                 _confirm=lambda _: "y")
+        assert f"({total} 行," in out
+
     def test_replace_one_occurrence(self, tmp_path):
         f = _write(tmp_path, "a.txt", "hello\nworld\n")
         out = edit_file_handler(f, "world", "there")

@@ -167,8 +167,11 @@ def _reset_plan_session():
     `_plan.md` 被重定向成 `_plan_xxx.md`,而断言期望共享名的用例就挂了。
     实测表现:单文件跑全绿,全量跑 1 条失败(test_no_session_falls_back_to_legacy)。
     """
+    import tools.terminal as terminal
+    terminal.bind_directory(None, restore=True)
     workspace.set_plan_session(None)
     yield
+    terminal.bind_directory(None, restore=True)
     workspace.set_plan_session(None)
 
 

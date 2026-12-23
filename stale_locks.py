@@ -36,7 +36,7 @@ _GRACE_SECONDS = 60
 
 def _parse_owner(owner: str) -> tuple[int, int] | None:
     """"pid:27312:1796119396" → (27312, 1796119396);格式不符返回 None。"""
-    m = re.fullmatch(r"pid:(\d+):(\d+)", (owner or "").strip())
+    m = re.fullmatch(r"pid:(\d+):(\d+)(?::[0-9a-f]{32})?", (owner or "").strip())
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
@@ -114,17 +114,8 @@ def clean_stale_locks(store, verbose: bool = False) -> list[dict]:
     for sid, owner, locked_at in rows:
         if is_alive(owner):
             continue
-        conn = sqlite3.connect(store.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            # 带 locked_by 条件:期间若被别人重新抢到锁,就不清
-            conn.execute(
-                "UPDATE sessions SET locked_by = NULL, locked_at = NULL "
-                "WHERE id = ? AND locked_by = ?", (sid, owner))
-            conn.commit()
+        if store.release_session_lock(sid, owner):
             cleared.append({"session_id": sid, "owner": owner, "locked_at": locked_at})
-        finally:
-            conn.close()
 
     if verbose and cleared:
         from ui import ui

@@ -228,10 +228,11 @@ def verify_change(file_path: str, run_pytest: bool = True) -> list[str]:
 
 
 def rollback_file(file_path: str, backup_path: str | None) -> None:
-    """回退:备份还原 + git checkout 双保险(救生艇)。"""
+    """优先恢复修改前备份；仅无可用备份时保留旧 git 回退路径。"""
     abs_path = os.path.abspath(os.path.join(PROJECT_ROOT, file_path))
     if backup_path and os.path.isfile(backup_path):
         shutil.copy(backup_path, abs_path)
+        return
     try:
         subprocess.run(
             ["git", "checkout", "--", file_path],

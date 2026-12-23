@@ -200,8 +200,8 @@ def test_write_file_relative_goes_to_garage(tmp_path, monkeypatch):
     assert (tmp_path / "garage" / "foo.py").exists(), result
 
 
-def test_write_file_garage_needs_no_confirm(tmp_path, monkeypatch):
-    """写 garage 内不该弹确认（用户要缩小黑名单范围）。"""
+def test_write_file_garage_needs_content_confirm_only(tmp_path, monkeypatch):
+    """普通模式确认新建内容；garage 内不额外询问项目外路径。"""
     from tools.write_file import write_file_handler
 
     monkeypatch.setattr(workspace, "GARAGE_DIR", str(tmp_path / "garage"))
@@ -215,7 +215,7 @@ def test_write_file_garage_needs_no_confirm(tmp_path, monkeypatch):
 
     result = write_file_handler(path="a.py", content="x\n", _confirm=confirm)
     assert "写入成功" in result
-    assert not asked, f"写 garage 内不该确认: {asked}"
+    assert len(asked) == 1 and "确认写入" in asked[0]
 
 
 # ============================================================

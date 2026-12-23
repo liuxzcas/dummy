@@ -5,7 +5,7 @@
 
 设计要点(见 docs/cross-session-memory.md):
 - 抽取是旁路调用:不污染对话历史,失败绝不影响主流程
-- 冲突裁决交给 LLM(输出 replace_id 指向语义重复的旧记忆),代码只执行
+- LLM 提议 replace_id，写入前校验状态与证据
 - 事件日志可审计:extract / extract_failed 全部落盘
 """
 
@@ -47,7 +47,18 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 {existing}
 
 输出格式,每条一个对象:
-{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "confidence": 0.0~1.0, "replace_id": 数字或 null}}
+{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "scope": "turn|durable|uncertain", "user_quote": "对应的完整原话或空串", "confidence": 0.0~1.0, "replace_id": 数字或 null, "semantic_type": "fact|intent|plan|preference|commitment|opinion|guess", "constraints": "上下文约束(原文照录,没有就空串)"}}
+
+============ semantic_type / constraints (2026-12-16, A1.3 OBJ-3) ============
+semantic_type 是**语义类型**,和上面的 category(主题)是**两回事**:
+  - fact 事实(已发生) / intent 意图 / plan 计划(还没做) /
+    preference 偏好 / commitment 承诺 / opinion 观点 / guess 推测
+  - 例:用户说"我打算下个月做 X" → semantic_type=plan(不是 fact)
+constraints 是**上下文约束**(否定/条件/适用范围/时间/主体/模态/限定语),
+  原文照录一小段;没有就空串 ""。
+  - 例:用户说"周末不加班" → constraints 里必须有"不"(否定);
+    "如果内存够用就上 Redis" → constraints 里有"如果…就"(条件)
+  - **拆条时不能把否定/条件丢掉**(A1.3 OBJ3-2)
 
 规则(写入时蒸馏,重要):
 - fact 要精炼、信息密集;同类信息合并成一条
@@ -55,8 +66,14 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 - **精确值必须原样保留**:涉及数量、专名、名称、端口、路径、清单时,
   具体值不得省略、不得概括成"若干/多个"——如"团队在北京、上海、深圳
   三个城市都有分部"要保留完整清单与数量,不能写成"团队分部在多个城市"
-- 新信息与已有条目同主题时,replace_id 填那条 id,并用合并后的精炼
-  表述替换旧条目——不并存
+- 只有同一对象的同一属性发生变化时才填 replace_id。主题相关但属性不同要分开。
+  更正时检查每一条受影响的旧记录，不能只改第一条。无变化的旧事实不重复输出。
+- 单次指令、交付物行数、临时分支状态、进度和澄清提问不进入长期记忆。
+  只有明确表达的持续偏好才能写 preference。不要把一次追问概括为长期习惯。
+- 可选 tool_quote 字段仅填本轮回答中引用的完整工具输出行，无法定位时省略。
+- 对每条候选单独判定 scope。一次性要求、临时例外和运行快照为 turn，长期有效为 durable，不清楚为 uncertain。
+- 同一句里的追问、当次限制和长期要求必须拆开。不能由其中一项推断其他项的期限。
+- user_said 的 durable 候选在 user_quote 逐字引用支持它的完整分句，保留否定和条件。禁止引用模型回答。
 
 ============ 长度纪律:一条事实一件事(2026-12-07) ============
 **每条 fact 不超过 {max_chars} 字。** 记忆是"检索单元",不是"摘要段落" ——
@@ -164,28 +181,172 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
             {
                 "fact": _clip_fact(str(item["fact"])),
                 "category": str(item.get("category") or "其他")[:20],
-                "source": _norm_source(item.get("source"), item.get("category")),
+                "source": _norm_source(item.get("source")),
                 "confidence": float(item.get("confidence") or 0.8),
                 "replace_id": item.get("replace_id"),
+                "tool_quote": str(item.get("tool_quote") or "").strip(),
+                "scope": item.get("scope"),
+                "user_quote": str(item.get("user_quote") or "").strip(),
+                "semantic_type": _norm_semantic_type(item.get("semantic_type")),
+                "constraints": str(item.get("constraints") or "").strip()[:200],
             }
         )
     return facts
 
 
-# ============ source 的兜底与硬约束(2026-12-01) ============
+# ============ semantic_type 兜底(2026-12-16, A1.3 OBJ-3) ============
+# 模型可能不给 / 给不认识的值 → 兜底成 fact(最保守的「已发生的事实」)。
+# 语义类型 ≠ category(主题):category 是「关于什么」,这是「是什么类型的主张」。
+_SEMANTIC_TYPES = ("fact", "intent", "plan", "preference", "commitment",
+                  "opinion", "guess")
+
+
+def _norm_semantic_type(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    return s if s in _SEMANTIC_TYPES else "fact"
+
+
+# ============ source 的兜底（2026-12-01；2026-12-18 修）============
 # 提示词已经要求模型如实标注,但模型不一定照做(可能漏字段、可能全标
 # user_said)。代码这边只做**形状上的兜底**,不判断内容对错:
 #   · 没给 source 或给了不认识的值 → 一律按 model_inferred(保守:
 #     宁可把用户的话降级成推断,也不能把推断升级成用户要求)
-#   · category=偏好 → 强制 user_said。"偏好"这个词的全部意义就是
-#     "用户说的",模型自己主张的喜好不叫偏好。
+#
+# ============ 为什么删掉「category=偏好 → 强制 user_said」（2026-12-18）============
+# 旧规则是：category=偏好 → 强制 source=user_said。
+# 后果：模型推断（source=model_inferred）标成 category=偏好 →
+#   被强改成 user_said → state 又按 source 推成 confirmed →
+#   evidence 又按 source 判 direct。
+#   **一次模型推断获得了「用户确认 + 直接证据」两个标记** —— 冒充用户。
+# 根因：**category 是「主题」，不该参与「谁说的」的判定**。
+#   「是不是用户偏好」是 semantic_type（preference）的事；「谁说的」是 source 的事。
+# 现在：source 只看模型给的 source 字段本身，category 不参与。
 _VALID_SOURCES = ("user_said", "model_inferred", "unknown")
 
 
-def _norm_source(raw: Any, category: Any) -> str:
+def _current_dialogue(history: list[dict]) -> list[dict]:
+    """隔离系统合成消息和旧轮次。保留本轮工具消息供本地核验引用。"""
+    current = []
+    turn = None
+    for msg in history:
+        meta = msg.get("_meta") or {}
+        if meta.get("synthetic"):
+            if meta["synthetic"] != "plan_gate" or not meta.get("user_text"):
+                continue
+            msg = {"role": "user", "content": meta["user_text"], "_meta": meta}
+        if (msg.get("role") == "assistant" and
+                msg.get("content") == "(这一版还没交出去,继续按下面的要求作答)"):
+            continue
+        if msg.get("role") == "user":
+            if not meta.get("turn") or meta["turn"] != turn:
+                current = []
+            turn = meta.get("turn")
+            current.append(msg)
+        elif current and msg.get("role") in ("assistant", "tool"):
+            current.append(msg)
+    return current
+
+
+def _text_content(message):
+    """只持久化文本。多模态消息中的图片数据不写入对话事件。"""
+    value = message.get("content")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(str(part.get("text", "")) for part in value
+                         if isinstance(part, dict) and part.get("type") == "text")
+    return ""
+
+
+def _last_user_text(history):
+    return next((_text_content(m).strip() for m in reversed(history)
+                 if m.get("role") == "user"), "")
+
+
+def _excerpt(text, budget=3000):
+    if len(text) <= budget:
+        return text
+    return text[:budget // 2] + "\n[中间已省略，不能据此确认缺失的限定]\n" + text[-budget // 2:]
+
+
+def _question(text: str) -> bool:
+    return text.rstrip().endswith(("?", "？", "吗", "么", "呢"))
+
+
+def _admission(f, user_text, synthetic_texts):
+    """单条写入判断不读取检索策略。pending 只报告，不作为有效记忆。"""
+    if f["fact"] in synthetic_texts and f["fact"] != user_text:
+        return "rejected", "synthetic"
+    if f["scope"] == "turn":
+        return "rejected", "turn_only"
+    if f["scope"] not in (None, "durable"):
+        return "pending", "scope_uncertain"
+    if f["semantic_type"] == "intent" and f["scope"] != "durable":
+        return "rejected", "unscoped_intent"
+    quote = f["user_quote"]
+    if quote and (f["source"] != "user_said" or quote not in user_text):
+        return "pending", "unverified_quote"
+    if f["source"] == "user_said" and f["scope"] == "durable":
+        if not quote and f["fact"] != user_text:
+            return "pending", "missing_quote"
+        if _question(quote or user_text):
+            return "pending", "question_only"
+    if f["semantic_type"] == "preference" or f["category"] == "偏好":
+        if _question(quote or user_text):
+            return "rejected", "question"
+    return None
+
+
+def _assess_candidate(fact: str, source: str, history: list[dict]) -> tuple[str, str]:
+    """只用本轮用户原文确认。单个关键词不能证明一条主张。"""
+    text = _last_user_text(history)
+    if source != "user_said" or not text or _question(text):
+        return "inferred", ""
+    if fact.strip() == text and not any(mark in fact for mark in ("?", "？", "…")):
+        return "confirmed", text
+    # 对拆分和改写仅记录相关原文，保持 inferred。排除 URL 中碰巧匹配的词。
+    clean = re.sub(r"https?://[^\s一-鿿]+", "", text)
+    if fact.strip() in clean:
+        return "inferred", fact.strip()
+    for word in re.findall(r"[A-Za-z0-9_+-]{4,}|[一-鿿]{3,}", fact):
+        if word in clean and word.lower() not in {"main", "branch", "version", "compare"}:
+            pos = text.rfind(word)
+            return "inferred", text[max(0, pos - 80):pos + len(word) + 80]
+    return "inferred", ""
+
+
+def _tool_reference(f: dict, dialogue: list[dict]):
+    """只关联回答、候选、原始工具行三方共有的片段。多个来源时不猜。"""
+    fact, quote = f["fact"], f["tool_quote"]
+    answers = [_text_content(m) for m in dialogue if m["role"] == "assistant"]
+    matches = set()
+    for msg in dialogue:
+        if msg.get("role") != "tool" or not msg.get("tool_call_id"):
+            continue
+        value = msg.get("content")
+        if (not isinstance(value, str) or "ToolResult 已截断" in value
+                or value.startswith(("[未执行]", "[结果未知]", "[错误]"))):
+            continue
+        obs = (msg.get("_meta") or {}).get("observation", {})
+        if obs.get("effect") in ("结果未知", "工具报告失败或未执行"):
+            continue
+        for line in value.splitlines():
+            if quote and line != quote:
+                continue
+            if not 4 <= len(line) <= 300 or line not in fact:
+                continue
+            if not quote and (len(line) < 8 or not obs.get("attempt") or line.startswith("[")):
+                continue
+            if any(line in answer for answer in answers):
+                matches.add((obs.get("attempt") or msg["tool_call_id"], line))
+    if len(matches) == 1:
+        return matches.pop()
+    return None
+
+
+def _norm_source(raw: Any) -> str:
+    """source 归一：只认模型自己声明的 source 字段（category 不参与）。"""
     s = str(raw or "").strip()
-    if str(category or "").strip() == "偏好":
-        return "user_said"
     return s if s in _VALID_SOURCES else "model_inferred"
 
 
@@ -195,6 +356,7 @@ class MemoryExtractor:
     def __init__(self, llm, store, log_path: str | None = None):
         self.llm = llm
         self.store = store
+        self.last_decisions = []
         if log_path is None:
             base = os.path.dirname(os.path.abspath(__file__))
             log_path = os.path.join(base, "logs", "memory.jsonl")
@@ -223,29 +385,58 @@ class MemoryExtractor:
         return terms or [question]
 
     def extract_from_history(
-        self, history: list[dict], session_id: str
+        self, history: list[dict], session_id: str, store=None, *, adoption_guard=None
     ) -> tuple[int, int]:
         """从对话历史抽取并落库。返回 (新增+覆盖数, 覆盖数)。
 
         任何失败(调用异常/解析失败/空结果)都记事件日志并安全降级,
         返回 (0, 0),绝不影响对话主流程。
+
+        store: MIG-5.4（2026-12-18）—— 可由调用方传入（默认 self.store）。
+          门面 ingest(store=...) 用它，避免「收下 store 参数却写 extractor 自己那个库」。
         """
-        existing = self.store.list_memories()
+        # adoption_guard is a read-only runtime callback, checked before the call
+        # and again under the memory writer lock. Standalone callers may omit it.
+        self.last_decisions = []
+        store = store if store is not None else self.store
+        if adoption_guard is not None and not adoption_guard():
+            return 0, 0
+        synthetic_texts = {m["content"].strip() for m in history
+                           if (m.get("_meta") or {}).get("synthetic")
+                           and isinstance(m.get("content"), str)}
+        history = _current_dialogue(history)
+        if not history:
+            return 0, 0
+        user_text = _last_user_text(history)
+        user_lines = [_text_content(m).strip() for m in history if m["role"] == "user"]
+        # The complete catalogue validates replacement IDs and preserves governance.
+        # Only active facts may be supplied as model context.
+        existing = store.list_memories()
+        def source_snapshot(rows):
+            # Hits and timestamps are bookkeeping, not the supplied facts or versions.
+            return [{k: v for k, v in row.items()
+                     if k not in ("hits", "created_at", "updated_at")} for row in rows]
+        existing_snapshot = source_snapshot(existing)
         existing_text = "\n".join(
             f"{m['id']}. [{m['category']}] {m['fact']}" for m in existing
+            if m.get("lifecycle") == "active"
         ) or "(无)"
         conv = "\n".join(
-            f"{'用户' if m['role'] == 'user' else '模型'}: {str(m.get('content'))[:500]}"
+            f"{'用户' if m['role'] == 'user' else '模型'}: {_text_content(m)}"
             for m in history
-            if m.get("content") and m["role"] in ("user", "assistant")
+            if m["role"] in ("user", "assistant") and _text_content(m)
         )
         try:
+            if adoption_guard is not None and not adoption_guard():
+                return 0, 0
+            if source_snapshot(store.list_memories()) != existing_snapshot:
+                return 0, 0
             resp = self.llm.chat(
                 messages=[
                     {"role": "system",
                      "content": EXTRACT_PROMPT.format(
                          existing=existing_text, max_chars=MAX_FACT_CHARS)},
-                    {"role": "user", "content": conv},
+                    {"role": "user", "content": _excerpt(conv)},
                 ],
                 temperature=0.1,
             )
@@ -263,21 +454,100 @@ class MemoryExtractor:
             )
             return 0, 0
 
-        existing_ids = {m["id"] for m in existing}
-        conflicts = 0
-        for f in facts:
-            rid = f["replace_id"] if f["replace_id"] in existing_ids else None
-            if rid is not None:
-                conflicts += 1
-            self.store.add_memory(
-                session_id, f["fact"], f["category"], f["confidence"], rid,
-                source=f["source"],
-            )
-        self._log_event(
-            {"event": "extract", "session": session_id,
-             "facts": len(facts), "conflicts": conflicts}
-        )
-        return len(facts), conflicts
+        existing_by_id = {m["id"]: m for m in existing}
+        accepted = updated = 0
+        # SDD: A1.3-OBJ1-3, A1.3-OBJ3-3
+        # 一次抽取共用一个事件。整批原子提交，拒绝的候选不写证据、不计成功。
+        try:
+            with store.memory_transaction() as conn:
+                # The writer lock excludes persistent control changes until commit.
+                if adoption_guard is not None and not adoption_guard():
+                    self.last_decisions = [dict(index=i, outcome="rejected", reason="binding_invalidated")
+                                           for i in range(len(facts))]
+                    return 0, 0
+                if source_snapshot(store.list_memories(conn=conn)) != existing_snapshot:
+                    self.last_decisions = [dict(index=i, outcome="rejected", reason="sources_invalidated")
+                                           for i in range(len(facts))]
+                    return 0, 0
+                event_id = None
+                for index, f in enumerate(facts):
+                    decision = {"index": index}
+                    self.last_decisions.append(decision)
+                    # 同轮可有多条补充。引用必须来自其中某条真实用户消息。
+                    quoted = f["user_quote"]
+                    origin = next((line for line in reversed(user_lines)
+                                   if quoted and quoted in line), user_text)
+                    reason = _admission(f, origin, synthetic_texts)
+                    if reason:
+                        decision.update(outcome=reason[0], reason=reason[1])
+                        continue
+                    rid = f["replace_id"]
+                    if rid is not None:
+                        if type(rid) is not int or rid not in existing_by_id:
+                            decision.update(outcome="rejected", reason="invalid_target")
+                            continue
+                        old = existing_by_id[rid]
+                        # 同主题的计划、事实和偏好并非一个属性，不能相互覆盖。
+                        if old["semantic_type"] != f["semantic_type"]:
+                            if old["lifecycle"] != "active":
+                                decision.update(outcome="rejected", reason="inactive_target")
+                                continue
+                            rid = None
+                        elif (old["fact"] == f["fact"] and old["constraints"] == f["constraints"]
+                              and old["state"] == "confirmed"):
+                            decision.update(outcome="rejected", reason="unchanged")
+                            continue
+                    if (rid is not None and f["semantic_type"] == "preference"
+                            and (f["scope"] != "durable" or f["source"] != "user_said"
+                                 or f["fact"] != (quoted or origin))):
+                        decision.update(outcome="pending", reason="preference_scope")
+                        continue
+                    state, snippet = _assess_candidate(f["fact"], f["source"], history)
+                    if f["user_quote"] and f["user_quote"] not in user_text:
+                        state = "inferred"
+                    if f["user_quote"] and state != "confirmed":
+                        snippet = f["user_quote"]
+                    reference = _tool_reference(f, history) if state != "confirmed" else None
+                    tool_id = None
+                    if reference:
+                        tool_id, snippet = reference
+                        state = "inferred"
+                    result = store.write_memory(
+                        session_id, f["fact"], f["category"], f["confidence"], rid,
+                        source="model_inferred" if tool_id else f["source"],
+                        state=state, semantic_type=f["semantic_type"],
+                        constraints=f["constraints"], conn=conn,
+                    )
+                    decision.update(outcome=result.outcome, reason=result.reason)
+                    if result.outcome == "rejected":
+                        continue
+                    if tool_id:
+                        evidence_event = store.add_event(
+                            session_id, snippet, kind="tool", source=tool_id, conn=conn)
+                        kind = "indirect"
+                    else:
+                        if event_id is None:
+                            event_id = store.add_event(session_id, conv, kind="message",
+                                                       source="conversation", conn=conn)
+                        evidence_event = event_id
+                        kind = "direct" if state == "confirmed" else "inferred"
+                    store.add_evidence(
+                        result.memory_id, evidence_event, snippet=snippet, kind=kind,
+                        version_id=result.version_id, conn=conn,
+                    )
+                    accepted += 1
+                    updated += int(result.outcome == "updated")
+        except Exception as exc:
+            self.last_decisions = [dict(index=i, outcome="failed", reason="batch_rollback")
+                                   for i in range(len(facts))]
+            self._log_event({"event": "extract_failed", "session": session_id,
+                             "decisions": self.last_decisions, "error_type": type(exc).__name__})
+            return 0, 0
+        self._log_event({"event": "extract", "session": session_id, "facts": accepted,
+                         "conflicts": updated, "decisions": self.last_decisions,
+                         "rejected": sum(d["outcome"] == "rejected" for d in self.last_decisions),
+                         "pending": sum(d["outcome"] == "pending" for d in self.last_decisions)})
+        return accepted, updated
 
     def _log_event(self, event: dict) -> None:
         """追加事件日志;日志失败静默(不影响主流程)。"""

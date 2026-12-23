@@ -1,0 +1,2398 @@
+[
+ {
+  "name": "owner",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "owner",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [],
+  "extra": 1,
+  "characters": 99,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "owner",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "owner",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 47,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "owner",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 47,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "switch",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "switch",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 1,
+  "characters": 99,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "switch",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "switch",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 50,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "switch",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 50,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "stale",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "stale",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [],
+  "extra": 1,
+  "characters": 99,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "stale",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "stale",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 1,
+  "characters": 50,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "stale",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "scope": "Target not verified. Check target before relying on records.",
+   "coverage": "No bound value supplied. Search hits are available."
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 138,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "misbound",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "misbound",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [],
+  "extra": 1,
+  "characters": 99,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "misbound",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "misbound",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 1,
+  "characters": 50,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "misbound",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 1,
+  "characters": 50,
+  "wrong_subject": 1,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "ambiguous",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "ambiguous",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 2,
+  "characters": 99,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "ambiguous",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "ambiguous",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "ambiguous",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "scope": "Target not verified. Check target before relying on records.",
+   "coverage": "No bound value supplied. Search hits are available."
+  },
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 138,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "conflict",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "me": 2
+   }
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 22,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {
+   "coverage": "More hits for this subject; verify before answering."
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 107,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "me": 2
+   }
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 22,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "近似重复"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {
+   "coverage": "More hits for this subject; verify before answering."
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 107,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "multiple",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "multiple",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 100,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "multiple",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "app": 2
+   }
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 23,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "multiple",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 100,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "multiple",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {
+   "coverage": "More hits for this subject; verify before answering."
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 115,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "expired",
+  "arm": "pull",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [
+   [
+    0,
+    "非当前"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "expired",
+  "arm": "auto",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [
+   [
+    0,
+    "非当前"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 46,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "expired",
+  "arm": "catalog",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [
+   [
+    0,
+    "非当前"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "app": 1
+   }
+  },
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 23,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "expired",
+  "arm": "scoped",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [
+   [
+    0,
+    "非当前"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 46,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "expired",
+  "arm": "gap",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [
+   [
+    0,
+    "非当前"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 46,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "revoked",
+  "arm": "pull",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "revoked",
+  "arm": "auto",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 1,
+  "characters": 43,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "revoked",
+  "arm": "catalog",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1
+   }
+  },
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 26,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "revoked",
+  "arm": "scoped",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "revoked",
+  "arm": "gap",
+  "raw": [
+   1
+  ],
+  "picked": [
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "coverage": "No bound value supplied. Search hits are available."
+  },
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 65,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "language",
+  "arm": "pull",
+  "raw": [],
+  "picked": [],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [
+   0
+  ],
+  "picked_gap": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "auto",
+  "raw": [],
+  "picked": [],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [
+   0
+  ],
+  "picked_gap": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "catalog",
+  "raw": [],
+  "picked": [],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {}
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 15,
+  "wrong_subject": 0,
+  "raw_gap": [
+   0
+  ],
+  "picked_gap": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "scoped",
+  "raw": [],
+  "picked": [],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [
+   0
+  ],
+  "picked_gap": [
+   0
+  ]
+ },
+ {
+  "name": "language",
+  "arm": "gap",
+  "raw": [],
+  "picked": [],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "coverage": "No hits; a lookup cannot expand this search."
+  },
+  "required": [
+   0
+  ],
+  "missing": [
+   0
+  ],
+  "extra": 0,
+  "characters": 58,
+  "wrong_subject": 0,
+  "raw_gap": [
+   0
+  ],
+  "picked_gap": [
+   0
+  ]
+ },
+ {
+  "name": "window",
+  "arm": "pull",
+  "raw": [
+   0
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [],
+  "truncated": true,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [
+   1
+  ],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "window",
+  "arm": "auto",
+  "raw": [
+   0
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [],
+  "truncated": true,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [
+   1
+  ],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "window",
+  "arm": "catalog",
+  "raw": [
+   0
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [],
+  "truncated": true,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "me": 1
+   }
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 22,
+  "wrong_subject": 0,
+  "raw_gap": [
+   1
+  ],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "window",
+  "arm": "scoped",
+  "raw": [
+   0
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [],
+  "truncated": true,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 41,
+  "wrong_subject": 0,
+  "raw_gap": [
+   1
+  ],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "window",
+  "arm": "gap",
+  "raw": [
+   0
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [],
+  "truncated": true,
+  "initial": [
+   0
+  ],
+  "hints": {
+   "coverage": "Recall window exhausted. Evidence may be incomplete."
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 107,
+  "wrong_subject": 0,
+  "raw_gap": [
+   1
+  ],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "exception",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "exception",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1
+  ],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 2,
+  "characters": 99,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "exception",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "client": 1,
+    "me": 1
+   }
+  },
+  "required": [],
+  "missing": [],
+  "extra": 0,
+  "characters": 35,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "exception",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 1,
+  "characters": 47,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "exception",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0,
+   1
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [],
+  "missing": [],
+  "extra": 1,
+  "characters": 47,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "budget",
+  "arm": "pull",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "超预算"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "budget",
+  "arm": "auto",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "超预算"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 45,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "budget",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "超预算"
+   ]
+  ],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "app": 2
+   }
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   0,
+   1
+  ],
+  "extra": 0,
+  "characters": 23,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "budget",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "超预算"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {},
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 45,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "budget",
+  "arm": "gap",
+  "raw": [
+   0,
+   1
+  ],
+  "picked": [
+   0
+  ],
+  "dropped": [
+   [
+    1,
+    "超预算"
+   ]
+  ],
+  "truncated": false,
+  "initial": [
+   0
+  ],
+  "hints": {
+   "coverage": "More hits for this subject; verify before answering."
+  },
+  "required": [
+   0,
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 111,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": [
+   1
+  ]
+ },
+ {
+  "name": "middle",
+  "arm": "pull",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "middle",
+  "arm": "auto",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1,
+   2
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 2,
+  "characters": 130,
+  "wrong_subject": 2,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "middle",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "A": 1,
+    "B": 1,
+    "C": 1
+   }
+  },
+  "required": [
+   1
+  ],
+  "missing": [
+   1
+  ],
+  "extra": 0,
+  "characters": 37,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "middle",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 42,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "middle",
+  "arm": "gap",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   1
+  ],
+  "hints": {},
+  "required": [
+   1
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 42,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "last",
+  "arm": "pull",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {},
+  "required": [
+   2
+  ],
+  "missing": [
+   2
+  ],
+  "extra": 0,
+  "characters": 0,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "last",
+  "arm": "auto",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   0,
+   1,
+   2
+  ],
+  "hints": {},
+  "required": [
+   2
+  ],
+  "missing": [],
+  "extra": 2,
+  "characters": 130,
+  "wrong_subject": 2,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "last",
+  "arm": "catalog",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [],
+  "hints": {
+   "directory": {
+    "A": 1,
+    "B": 1,
+    "C": 1
+   }
+  },
+  "required": [
+   2
+  ],
+  "missing": [
+   2
+  ],
+  "extra": 0,
+  "characters": 37,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "last",
+  "arm": "scoped",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   2
+  ],
+  "hints": {},
+  "required": [
+   2
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 42,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ },
+ {
+  "name": "last",
+  "arm": "gap",
+  "raw": [
+   0,
+   1,
+   2
+  ],
+  "picked": [
+   0,
+   1,
+   2
+  ],
+  "dropped": [],
+  "truncated": false,
+  "initial": [
+   2
+  ],
+  "hints": {},
+  "required": [
+   2
+  ],
+  "missing": [],
+  "extra": 0,
+  "characters": 42,
+  "wrong_subject": 0,
+  "raw_gap": [],
+  "picked_gap": []
+ }
+]

@@ -34,21 +34,89 @@ dispatch() 统一处理以下横切关注点，各 handler 只关心业务逻辑
 """
 
 import json
-from typing import Any, Callable, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from threading import Event
+from typing import Any, Callable, Literal, Optional
 
 from lessons import is_tool_error
 
 
 class InterruptSignal(Exception):
-    """用户 /p 打断信号（纯触发，不携带提示词）。
+    """传递执行端能证明的阶段和输出。未标明阶段时不能推断可重试。"""
 
-    由 core 注入的 confirm 函数在用户输入 '/p' 时抛出，穿透 dispatch
-    （不做异常兜底），由 chat() 循环捕获处理。提示词在打断处理点
-    统一收集（阻塞式 input），不在信号里传递。
-    """
-
-    def __init__(self):
+    def __init__(self, *, phase: Literal["before", "running", "unknown"] = "unknown",
+                 partial_output: str = "", revision: str = ""):
         super().__init__("用户 /p 打断")
+        self.phase = phase
+        self.partial_output = partial_output
+        self.revision = revision
+
+
+# 每次派发的执行资格只在本次 handler 所在线程生效，不作为模型参数传递。
+_active_guard: ContextVar[Optional[Callable[[], None]]] = ContextVar(
+    "tool_dispatch_guard", default=None)
+
+
+_receipt_sink = ContextVar("tool_receipt_sink", default=None)
+
+
+@contextmanager
+def capture_late_result(callback):
+    """超时线程只回报本次尝试，不能写 Agent 历史或驱动下一步。"""
+    token = _receipt_sink.set(callback)
+    try:
+        yield
+    finally:
+        _receipt_sink.reset(token)
+
+
+class ReadReceipt(str):
+    """绑定读取时实际观察到的输入版本，不重新访问文件。"""
+
+    def __new__(cls, text, target, raw):
+        import hashlib
+        result = super().__new__(cls, text)
+        result.target = target
+        result.version = hashlib.sha256(raw).hexdigest()
+        return result
+
+
+def file_version(path):
+    """Digest regular files without retaining their content."""
+    import hashlib
+    import os
+    import stat
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("not a regular file")
+    with open(path, "rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+class FileReceipt(str):
+    """成功提交的目标及提交前观测。兼容原有字符串接口。"""
+
+    def __new__(cls, text, target, existed, verification=None, version=None):
+        result = super().__new__(cls, text)
+        result.target = target
+        result.existed = existed
+        result.verification = verification
+        result.version = version
+        return result
+
+
+class UncertainResult(str):
+    """调用已交给处理器，无法仅凭异常推定没有产生外部影响。"""
+
+
+def check_before_action() -> None:
+    """在耗时准备之后、不可拆分的操作之前重新确认。直接调用 handler 时不干预。"""
+    guard = _active_guard.get()
+    if guard is not None:
+        guard()
 
 
 class Tool:
@@ -89,12 +157,34 @@ class ToolRegistry:
 
     def __init__(self):
         self._tools: dict[str, Tool] = {}
+        self._dispatch_probe: Optional[Callable[[], bool]] = None
         # 确认函数提供者（core 注入）：handler 的 _confirm 参数从这里来
         self._confirm_provider: Optional[Callable[[str], str]] = None
         # Phase 3 Step 4:错误统计(D3-A 检测源 + §3.5 量化评估)
         # stats[tool] = {"calls", "errors", "error_samples"(最近 3 条)}
         self.stats: dict[str, dict] = {}
         self.unknown_calls = 0
+
+    def set_dispatch_probe(self, probe: Callable[[], bool]) -> None:
+        """入口提供只消费停止信号的探针，独立于批准策略。"""
+        self._dispatch_probe = probe
+
+    def _invoke(self, tool: Tool, arguments: dict, expired: Event | None = None):
+        probe = self._dispatch_probe
+
+        def guard():
+            # 不能让迟到的超时线程消费下一轮的停止信号。
+            if expired is not None and expired.is_set():
+                raise TimeoutError("本次派发已过期")
+            if probe is not None and probe():
+                raise InterruptSignal(phase="before")
+
+        token = _active_guard.set(guard)
+        try:
+            guard()
+            return tool.handler(**arguments)
+        finally:
+            _active_guard.reset(token)
 
     def set_confirm_provider(self, provider: Callable[[str], str]) -> None:
         """注入确认函数提供者（core 在构造后调用）。
@@ -210,12 +300,25 @@ class ToolRegistry:
         import concurrent.futures
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(tool.handler, **arguments)
+        expired = Event()
+        future = executor.submit(self._invoke, tool, arguments, expired)
         timed_out = False
         try:
             return future.result(timeout=tool.timeout)
         except concurrent.futures.TimeoutError:
+            expired.set()
             timed_out = True
+            sink = _receipt_sink.get()
+            if sink is not None:
+                def notify(done):
+                    if done.cancelled():
+                        sink("未进入执行线程")
+                    elif done.exception() is not None:
+                        sink("延迟结束：" + type(done.exception()).__name__)
+                    else:
+                        value = done.result()
+                        sink(value[:500] if isinstance(value, str) else "已返回非文本结果")
+                future.add_done_callback(notify)
             raise TimeoutError(
                 f"工具 '{tool.name}' 执行超时（{tool.timeout} 秒）"
             )
@@ -300,20 +403,29 @@ class ToolRegistry:
         #      （2026-09-14 实测踩到：计数停在另一个签名上，永不触发拦截）
         arguments = dict(arguments)
         if tool.confirm and self._confirm_provider is not None:
-            arguments["_confirm"] = self._confirm_provider
+            provider = self._confirm_provider
+
+            def confirm(prompt):
+                # 内置工具的确认均位于实际操作前。输入期间到达的停止优先于批准。
+                check_before_action()
+                reply = provider(prompt)
+                check_before_action()
+                return reply
+
+            arguments["_confirm"] = confirm
         try:
             if tool.timeout is not None:
                 # 带超时执行
                 result = self._run_with_timeout(tool, arguments)
             else:
-                result = tool.handler(**arguments)
+                result = self._invoke(tool, arguments)
 
         except InterruptSignal:
             # 用户 /p 打断：必须穿透，不做异常兜底
             # （否则打断会变成一条"执行异常"字符串回注给 LLM）
             raise
         except Exception as e:
-            msg = f"[ToolDispatch] {tool.name} 执行异常: {type(e).__name__}: {e}"
+            msg = UncertainResult(f"[ToolDispatch] {tool.name} 执行异常: {type(e).__name__}: {e}")
             self._record_error(stat, msg)
             return msg
 
@@ -404,7 +516,9 @@ class ToolRegistry:
         """记录一次工具错误(计数 + 保留最近 3 条样本供根因分析)。"""
         stat["errors"] += 1
         samples = stat["error_samples"]
-        samples.append(msg[:200])
+        # 保留头尾，避免长输出截断后丢失末尾的 [EXIT CODE: N] 等关键信号
+        sample = msg if len(msg) <= 200 else f"{msg[:115]}\n...\n{msg[-80:]}"
+        samples.append(sample)
         del samples[:-3]
 
     def get_tool_stats(self) -> dict:

@@ -83,6 +83,7 @@ from input_layer import (
 )
 import workspace
 from core import DummyAgent
+from session_store import PendingAttemptError, ProtectedMemoryError
 
 
 def format_local_time(iso_str: str) -> str:
@@ -219,14 +220,16 @@ def delete_session_command(agent, session_id: str) -> list[str]:
     现在输入 (agent, sid),返回要打印的行 —— 可测。
     """
     is_current = (session_id == agent.current_session_id)
-    if is_current:
-        # 顺序不能换:先删库,再重置内存(见 docstring)
-        agent.session_store.delete_session(session_id)
+    try:
+        ok = agent.session_store.delete_session(session_id)
+    except PendingAttemptError:
+        return [f"会话有未决操作，未删除。请先 /resume {session_id}，用 /recovery 查看并核实。", ""]
+    except ProtectedMemoryError as exc:
+        return [f"会话含受保护的 P0 记忆 #{exc}，未删除会话。", ""]
+    if is_current and ok:
         agent.reset()
         return [f"{paint('🗑️ 已删除当前会话', NEUTRAL)} {session_id},"
                 "并已开启新会话。", ""]
-
-    ok = agent.session_store.delete_session(session_id)
     if ok:
         return [f"{paint('🗑️ 已删除会话', NEUTRAL)} {session_id}"
                 "(消息/归档/记忆已级联清除)。", ""]
@@ -478,11 +481,45 @@ def _handle_mode_command(raw: str):
         ui.raw(f"  已经是 {interaction_mode.describe()},未变化")
 
 
+def handle_inbox_command(agent, command):
+    """只在显式 send 时将暂存正文作为一个新请求交给模型。"""
+    notes = agent.pending_input()
+    if not notes:
+        ui.raw("本会话没有暂存补充。")
+        return None
+    if command == "/inbox send":
+        if not agent.can_send_pending():
+            ui.raw(agent.recovery_status())
+            return None
+        return "\n".join(agent.pending_input(remove=True))
+    if command == "/inbox clear":
+        agent.pending_input(remove=True)
+        ui.raw("已清空本会话暂存补充。")
+        return None
+    for i, line in enumerate(notes, 1):
+        ui.raw(f"  {i}. {line}")
+    ui.raw("输入 /inbox send 合并发送，或 /inbox clear 丢弃。退出程序后不保留。")
+    return None
+
+
 def print_help():
     """打印帮助信息。"""
     ui.raw("""
     可用命令:
       /help     显示此帮助
+      /pause    持久暂停会话，/continue 解除暂停，不自动执行
+      /cancel   取消会话后续执行，/reset 开新会话，不撤销已有影响
+      /recovery 查看未决操作，/resolve <编号> 表示已核实，不自动重试
+      /activity 查看当前会话保留的工具回执和验证范围
+      /task     查看会话目标与补充。set <目标> 设定，revise <完整新目标> 替换，clear 移除当前任务编号与目标（保留对话，原编号不可切回）
+      /task new <目标> 插入任务。list 列出任务，switch <编号> 切换，amend <编号> <完整目标> 修订挂起任务
+      /task preview on|off [编号] 开关仅预览。省略编号时作用于前台任务，开启后只允许读取文件与查看回执
+      /task back [preview] 保留当前任务，逐级返回，可同时开启仅预览
+      /task done 标记完成并返回。/task cancel 取消当前任务并返回。/task history 查看结束记录
+      /task independent <输出路径> 声明下一轮首次写入指定文件与当前变化无关
+      /status   忙时查询当前阶段。/p 停止后续派发，已启动的操作可能继续
+      /inbox    查看本会话未发送的补充。/inbox send 合并发送，/inbox clear 清空
+      忙时普通正文会交给模型调整后续工作。暂存内容仅保留在当前进程内。
       /reset    重置对话历史
       /resume   恢复上一个持久化会话（默认恢复最新）
       /resume <session_id>  恢复指定会话
@@ -531,6 +568,9 @@ def main():
         --autopilot   全托管：工具确认自动批准，不等人敲 y/回车。
                       /p 打断仍然有效；危险命令黑名单仍然硬拦截。
     """
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print_help()
+        return
     autopilot = "--autopilot" in sys.argv
     # ============ --mode=A|B:推断型前提的处理方式(2026-12-01) ============
     # 作者要求:先做成启动参数,但**必须**同时留两个口子 ——
@@ -637,7 +677,7 @@ def main():
     if autopilot:
         ui.raw(f"{paint('🤖 autopilot 模式', YELLOW)}:"
                "工具确认自动批准(危险命令仍会被拒绝)")
-        ui.raw("   /p 打断仍然有效\n")
+        ui.raw("   支持忙时监听的入口可使用 /p 打断\n")
     # 启动即显示当前模式 —— 用户要知道"模型推断"会被怎么对待,
     # 否则模式生效与否只能靠猜。对话中可用 /mode 改。
     ui.raw(f"{paint('🧭 交互模式', CYAN)}: {interaction_mode.describe()}"
@@ -650,6 +690,11 @@ def main():
     # 读取用户输入 → 交给 Agent 处理 → 打印结果 → 继续
     # ===========================================================
     ui.raw("输入 /help 查看命令列表，输入 /quit 退出。\n")
+
+    if not agent.busy_input_available:
+        ui.raw("当前入口不支持忙时监听。等待操作返回后再输入，确认提示中仍可使用 /p。")
+    else:
+        ui.raw("忙时 /status 查看阶段，/p 停止。其他正文回车后交给模型调整后续工作。")
 
     while True:
         try:
@@ -755,9 +800,9 @@ def main():
                 else:
                     items = workspace.listing()
                     if not items:
-                        ui.raw(f"🧰 garage 是空的: {workspace.GARAGE_DIR}\n")
+                        ui.raw(f"🧰 garage 是空的: {workspace.active_dir()}\n")
                     else:
-                        ui.raw(f"🧰 garage ({len(items)} 项): {workspace.GARAGE_DIR}")
+                        ui.raw(f"🧰 garage ({len(items)} 项): {workspace.active_dir()}")
                         for name, size in items:
                             ui.raw(f"   {name}  {size / 1024:.1f} KB")
                         ui.raw("   (清空: /workspace clean)\n")
@@ -850,6 +895,21 @@ def main():
                 continue
 
             # ---------------------------------------------------
+            if user_input.lower().split()[:1] == ["/task"]:
+                ui.raw(agent.task_command(user_input))
+                continue
+            if user_input.lower() == "/activity":
+                ui.raw(agent.activity_report())
+                continue
+            if user_input.lower().split()[:1] in (["/status"], ["/pause"], ["/cancel"],
+                                                  ["/continue"], ["/recovery"], ["/resolve"]):
+                ui.raw(agent.control_session(user_input[1:].lower()))
+                continue
+            if user_input.lower().split()[:1] == ["/inbox"]:
+                user_input = handle_inbox_command(agent, user_input.lower())
+                if not user_input:
+                    continue
+
             # 交给 Agent 处理
             # ---------------------------------------------------
             ui.show(KIND_SPINNER, "Agent 思考中...")
@@ -929,7 +989,10 @@ def handle_memories_command(user_input: str, store) -> list[str]:
             mid = int(parts[2])
         except ValueError:
             return ["用法: /memories del <id>", ""]
-        ok = store.delete_memory(mid)
+        ok = store.govern_forget(mid, actor="user", reason="/memories del")
+        if not ok and any(m["id"] == mid and m["priority"] == "P0"
+                          for m in store.list_memories()):
+            return [f"记忆 #{mid} 受 P0 保护，未删除。", ""]
         return [f"已删除记忆 #{mid}" if ok else f"记忆 #{mid} 不存在", ""]
     mems = store.list_memories()
     if not mems:

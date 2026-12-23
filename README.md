@@ -211,19 +211,36 @@ failing):
 
 ## Interrupt & Confirm
 
-- Confirmation-required tools (terminal / read_file / write_file) ask
-  before running: **Enter** to allow, **n** to reject; write_file
-  supports **d** to view the full diff (old lines red, new lines green)
-- Type **`/p`** at any time to interrupt the agent — while a tool is
-  running, while waiting for a response, or at a confirm prompt. After
-  interrupting, enter your instruction and the agent re-plans; plain
-  Enter cancels the interrupt
-- **Under a Chinese IME** `/` often comes out as `、` — `、p`, `／p`
-  (fullwidth) and `。p` all work. The check is centralised in one place
-  (`input_source.is_interrupt`); it used to be duplicated in five.
-- With `--autopilot`, tool confirmations are auto-approved but **`/p` still
-  interrupts** and dangerous commands are still blocked
-- Live-listener input has no echo
+- In normal mode, terminal and read_file ask for confirmation as shown. Creating, overwriting or appending a deliverable with write_file requires **y** to allow or **n** to reject; diff previews support **d** for the full diff. Internal `_plan.md` runtime metadata remains exempt from confirmation. Preview mode still blocks writes.
+- On a Windows console or a foreground Linux terminal (including SSH with a TTY), submit `/p` to stop further tool dispatch or `/status` to see the current stage. Work already underway may continue. A model request may still finish in the background.
+- Text submitted while busy is considered at the next safe boundary. Use `/inbox` to review unsent notes, `/inbox send` to send them, or `/inbox clear` to discard them. Unsent notes are kept only for the current process.
+- If busy input is unavailable, the CLI shows a notice. You can still use `/p` at confirmation prompts. Autopilot keeps the existing dangerous-command checks.
+
+On Linux, run `bash start.sh --help` for commands or `bash start.sh --mode=B` for interactive confirmation. Submit busy input with Enter. The listener uses canonical terminal input and leaves pipes and redirected stdin alone. Set `DUMMY_NO_INTERRUPT_LISTENER=1` to disable it.
+
+## Optional evidence lookup
+
+The model can use the read-only `lookup_context` tool for active memories, local dialogue snippets, or current-session activity. Each turn allows three attempts and up to 2,400 characters of new evidence. History retains call arguments and status. Lookup bodies are supplied only on request copies during the turn.
+
+## Session recovery
+
+Use `/activity` for a local summary of retained tool observations. A syntax check applies only to the recorded write. Missing observations cannot rule out external effects.
+
+Use `/task set <goal>` while idle to save a session goal without starting work. Inspect it with `/task`. Processed mid-turn notes are saved alongside the goal and sent with future model requests. Use `/task revise <complete goal>` to replace both. `/task clear` removes the current task ID, goal, notes and tracked file versions; that ID cannot be switched back to. It preserves the current conversation, actual files and pending attempts. Other suspended tasks remain available. To keep a task for later, use `new` or `switch`; to close it, use `done` or `cancel`. Ordinary turns do not replace the saved goal. A written request for preview only is not an enforced read-only mode.
+
+Use `/task new <goal>` to suspend the current task and start a fresh conversation in the same session. Use `/task list`, `/task amend <id> <complete goal>` and `/task switch <id>` to inspect, revise and return to suspended work. Switching never executes a tool. Explicit tasks have separate relative working directories and suspend global memory, lessons and cross-session history lookup. Absolute paths, shell access and external systems remain shared. Clearing the goal restores ordinary recall.
+
+Use `/task preview on [id]` to allow only file reads and task activity lookup for the current or specified task. The setting survives restart. Use `/task preview off [id]` to lift the restriction without granting approval. Manual commands and internal bookkeeping remain available. On return, Dummy checks previously observed file versions locally and flags changes that require a fresh read.
+
+Use `/task back` to suspend the current task and return one level, or `/task back preview` to return in preview mode. Use `/task done` or `/task cancel` to close the current task and return one level, becoming idle at the root. Check the return order with `/task list` and closed tasks with `/task history`. Returning does not start work.
+
+Changes to a tracked input block writes to other files until you read the input again. For independent work, `/task independent <output path>` excludes the currently flagged inputs for the next turn’s first write attempt to that path. It cannot override a changed target, preview mode or approval requirements.
+
+Use `/pause` to persist a hold on the current session. After `/resume <id>`, use `/recovery` to inspect pending operations. Verify their effects independently before using `/resolve <attempt-id>`. This records your acknowledgement without retrying the action. Pending attempts block further model tool calls.
+
+Other sessions using the same database also check for pending writes. Writes to the same file are blocked. Distinct file targets and read-only lookups can proceed. Terminal commands and older writes without a known target are treated as potentially overlapping. Wait for the original operation to finish or resume its session to investigate. Resolve pending attempts before deleting a session. This protection covers registered tool calls only and cannot prevent changes by external programs.
+
+`/continue` releases a pause and waits for a new instruction. `/cancel` ends further agent execution in this session. Use `/reset` to start another one. Neither command undoes external effects. `/p` still interrupts only the current turn. Unsent inbox notes remain in memory only.
 
 ## Project Structure
 

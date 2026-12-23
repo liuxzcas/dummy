@@ -82,6 +82,17 @@ def test_dispatch_stats_param_error():
     assert "[ToolDispatch]" in stats["read_file"]["error_samples"][0]
 
 
+def test_dispatch_error_sample_preserves_tail():
+    reg = create_default_registry()
+    stat = reg.stats.setdefault("terminal", {"calls": 0, "errors": 0, "error_samples": []})
+    long_msg = "[SHELL: git-bash]\n" + ("x" * 220) + "\n[EXIT CODE: 2]"
+    reg._record_error(stat, long_msg)
+    sample = reg.get_tool_stats()["terminal"]["error_samples"][0]
+    assert len(sample) <= 200
+    assert sample.startswith("[SHELL: git-bash]")
+    assert sample.endswith("[EXIT CODE: 2]")
+
+
 # ---------------------------------------------------------------
 # detect_tool_issue(I4-A 阈值)
 # ---------------------------------------------------------------

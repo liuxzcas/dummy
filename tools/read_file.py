@@ -212,6 +212,19 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         # schema 里 path 不再是 required(plan=true 时不传),所以这里兜一句
         return "[错误] read_file 缺少 path(读计划请用 plan=true)"
 
+    resolved = workspace.resolve(path)
+    # Check metadata only: no contents are read before consent.
+    try:
+        import stat
+        if stat.S_ISDIR(os.stat(resolved).st_mode):
+            return f"[错误] 路径是一个目录: {path}"
+    except (FileNotFoundError, NotADirectoryError):
+        return f"[错误] 文件不存在: {path}"
+    except PermissionError:
+        return f"[错误] 无权限读取: {path}"
+    except (OSError, ValueError) as e:
+        return f"[错误] 读取失败: {type(e).__name__}: {e}"
+
     # ---- 读取前确认 ----
     if _confirm is not None:
         # 走 ui.raw:这是"问用户话"的交互面板,不是对话流
@@ -221,8 +234,6 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         choice = _confirm("     按 Enter 允许读取, 输入 n 取消: ").strip().lower()
         if choice == "n":
             return "[用户取消] 文件未读取"
-
-    resolved = workspace.resolve(path)
 
     # 结构化文档:走专用读取,不进下面的文本分支(也不适用 offset/limit)
     ext = os.path.splitext(resolved)[1].lower()
@@ -252,7 +263,7 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         return f"[错误] 路径是一个目录: {path}"
     except PermissionError:
         # Windows 上 open() 一个目录抛出 PermissionError
-        if os.path.isdir(path):
+        if os.path.isdir(resolved):
             return f"[错误] 路径是一个目录: {path}"
         return f"[错误] 无权限读取: {path}"
     except Exception as e:
@@ -305,6 +316,9 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
     # 只在**非 UTF-8 或有可疑字符**时加,避免每次读纯 UTF-8 都多一行噪音。
     # 目的:让模型知道自己看到的是不是原样 —— 否则它会拿乱码当"内容就长这样"
     # 继续推理(实测:把"模板"读成 ģ�� 后判定"模板里没有这一栏")。
+    # 解码统计覆盖整个文件，诊断只针对本次展示的行。
+    if bad_chars:
+        bad_chars = sum(line.count(_MOJIBAKE_MARK) for line in sel_text)
     if encoding not in ("utf-8", "utf-8-sig") or bad_chars:
         notes = [f"[编码] 按 {encoding} 解码"]
         if bad_chars:
@@ -317,4 +331,5 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
                 + " —— 这些位置的真实内容不可信,不要据此下结论;"
                   "可改用 terminal + python 以指定编码读,或用 read_image 看渲染结果")
         tail = "\n".join(notes) + "\n" + tail
-    return tail
+    from .registry import ReadReceipt
+    return ReadReceipt(tail, resolved, raw)

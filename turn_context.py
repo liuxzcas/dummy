@@ -128,7 +128,7 @@ def plan_path(session_id: str | None) -> str:
     否则检查点和收尾回显都会以为"没写计划"。
     """
     if session_id:
-        primary = os.path.join(workspace.ensure(), plan_filename(session_id))
+        primary = os.path.join(workspace.active_dir(), plan_filename(session_id))
         if os.path.exists(primary):
             return primary
         found = find_plan_file(session_id)
@@ -145,7 +145,7 @@ def find_plan_file(session_id: str | None) -> str | None:
     if not session_id:
         return None
     name = plan_filename(session_id)
-    root = workspace.ensure()
+    root = workspace.active_dir()
     for dirpath, _dirnames, filenames in os.walk(root):
         if name in filenames:
             return os.path.join(dirpath, name)
@@ -384,6 +384,15 @@ class TurnContext:
     enabled: bool = True
     # 计划文件按会话隔离(见 plan_path)。由 DummyAgent 在会话建好后绑定。
     session_id: str | None = None
+    _branch_check: str = field(default="", init=False, repr=False)
+    _previous_plan: tuple | None = field(default=None, init=False, repr=False)
+
+    def _plan_stamp(self):
+        try:
+            stat = os.stat(plan_path(self.session_id))
+            return stat.st_mtime_ns, stat.st_size, stat.st_ino
+        except OSError:
+            return None
 
     @classmethod
     def from_env(cls) -> "TurnContext":
@@ -395,6 +404,8 @@ class TurnContext:
 
     def reset_for_turn(self) -> None:
         """每轮开头清零(本轮的观察只属于本轮)。"""
+        self._previous_plan = self._plan_stamp()
+        self._branch_check = ""
         self.changed = []
         self.runs = []
 
@@ -414,11 +425,10 @@ class TurnContext:
         """
         args = args or {}
         if tool_name in ("write_file", "edit_file"):
-            # 两个都是"改文件"的工具 —— 都要记进 self.changed(本轮改动文件账本)。
-            # edit_file 是 2026-12-15 新加的:漏了这一行,收尾对照
-            # build_stop_context() 就看不到它的修改(作者 12-15 发现)。
             path = args.get("path")
-            if path:
+            # 失败和拒绝仍进执行记录，但不能列为成功变更。
+            if path and str(result).startswith(("写入成功", "修改成功", "追加成功",
+                                               "修改行成功", "已写入计划")):
                 self.changed.append(str(path))
             verb = "修改" if tool_name == "edit_file" else "写入"
             what = f"{verb} {path}" if path else verb
@@ -427,7 +437,13 @@ class TurnContext:
             return
 
         if tool_name == "terminal":
-            self._add(tool_name, str(args.get("command", ""))[:120],
+            command = str(args.get("command", ""))
+            # 分支查询常发生在开工时，收尾的最近 12 次执行已看不到它。
+            # 只回显本轮实际查询的短结果，不自行执行命令或推测基线。
+            if (re.search(r"\bgit\s+branch\s+--show-current\b", command)
+                    and isinstance(result, str)):
+                self._branch_check = f"{command[:400]}\n{result[:480]}"
+            self._add(tool_name, command[:120],
                       _digest(result), batch_index, batch_total)
             return
 
@@ -438,6 +454,11 @@ class TurnContext:
 
         self._add(tool_name, str(args)[:80], _digest(result),
                   batch_index, batch_total)
+
+    def note_interrupted(self, tool_name: str, summary: str, result: str,
+                         batch_index: int, batch_total: int) -> None:
+        """已启动或阶段未知。不能记作未执行或推定文件已修改。"""
+        self._add(tool_name, summary, _digest(result), batch_index, batch_total)
 
     def note_unexecuted(self, tool_name: str, summary: str,
                         batch_index: int | None = None,
@@ -458,12 +479,12 @@ class TurnContext:
 
         interrupted 区分两种"没执行":
             False —— 排在后面,压根没轮到(未开始)
-            True  —— 轮到了,卡在确认阶段被 /p 打断(被打断)
+            True  —— 轮到了,在派发检查或执行前确认时被打断
         两者的共同点:**都没有产生副作用**(确认阶段还没有执行)。
         """
         if not self.enabled:
             return
-        outcome = ("被打断(卡在确认阶段,未开始执行)"
+        outcome = ("被打断(执行前检查或确认期间,未开始执行)"
                    if interrupted
                    else "未开始(用户在此前请求了中断)")
         self._add(tool_name, summary, outcome, batch_index, batch_total)
@@ -500,6 +521,9 @@ class TurnContext:
         计划文件名带 session 后缀,新会话读不到别的会话留下的计划。
         没有 session_id(极早期构造路径)时退回旧共享名,保持兼容。
         """
+        # 文件可以跨轮保留，未修改的旧计划不再触发本轮确认和收尾。
+        if self._previous_plan is not None and self._plan_stamp() == self._previous_plan:
+            return None
         path = plan_path(self.session_id)
         try:
             with open(path, encoding="utf-8") as f:
@@ -524,7 +548,7 @@ class TurnContext:
         state = self.plan_state()
         if not state:
             return None
-        lines = ["[计划对照]"]
+        lines = ["[计划对照]", "以下是开工时的记录。若与后续工具结果冲突，以新证据为准。"]
         lines.append(f"你开工时写的计划({state.get('filename') or PLAN_FILE_LEGACY}):")
         if state.get("premises"):
             read = [p for p in state["premises"] if p.startswith("[读到]")]
@@ -550,6 +574,9 @@ class TurnContext:
                     f"  其中 {undeclared} 步没有声明判据(上面标「未声明」的那几步)。")
         else:
             lines.append("  步骤: (计划里没有列出编号步骤)")
+        if self._branch_check:
+            lines.append("  本轮 Git 分支查询（工具原始数据，可能截断）")
+            lines.append(self._branch_check)
         if state.get("done"):
             lines.append(f"  你自己标记完成的 {len(state['done'])} 项:")
             for d in state["done"][:8]:
@@ -578,6 +605,10 @@ class TurnContext:
             for p in dict.fromkeys(self.changed):
                 lines.append(f"- {p}")
 
+        if self._branch_check:
+            lines.append("分支核查：分别说明远端引用、已提交版本、未提交改动和实际受测对象。"
+                         "逐段核对报告与下列观测是否一致，未实测的结论注明推断。")
+            lines.append(self._branch_check)
         if self.runs:
             lines.append("本轮执行记录(按时间顺序,最近 %d 条):" % MAX_RUNS)
             for r in self.runs:

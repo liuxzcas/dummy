@@ -76,6 +76,9 @@ def plan(store, now: datetime | None = None) -> dict:
                 "SELECT id FROM sessions WHERE locked_by IS NOT NULL "
                 "AND locked_at IS NOT NULL AND locked_at > ?", (lock_cutoff,))
         }
+        active.update(r[0] for r in conn.execute(
+            "SELECT id FROM sessions WHERE control_state='paused' "
+            "UNION SELECT session_id FROM runtime_attempts WHERE status='pending'"))
         rows = conn.execute(
             """
             SELECT s.id, s.created_at, s.updated_at,
@@ -137,9 +140,17 @@ def archive_sessions(store, session_ids: list[str], out_dir: str) -> str | None:
         conn.execute("PRAGMA busy_timeout = 10000")
         conn.execute(f"ATTACH DATABASE ? AS arch", (path,))
         conn.execute("BEGIN IMMEDIATE")
+        if conn.execute(f"SELECT 1 FROM sessions WHERE id IN ({marks}) AND "
+                        "(control_state='paused' OR id IN (SELECT session_id FROM "
+                        "runtime_attempts WHERE status='pending'))", session_ids).fetchone():
+            raise RuntimeError("归档计划包含已暂停或存在未决操作的会话，请重新核对。")
         for tbl, cols in (
+            ("foreground_tasks", "session_id, id, revision, goal, notes, cwd, preview"),
+            ("suspended_tasks", "session_id, id, revision, goal, notes, cwd, history, preview, return_depth, status"),
+            ("task_files", "session_id, task_id, path, version, verification"),
+            ("runtime_attempts", "id, session_id, owner, tool, call_id, started_at, status, receipt, resolved_at"),
             ("sessions", "id, created_at, updated_at, prompt_tokens, "
-                         "completion_tokens, cached_tokens, locked_by, locked_at"),
+                         "completion_tokens, cached_tokens, locked_by, locked_at, control_state, custom_prompt"),
             ("messages", "session_id, sequence, role, content, tool_call_id, "
                          "payload, created_at"),
             ("tool_result_archive", "session_id, tool_call_id, folded_at, "
@@ -158,6 +169,10 @@ def archive_sessions(store, session_ids: list[str], out_dir: str) -> str | None:
         conn.execute(f"DELETE FROM tool_result_archive WHERE session_id IN ({marks})",
                      session_ids)
         conn.execute(f"DELETE FROM messages WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM runtime_attempts WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM foreground_tasks WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM suspended_tasks WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM task_files WHERE session_id IN ({marks})", session_ids)
         conn.execute(f"DELETE FROM sessions WHERE id IN ({marks})", session_ids)
         conn.commit()
         conn.execute("DETACH DATABASE arch")

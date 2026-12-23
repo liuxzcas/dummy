@@ -269,3 +269,215 @@ def test_no_interrupt_still_runs_normally(monkeypatch):
 
     assert result != INTERRUPTED_TEXT
     assert llm.main_calls >= 2, "应该至少再来一轮收尾"
+
+
+@pytest.mark.usefixtures("fast_tools")
+@pytest.mark.parametrize("answer", ["n", "基线有误", "/p"])
+def test_batch_results_survive_plan_gate_and_interrupt(monkeypatch, answer):
+    import interaction_mode as mode
+    llm = _MultiToolLLM([("terminal", {"command": "echo first"}),
+                         ("terminal", {"command": "echo second"})])
+    agent = _make_agent(llm)
+    agent.autopilot = True
+    agent._drain_interrupt = lambda: False
+    monkeypatch.setattr(agent.turn_context, "plan_state", lambda: {"steps": []})
+    monkeypatch.setattr(agent.turn_context, "plan_gate_pending", lambda: ["基线"])
+    monkeypatch.setattr(agent.turn_context, "build_plan_context", lambda: None)
+    monkeypatch.setattr(core, "read_plain", lambda *args, **kw: answer)
+    old = mode.get()
+    mode.set("b", source="test")
+    try:
+        result = agent.chat("检查分支")
+    finally:
+        mode.set(old, source="test")
+    assert (result == INTERRUPTED_TEXT) == (answer == "/p")
+    for history in (agent.history, agent.session_store.load_history(agent.current_session_id)):
+        assert pairing_ok(history)[0]
+        assert [m["content"] for m in history if m["role"] == "tool"] == ["first", "second"]
+        if answer != "/p":
+            assert any(m.get("_meta", {}).get("synthetic") == "plan_gate" for m in history)
+
+
+@pytest.mark.usefixtures("fast_tools")
+@pytest.mark.parametrize("limit", [4, 100])
+def test_budget_keeps_real_result_in_next_request(limit):
+    expected = [f"result-{i}" for i in range(limit // 2 + 1)]
+    llm = ScriptedLLM([("terminal", {"command": f"echo {value}"}) for value in expected])
+    agent = _make_agent(llm)
+    agent.max_tool_turns = limit
+    agent.autopilot = True
+    agent._drain_interrupt = lambda: False
+    agent.chat("检查分支")
+    sent = next(msgs for msgs in llm.seen_messages if any(
+        str(m.get("content", "")).startswith("[预算]") for m in msgs))
+    assert pairing_ok(sent)[0]
+    assert [m["content"] for m in sent if m["role"] == "tool"] == expected
+    from session_store import INTERRUPT_CLOSE_TEXT
+    assert not any(m.get("content") == INTERRUPT_CLOSE_TEXT for m in sent)
+
+
+@pytest.mark.parametrize("phase", ["before", "running", "unknown", "returned", "normal"])
+@pytest.mark.parametrize("auto", [False, True])
+def test_m1_interrupt_preserves_execution_facts(monkeypatch, tmp_path, phase, auto):
+    """V19 / V04：只替换底层命令，检查摘要、落库、恢复及下一次模型请求。"""
+    import tools.terminal as terminal
+    from session_store import SKIPPED_TEXT, INTERRUPTED_RESULT_NOTE
+    from tools.tasks import TaskRegistry
+
+    started = []
+    registry = TaskRegistry()
+    monkeypatch.setattr(terminal, "tasks", registry)
+    monkeypatch.setattr(terminal, "_read_back_cwd", lambda: None)
+    snapshots = []
+
+    def read_followup(prompt, agent):
+        snapshots.append(agent.session_store.load_history(agent.current_session_id))
+        return ""
+
+    monkeypatch.setattr(core, "read_plain", read_followup)
+
+    def shell(*args, **kwargs):
+        if phase == "unknown":
+            raise core.InterruptSignal()
+        started.append(len(started) + 1)
+        return (f"output-{started[-1]}".encode(), b"warning", 0, "git-bash",
+                False, phase == "running")
+
+    def confirm(prompt):
+        if phase == "before":
+            raise core.InterruptSignal()
+        return "y"
+
+    monkeypatch.setattr(terminal, "_run_shell", shell)
+    llm = _MultiToolLLM([("terminal", {"command": "echo A"}),
+                         ("terminal", {"command": "echo B"})])
+    agent = _make_agent(llm)
+    agent.memory_extractor.log_path = str(tmp_path / "memory.jsonl")
+    agent.autopilot = auto
+    agent.tools.set_confirm_provider(confirm)
+    agent._drain_interrupt = lambda: phase == "returned" and bool(started)
+    answer = agent.chat("test")
+    assert (answer == INTERRUPTED_TEXT) == (phase != "normal")
+    assert len(started) == {"before": 0, "running": 1, "unknown": 0,
+                            "returned": 1, "normal": 2}[phase]
+    sid = agent.current_session_id
+    store = agent.session_store
+    summary = agent.turn_context.runs
+    assert len(summary) == 2
+    saved = store.load_history(sid)
+    store.release_session_lock(sid, agent._session_owner)
+    followup = ScriptedLLM([])
+    resumed = _make_agent(followup)
+    resumed.session_store = store
+    resumed.memory_extractor.log_path = str(tmp_path / "memory.jsonl")
+    assert resumed.resume_session(sid)
+    recovered = list(resumed.history)
+    resumed.chat("刚才运行了吗？")
+    sent = next(batch for batch in followup.seen_messages
+                if any(m.get("role") == "tool" for m in batch))
+
+    if phase != "normal":
+        assert len(snapshots) == (0 if auto else 1)
+    for history in (agent.history, saved, recovered, sent, *snapshots):
+        assert pairing_ok(history)[0]
+        first, second = [m["content"] for m in history if m["role"] == "tool"]
+        if phase == "normal":
+            assert "output-2" in second
+        else:
+            assert second == SKIPPED_TEXT
+            assert "未开始" in summary[1].outcome
+        if phase == "before":
+            assert first == SKIPPED_TEXT and "确认" in summary[0].outcome
+        elif phase in ("running", "unknown"):
+            assert first.startswith("[结果未知]") and "安全地重新调用" not in first
+            assert "结果未知" in summary[0].outcome
+            if phase == "running":
+                assert "output-1" in first and "warning" in first and "部分输出" in first
+                assert "output-1" in summary[0].outcome
+                assert registry.all_tasks()[0].status == "interrupted"
+            else:
+                assert "是否开始" in first
+        else:
+            assert "output-1" in first and "output-1" in summary[0].outcome
+            assert (INTERRUPTED_RESULT_NOTE in first) == (phase == "returned")
+
+
+def _busy_input(agent, text="/p"):
+    listener = agent._interrupt_listener
+    with listener._lock:
+        listener._buffer += text + "\n"
+
+
+@pytest.mark.parametrize("auto", [False, True])
+@pytest.mark.parametrize("when", ["model", "retry", "queued", "confirm", "batch"])
+def test_m2_stop_blocks_next_action(monkeypatch, tmp_path, auto, when):
+    """V23：记录停止到达时点和实际启动，不依赖最终回复措辞。"""
+    import tools.terminal as terminal
+    from session_store import SKIPPED_TEXT
+    monkeypatch.setenv("DUMMY_NO_INTERRUPT_LISTENER", "1")
+    monkeypatch.setattr(core, "read_plain", lambda *args, **kw: "")
+    monkeypatch.setattr(terminal, "_read_back_cwd", lambda: None)
+    monkeypatch.setattr(terminal, "tasks", terminal.tasks.__class__())
+    batch = [("terminal", {"command": "echo first"}),
+             ("terminal", {"command": "echo second"})]
+    llm = ScriptedLLM([batch[0], batch[0]]) if when == "retry" else _MultiToolLLM(batch)
+    agent = _make_agent(llm)
+    agent.autopilot = auto
+    agent.memory_extractor.log_path = str(tmp_path / "memory.jsonl")
+    dispatched, started = [], []
+    chat = llm.chat
+    dispatch = agent.tools.dispatch
+
+    def model(*args, **kwargs):
+        msg = chat(*args, **kwargs)
+        if kwargs.get("tools") and msg.tool_calls:
+            if when == "model":
+                _busy_input(agent)
+            if when == "queued":
+                _busy_input(agent, "note")
+                _busy_input(agent)
+            if when == "retry" and llm.main_calls == 2:
+                _busy_input(agent)
+        return msg
+
+    def observe_dispatch(name, arguments):
+        dispatched.append(arguments["command"])
+        return dispatch(name, arguments)
+
+    def approve(prompt):
+        if when == "confirm":
+            _busy_input(agent)
+        return "y"
+
+    def shell(*args, **kwargs):
+        started.append(True)
+        return b"first-output", b"", 1 if when == "retry" else 0, "git-bash", False, False
+
+    llm.chat = model
+    agent.tools.dispatch = observe_dispatch
+    agent.tools.set_confirm_provider(approve)
+    monkeypatch.setattr(terminal, "_run_shell", shell)
+    if when == "batch":
+        # 在第一个工具的检查点 A 之后、第二个工具派发之前插入停止。
+        persist = agent._persist_history
+
+        def after_save():
+            persist()
+            if agent.history[-1]["role"] == "tool" and len(started) == 1:
+                _busy_input(agent)
+        agent._persist_history = after_save
+
+    assert agent.chat("test") == INTERRUPTED_TEXT
+    allow_first = when in ("batch", "retry")
+    assert len(started) == int(allow_first)
+    assert len(dispatched) == int(allow_first or when == "confirm")
+    for history in (agent.history, agent.session_store.load_history(agent.current_session_id)):
+        assert pairing_ok(history)[0]
+        first, second = [m["content"] for m in history if m["role"] == "tool"]
+        assert second == SKIPPED_TEXT
+        if allow_first:
+            assert "first-output" in first
+        else:
+            assert first == SKIPPED_TEXT
+    assert agent.chat("new turn") != INTERRUPTED_TEXT
+    assert len(started) == int(allow_first)

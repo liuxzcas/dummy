@@ -55,7 +55,7 @@
 | 9 | `99-scratch/architecture-review.md` | 两项定向重构 | A | `_inject_section` 已做；另 2 项未做 | 小 |
 | 10 | `02-phase2-memory/phase2.2_plan.md` §8 | 每 5 次重建摘要 | A | 压缩器无重建计数 | 小 |
 | 11 | `07-phase4-proactive/phase4-step1-…-design.md` §7 | 检查项沉淀（check 库） | A | 刻意推迟，无库无代码 | 待定 |
-| 12 | `90-research/system1-and-context-assembly-eval.md` §2.3 | 四区 Context Assembler | A | 零实施（评估性质的方案） | 大 |
+| 12 | `90-research/system1-and-context-assembly-eval.md` §2.3 | 四区 Context Assembler ⛔ **已作废**（12-15） | A | 零实施（评估性质的方案） | 大 |
 | 13 | 同上 §3 | `.exe` 打包 / 自动更新 / 反馈回传 | A | 零实施（可行性备忘） | 大 |
 | 14 | SRS FR-3.3 | `retention` / `legacy_images` 接 CLI | A | 模块已写完，`main.py` 无引用 | 小 |
 | 15 | `phase4-step2-…-design.md` §8.5 | 存量 5 条超长记忆拆分 | A | 代码有 120 字上限，老数据未处理 | 小 |
@@ -369,6 +369,8 @@
 
 ### 9. 四区上下文装配（Context Assembler）
 
+> ⛔ **【已作废】（2026-12-15）** 作者决定**推翻现有所有四区/Zone 4 设计**。本条不再是待办，仅保留作过程记录。
+
 **文档**：`90-research/system1-and-context-assembly-eval.md` §2.3
 性质：评估备忘，但方案本身已经具体到分区
 
@@ -619,7 +621,7 @@ Hermes 写的临时验证脚本规范，`version 1.0.0`，但放在 `skills-draf
 **第三批（需要单独排期和真机验证）**
 10. 跨平台打断（保守版：POSIX `select`+`termios`，见 #12 的 migration-plan 第 3 步）
 11. 输入层 v2 第 3-5 步 / 流式输出
-12. 四区 Context Assembler 的 Zone 4（#9）—— 唯一能按任务独立拼接、不污染主前缀的旁路
+12. ~~四区 Context Assembler 的 Zone 4（#9）—— 唯一能按任务独立拼接、不污染主前缀的旁路~~ ⛔ **已作废**（12-15）
 13. `.exe` 打包（#10）
 
 **暂不排期**：检查项沉淀（#11 的 check 库）、并发、知识图谱、Cron/Gateway/Sub-agent/Plugin/GUI。

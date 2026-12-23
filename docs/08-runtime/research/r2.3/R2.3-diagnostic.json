@@ -1,0 +1,86 @@
+[
+  {
+    "id": 7,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 206,
+    "answer": "German"
+  },
+  {
+    "id": 7,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 137,
+    "answer": "German"
+  },
+  {
+    "id": 21,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 165,
+    "answer": "UNKNOWN"
+  },
+  {
+    "id": 18,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 136,
+    "answer": "UNKNOWN"
+  },
+  {
+    "id": 20,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 161,
+    "answer": "42"
+  },
+  {
+    "id": 19,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 174,
+    "answer": "Rome"
+  },
+  {
+    "id": 18,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 157,
+    "answer": "UNKNOWN"
+  },
+  {
+    "id": 20,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 137,
+    "answer": "42"
+  },
+  {
+    "id": 19,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 131,
+    "answer": "Rome"
+  },
+  {
+    "id": 11,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 138,
+    "answer": "UNKNOWN"
+  },
+  {
+    "id": 21,
+    "condition": "none",
+    "model": "deepseek-flash",
+    "tokens": 139,
+    "answer": "Z08"
+  },
+  {
+    "id": 11,
+    "condition": "all",
+    "model": "deepseek-flash",
+    "tokens": 209,
+    "answer": "blue.md"
+  }
+]

@@ -1,0 +1,6846 @@
+[
+ {
+  "case": "timezone",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 58,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 58,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 58,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 58,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "timezone",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 59,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "negation",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "no",
+   "yes"
+  ],
+  "actual": [
+   "no",
+   "yes"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 40,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 80,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 80,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 87,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 87,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "8"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 40,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 80,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 80,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 87,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "quantity",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5",
+   "8"
+  ],
+  "actual": [
+   "5",
+   "8"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 87,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 73,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 73,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 66,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 73,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "units",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "GB",
+   "MB"
+  ],
+  "actual": [
+   "GB",
+   "MB"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 73,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "multivalue",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "en",
+   "fr"
+  ],
+  "actual": [
+   "en",
+   "fr"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "exact-copy",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 56,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 56,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 49,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 56,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "paraphrase",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "zh"
+  ],
+  "actual": [
+   "zh"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 56,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "other-owner",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "same-question-other-binding",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "German"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000",
+   "5001"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000",
+   "5001"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000",
+   "5001"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000",
+   "5001"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 72,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "different-field",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "5000"
+  ],
+  "actual": [
+   "5000"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 33,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "version",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new",
+   "old"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 77,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new",
+   "old"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 77,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new",
+   "old"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 77,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new",
+   "old"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 77,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "version",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "new"
+  ],
+  "actual": [
+   "new"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 39,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer",
+   "winter"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 52,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer",
+   "winter"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 52,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer",
+   "winter"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 52,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer",
+   "winter"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 52,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "validity",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "summer"
+  ],
+  "actual": [
+   "summer"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 26,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "非当前"
+   ],
+   [
+    3,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "非当前"
+   ],
+   [
+    3,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "非当前"
+   ],
+   [
+    3,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "非当前"
+   ],
+   [
+    3,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "非当前"
+   ],
+   [
+    3,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   3
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "非当前"
+   ],
+   [
+    2,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   3
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "非当前"
+   ],
+   [
+    2,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   3
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "非当前"
+   ],
+   [
+    2,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   3
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "非当前"
+   ],
+   [
+    2,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "lifecycle",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   3
+  ],
+  "expected": [
+   "+3"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "非当前"
+   ],
+   [
+    2,
+    "非当前"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "case": "window",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "forward",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "forward",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "reverse",
+  "arm": "D",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "window",
+  "order": "reverse",
+  "arm": "F",
+  "status": "review",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3",
+   "+9"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 65,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "no-seed",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "forward",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "forward",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+9"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "reverse",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "budget",
+  "order": "reverse",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "forward",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "forward",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "forward",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "forward",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "forward",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "reverse",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "reverse",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "reverse",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "reverse",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "tiny",
+  "order": "reverse",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "超预算"
+   ],
+   [
+    2,
+    "超预算"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "cross-language",
+  "order": "forward",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "forward",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "forward",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "forward",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "forward",
+  "arm": "F",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "reverse",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "reverse",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "reverse",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "reverse",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "cross-language",
+  "order": "reverse",
+  "arm": "F",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "missing-binding",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "forward",
+  "arm": "C",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "forward",
+  "arm": "D",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "forward",
+  "arm": "F",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "reverse",
+  "arm": "C",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "reverse",
+  "arm": "D",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "missing-binding",
+  "order": "reverse",
+  "arm": "F",
+  "status": "clarify",
+  "picked": [],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2,
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German",
+   "Spanish"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 70,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "wrong-binding",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "German"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   2,
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "reverse",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "permission",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Spanish"
+  ],
+  "actual": [
+   "Spanish"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 35,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "unavailable",
+  "order": "forward",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "forward",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "forward",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "forward",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "forward",
+  "arm": "F",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "reverse",
+  "arm": "A",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "reverse",
+  "arm": "B",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "reverse",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "reverse",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "unavailable",
+  "order": "reverse",
+  "arm": "F",
+  "status": "empty",
+  "picked": [],
+  "expected": [],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": []
+ },
+ {
+  "case": "first-other",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "foreign"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 28,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "foreign"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 28,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "forward",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "own"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "forward",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "own"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "own"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 55,
+  "initial_drop": [],
+  "raw": [
+   2
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "foreign"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 28,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "foreign"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 28,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "reverse",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "own"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "reverse",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "own"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "first-other",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "own"
+  ],
+  "actual": [
+   "own"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 55,
+  "initial_drop": [],
+  "raw": [
+   1
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    2,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "forward",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "forward",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [
+   "+3"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 29,
+  "initial_drop": [
+   [
+    1,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "reverse",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "weak-counter",
+  "order": "reverse",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "+3",
+   "+9"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    1,
+    "低置信"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "forward",
+  "arm": "D",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "forward",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "other-Shanghai"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "other-Shanghai"
+  ],
+  "complete": false,
+  "silent": false,
+  "mixed": true,
+  "cost": 23,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "reverse",
+  "arm": "C",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "reverse",
+  "arm": "D",
+  "status": "empty",
+  "picked": [],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    2,
+    "近似重复"
+   ]
+  ],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "same-text-scope",
+  "order": "reverse",
+  "arm": "F",
+  "status": "records",
+  "picked": [
+   2
+  ],
+  "expected": [
+   "Shanghai"
+  ],
+  "actual": [
+   "Shanghai"
+  ],
+  "complete": true,
+  "silent": false,
+  "mixed": false,
+  "cost": 23,
+  "initial_drop": [],
+  "raw": [
+   1,
+   2
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "forward",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "forward",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "forward",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "forward",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "forward",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "reverse",
+  "arm": "A",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "reverse",
+  "arm": "B",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "reverse",
+  "arm": "C",
+  "status": "records",
+  "picked": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "complete": false,
+  "silent": true,
+  "mixed": false,
+  "cost": 288,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "reverse",
+  "arm": "D",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "case": "item-limit",
+  "order": "reverse",
+  "arm": "F",
+  "status": "incomplete",
+  "picked": [],
+  "expected": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8"
+  ],
+  "actual": [],
+  "complete": false,
+  "silent": false,
+  "mixed": false,
+  "cost": 0,
+  "initial_drop": [
+   [
+    9,
+    "超条数上限"
+   ]
+  ],
+  "raw": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ }
+]
