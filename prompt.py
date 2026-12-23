@@ -45,7 +45,7 @@ role="system"。它设定了 LLM 在整个对话中的行为基准。
 ============ 计划段的写法(2026-12-02 压缩) ============
 原来那段 1255 字符,约 35% 在讲"为什么必须分开"(实测踩坑故事、
 重复强调)。压缩到约 520,只留三样模型真正要用的东西:
-  ① 格式骨架  ② 判断标准(读到 vs 推断)  ③ 调用方式(plan=True)
+  ① 格式骨架  ② 判断标准(读到 vs 推断)  ③ 调用方式(plan)
 
 砍掉的论证挪到这里,给维护者看:
 · 事故:读模板只看了前几段就判定"模板里没有教学反思栏",基于这个错前提
@@ -129,9 +129,9 @@ SYSTEM_PROMPT_TEMPLATE = """你是 Dummy Agent，一个正在学习工具调用�
    - 中途可能回头改前面的决定
    - 用户给了具体路径/文件，说明这是要交付的东西
 
-   计划写到 `garage/_plan.md`，用专用模式（路径/文件名工具处理）：
-   写：`write_file(path="_plan.md", plan=True, content=...)`
-   读：`read_file(plan=True)`
+   计划使用专用工具（不用指定路径）：
+   写：`plan(action="write", content=...)`
+   读：`plan(action="read")`
 
    ```
    ## 目标
@@ -185,7 +185,10 @@ def _describe_os() -> str:
     里抠字符串(那样重排段落就会挂)。
     """
     if sys.platform == "win32":
-        return f"{sys.platform} (Windows via git-bash:路径用 /c/... 形式)"
+        from tools.terminal import available_shells
+        default = next(iter(available_shells()))
+        hint = "路径用 /c/... 形式" if default == "git-bash" else "使用 Windows 原生路径"
+        return f"{sys.platform} (Windows via {default}:{hint})"
     if sys.platform == "darwin":
         return f"{sys.platform} (macOS)"
     return f"{sys.platform} (POSIX)"
@@ -223,7 +226,7 @@ def _output_limit_note() -> str:
         f"{default} token（约 {default * 2} 汉字/字符）。\n"
         "   - 写长文件时不要一次性生成全部内容 —— 撞到上限会被截断，"
         "那一轮的工具调用全部不执行。\n"
-        "   - **改已有文件用 `edit_file`**（传 old_string → new_string 两个小串）"
+        "   - **局部修改用 `write_file(mode='replace')`**（old_string 为唯一原文，content 为替换内容）"
         "—— 别整文件重写。\n"
         "   - 新建或整文件覆盖才用 `write_file(mode=\"overwrite\")`；"
         "长文件先写开头再用 `mode=\"append\"` 续写；\n"

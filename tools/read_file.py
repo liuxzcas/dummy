@@ -29,6 +29,7 @@ core 注入的 _confirm 函数统一处理。_confirm 为 None 时跳过确认�
 """
 
 import os
+from io import BytesIO
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -124,11 +125,11 @@ def _try_decode(raw: bytes) -> tuple[str, str, int]:
 _DOC_EXTS = (".docx", ".pdf")
 
 
-def _read_docx(path: str) -> str:
+def _read_docx(path: str, raw: bytes) -> str:
     """按 docx 结构输出:段落 + 每张表的每行每格。不截断。"""
     from docx import Document
 
-    d = Document(path)
+    d = Document(BytesIO(raw))
     out = [f"# {os.path.basename(path)}"]
 
     paras = [p.text.strip() for p in d.paragraphs]
@@ -156,14 +157,14 @@ def _read_docx(path: str) -> str:
     return "\n".join(out)
 
 
-def _read_pdf(path: str) -> str:
+def _read_pdf(path: str, raw: bytes) -> str:
     """按页输出 PDF 文字层。扫描件没有文字层时明确说明。"""
     try:
         import pymupdf
     except ImportError:
         import fitz as pymupdf
 
-    doc = pymupdf.open(path)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     out = [f"# {os.path.basename(path)} ({len(doc)} 页)"]
     empty = []
     for i, page in enumerate(doc):
@@ -181,36 +182,17 @@ def _read_pdf(path: str) -> str:
     return "\n".join(out)
 
 
-def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None, plan: bool = False, _confirm=None) -> str:
+def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None, _confirm=None) -> str:
     """读取文件内容并返回。
 
     参数：
     - path: 文件路径
     - offset: 起始行号（1-indexed，默认 1）
     - limit: 最大行数（默认 None，表示全部）
-    - plan: **读计划专用模式**(2026-12-02 用户定)。不传 path,直接读本会话的计划。
-    - _confirm: core 注入的确认函数(输入收集 + /p 拦截);None 时跳过确认
-
-    ============ plan=True:直接给本会话的计划 ============
-    与 write_file 的 plan=True 配套。用户原话:"读计划的规矩是比较清晰
-    和固定的,不要让模型自己发挥出计划内容本身以外的事情。"
-
-    模型不需要知道计划存在哪个文件、叫什么名字、会话 id 是多少 ——
-    这些都由 turn_context.plan_path() 裁决,和写的那一头用同一份规则。
-    两边各拼一次路径正是这次出问题的根因(写认 cw/_plan.md,读只查根目录)。
+    - _confirm: 读取前确认。
     """
-    if plan:
-        import turn_context
-        sid = workspace._plan_session_id()
-        target = turn_context.plan_path(sid)
-        if not os.path.exists(target):
-            return ("[本会话还没写计划] 需要写时用 "
-                    "write_file(path=\"_plan.md\", plan=True, content=...)。"
-                    "简单问答、跑一条命令这类事不需要计划。")
-        path = target
-    elif not path:
-        # schema 里 path 不再是 required(plan=true 时不传),所以这里兜一句
-        return "[错误] read_file 缺少 path(读计划请用 plan=true)"
+    if not path:
+        return "[错误] read_file 缺少 path"
 
     resolved = workspace.resolve(path)
     # Check metadata only: no contents are read before consent.
@@ -237,11 +219,13 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
 
     # 结构化文档:走专用读取,不进下面的文本分支(也不适用 offset/limit)
     ext = os.path.splitext(resolved)[1].lower()
+    from .registry import ReadReceipt
     if ext in _DOC_EXTS:
         try:
-            if ext == ".docx":
-                return _read_docx(resolved)
-            return _read_pdf(resolved)
+            with open(resolved, "rb") as f:
+                raw = f.read()
+            parse = _read_docx if ext == ".docx" else _read_pdf
+            return ReadReceipt(parse(resolved, raw), resolved, raw)
         except FileNotFoundError:
             return f"[错误] 文件不存在: {path}"
         except Exception as e:
@@ -331,5 +315,4 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
                 + " —— 这些位置的真实内容不可信,不要据此下结论;"
                   "可改用 terminal + python 以指定编码读,或用 read_image 看渲染结果")
         tail = "\n".join(notes) + "\n" + tail
-    from .registry import ReadReceipt
     return ReadReceipt(tail, resolved, raw)

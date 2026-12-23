@@ -31,6 +31,8 @@ pytestmark = pytest.mark.core
 
 def _with_platform(monkeypatch, value):
     monkeypatch.setattr(P.sys, "platform", value)
+    if value == "win32":
+        monkeypatch.setattr("tools.terminal.available_shells", lambda: {"git-bash": "bash.exe"})
 
 
 # ---------------------------------------------------------------- 核心:不能写死
@@ -95,3 +97,9 @@ def test_no_platform_assumption_leaks(monkeypatch):
     sp = P.build_system_prompt(["terminal"])
     for bad in ("git-bash", "cygpath", "C:\\\\"):
         assert bad not in sp, f"linux 的 prompt 里出现了 Windows 专有内容: {bad}"
+
+
+def test_windows_without_bash_reports_cmd(monkeypatch):
+    monkeypatch.setattr(P.sys, "platform", "win32")
+    monkeypatch.setattr("tools.terminal.available_shells", lambda: {"cmd": "cmd.exe"})
+    assert "cmd" in P._describe_os() and "git-bash" not in P._describe_os()

@@ -272,7 +272,7 @@ class TestTruncationMessage:
         agent = _make_agent(ScriptedLLM([]))
         fake = [type("TC", (), {"function": type("F", (), {"name": "terminal"})()})()]
         msg = agent._truncation_block_message(fake, "length")
-        assert "edit_file" in msg, "截断提示没提 edit_file(与 prompt.py 自相矛盾)"
+        assert "replace" in msg and "old_string" in msg and "edit_file" not in msg
         assert "heredoc" in msg.lower() or "EOF" in msg, "没提别用 heredoc 写大文件"
         assert "用 terminal 跑脚本生成" not in msg, "还在引导用 terminal 跑脚本生成"
 

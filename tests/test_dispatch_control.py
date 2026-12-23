@@ -68,9 +68,9 @@ def test_expired_worker_cannot_use_late_approval():
     assert ended.wait(5) and not ran
 
 
-@pytest.mark.parametrize("name", ["write_file", "edit_file"])
+@pytest.mark.parametrize("name", ["overwrite", "replace"])
 def test_late_stop_prevents_real_file_commit(tmp_path, monkeypatch, name):
-    from tools import edit_file, write_file
+    from tools import write_file
     import workspace
 
     target = tmp_path / "draft.txt"
@@ -85,14 +85,12 @@ def test_late_stop_prevents_real_file_commit(tmp_path, monkeypatch, name):
         stop.set()
         return True
 
-    if name == "write_file":
-        monkeypatch.setattr(write_file, "_show_diff", late_preview)
-        args = {"path": str(target), "content": "replacement"}
-    else:
-        monkeypatch.setattr(edit_file, "_show_edit_preview", late_preview)
-        args = {"path": str(target), "old_string": "original", "new_string": "replacement"}
+    monkeypatch.setattr(write_file, "_show_diff", late_preview)
+    args = {"path": str(target), "content": "replacement", "mode": name}
+    if name == "replace":
+        args["old_string"] = "original"
     with pytest.raises(InterruptSignal) as err:
-        registry.dispatch(name, args)
+        registry.dispatch("write_file", args)
     assert err.value.phase == "before"
     assert target.read_text(encoding="utf8") == "original"
     assert list(tmp_path.glob("*.hermes-tmp")) == []

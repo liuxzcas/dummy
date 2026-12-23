@@ -28,8 +28,8 @@ def test_scope_and_file_receipts_through_resume(tmp_path, monkeypatch):
     a.chat("生成报告")
     sid = a.current_session_id
     a.session_store.release_session_lock(sid, a._session_owner)
-    b = make(tmp_path, monkeypatch, [("edit_file", {"path": path, "old_string": "one",
-                                                   "new_string": "two"})])
+    b = make(tmp_path, monkeypatch, [("write_file", {"mode": "replace", "path": path, "old_string": "one",
+                                                   "content": "two"})])
     assert b.resume_session(sid)
     b.chat("更新报告")
     b.session_store.add_memory("other", "项目文件修改 教案课时 unrelated")
@@ -70,7 +70,7 @@ def test_syntax_check_is_bound_to_commit(tmp_path, monkeypatch):
     path = str(tmp_path / "program.py")
     a = make(tmp_path, monkeypatch, [
         ("write_file", {"path": path, "content": "a=1"}),
-        ("edit_file", {"path": path, "old_string": "a=1", "new_string": "a=2",
+        ("write_file", {"mode": "replace", "path": path, "old_string": "a=1", "content": "a=2",
                        "verify": False})])
     a.chat("生成并修订程序")
     report = a.activity_report()

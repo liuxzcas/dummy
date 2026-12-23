@@ -304,6 +304,11 @@ def close_interrupted_tool_sequence(
 PREVIEW_TOOLS = frozenset({"read_file", "lookup_context"})
 
 
+def preview_allowed(tool, action=None):
+    return tool in PREVIEW_TOOLS or (tool == "plan" and action == "read")
+
+
+
 class PendingAttemptError(RuntimeError):
     """An unresolved operation in this session must be checked first."""
 
@@ -1095,11 +1100,15 @@ class SessionStore:
                          (state, self._now_iso(), sid))
             return state
 
-    def prepare_attempt(self, sid, owner, tool, call_id, *, resource_key=None,
+    def prepare_attempt(self, sid, owner, tool, call_id, *, resource_key=None, plan_action=None,
                         task_ref=(None, None), expected_generation=None):
         """执行前先留恢复依据。单前台串行执行，不覆盖未决尝试。"""
-        read_only = ("lookup_context", "read_file", "read_image", "web_search", "web_extract")
-        if tool not in ("write_file", "edit_file"):
+        read_only = ("lookup_context", "plan.read", "read_file", "read_image", "web_search", "web_extract")
+        if tool in ("plan.read", "plan.write"):
+            return None  # internal attempt labels cannot be requested as tool names
+        if tool == "plan" and plan_action not in ("read", "write"):
+            return None
+        if tool not in ("write_file", "edit_file") and not (tool == "plan" and plan_action == "write"):
             resource_key = None
         with self._connect() as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -1114,13 +1123,15 @@ class SessionStore:
             task = self._task(conn, sid)
             if self.task_ref(task) != task_ref:
                 return None
-            if task and task["preview"] and tool not in PREVIEW_TOOLS:
+            if task and task["preview"] and not preview_allowed(tool, plan_action):
                 return None
             if conn.execute("SELECT 1 FROM runtime_attempts WHERE session_id=? "
                             "AND status='pending'", (sid,)).fetchone():
                 return None
             # Compare and reserve under the same SQLite writer lock. Unknown
             # tools (including terminal) may affect any resource in this store.
+            if tool == "plan":
+                tool = "plan." + plan_action
             if tool not in read_only:
                 for other, other_tool, key in conn.execute(
                     "SELECT session_id,tool,resource_key FROM runtime_attempts WHERE status='pending'"

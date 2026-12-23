@@ -256,15 +256,15 @@ def test_other_file_can_finish_and_shared_target_reopens_after_resolution(start,
     assert path.read_text() == "XZ"
 
 
-@pytest.mark.parametrize("tool", ["edit_file", "terminal"])
+@pytest.mark.parametrize("tool", ["write_file", "terminal"])
 def test_alias_and_unknown_write_block_before_dispatch(start, tmp_path, tool):
     path = tmp_path / "shared"
     a = start(write(path, "X"))
     observe_writes(a, path, lose_receipt=True)
     with pytest.raises(RuntimeError, match="lost receipt"):
         a.chat("A")
-    args = ({"path": str(tmp_path / "sub" / ".." / "shared"), "old_string": "X", "new_string": "Y"}
-            if tool == "edit_file" else {"command": "echo fixture"})
+    args = ({"path": str(tmp_path / "sub" / ".." / "shared"), "old_string": "X", "mode": "replace", "content": "Y"}
+            if tool == "write_file" else {"command": "echo fixture"})
     b = start((tool, args))
     b.autopilot = False
     b.tools.dispatch = lambda *args: pytest.fail("conflicting write dispatched")
@@ -331,12 +331,12 @@ def test_legacy_write_has_unknown_scope_after_upgrade(tmp_path):
 def test_plan_reservation_uses_redirected_path(start):
     a = start()
     a._ensure_session()
-    key = a._write_resource("write_file", {"plan": True, "path": "ignored"})
+    key = a._write_resource("plan", {"action": "write"})
     assert key and key == a._write_resource("write_file", {"path": "dir/_plan.md"})
     assert key == a._write_resource("edit_file", {"path": workspace.resolve("_plan.md")})
     a.reset()
     a._ensure_session()
-    assert key != a._write_resource("write_file", {"plan": True})
+    assert key != a._write_resource("plan", {"action": "write"})
 
 
 def test_pending_lookup_does_not_reserve_unrelated_writes(start, tmp_path):
@@ -348,3 +348,17 @@ def test_pending_lookup_does_not_reserve_unrelated_writes(start, tmp_path):
     observe_writes(b, path)
     b.chat("B")
     assert path.read_text() == "B"
+
+
+def test_plan_write_conflicts_and_read_does_not(start):
+    a = start()
+    a._ensure_session()
+    key = a._write_resource("plan", {"action": "write"})
+    store = a.session_store
+    assert store.prepare_attempt(a.current_session_id, a._session_owner, "plan", "p",
+                                 plan_action="write", resource_key=key)
+    b = start()
+    b._ensure_session()
+    with pytest.raises(PendingAttemptError):
+        store.prepare_attempt(b.current_session_id, b._session_owner, "write_file", "w", resource_key=key)
+    assert store.prepare_attempt(b.current_session_id, b._session_owner, "plan", "r", plan_action="read")

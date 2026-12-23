@@ -28,7 +28,13 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools import create_default_registry        # noqa: E402
-from tools.edit_file import edit_file_handler   # noqa: E402
+from tools.write_file import write_file_handler
+
+
+def edit_file_handler(path, old_string, new_string, verify=True, _confirm=lambda _: "y"):
+    """临时文件在项目外，显式授权；所有替换用例直接走新入口。"""
+    return write_file_handler(path, new_string, mode="replace", old_string=old_string,
+                              verify=verify, _confirm=_confirm)
 
 
 pytestmark = pytest.mark.core
@@ -173,10 +179,14 @@ class TestConfirmAndAtomic:
         edit_file_handler(f, "hello", "bye", _confirm=lambda _p: "y")
         assert not (tmp_path / "a.txt.hermes-tmp").exists()
 
-    def test_confirm_none_skips(self, tmp_path):
-        """_confirm=None 时跳过确认(同 write_file 约定)。"""
+    def test_confirm_none_skips(self, tmp_path, monkeypatch):
+        """项目内允许无确认提供者，项目外必须显式确认。"""
         f = _write(tmp_path, "a.txt", "hello\n")
-        edit_file_handler(f, "hello", "bye")
+        import workspace
+        assert "取消" in edit_file_handler(f, "hello", "bye", _confirm=None)
+        assert (tmp_path / "a.txt").read_text() == "hello\n"
+        monkeypatch.setattr(workspace, "GARAGE_DIR", str(tmp_path))
+        edit_file_handler(f, "hello", "bye", _confirm=None)
         assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "bye\n"
 
 
@@ -211,32 +221,25 @@ class TestRegistration:
 
     def test_registered_with_name(self):
         reg = create_default_registry()
-        assert "edit_file" in reg.list_tools()
+        assert "edit_file" not in reg.list_tools()
+        schemas = {t["function"]["name"]: t["function"] for t in reg.get_tool_definitions()}
+        assert "edit_file" not in schemas
+        params = schemas["write_file"]["parameters"]
+        assert set(params["required"]) == {"path", "content"}
+        assert "replace" in params["properties"]["mode"]["enum"]
+        assert "old_string" in params["properties"]
+        assert "replace" in schemas["write_file"]["description"]
 
-    def test_required_is_exactly_three(self):
+    def test_replace_requires_original(self):
         reg = create_default_registry()
-        names = {t["function"]["name"] for t in reg.get_tool_definitions()}
-        assert "edit_file" in names
-        schema = next(t["function"] for t in reg.get_tool_definitions()
-                      if t["function"]["name"] == "edit_file")
-        assert set(schema["parameters"]["required"]) == {
-            "path", "old_string", "new_string"}
-
-    def test_description_mentions_prefer_edit(self):
-        """description 里应说明「改已有文件优先用 edit_file」——
-        这是告诉模型该选哪个工具的关键句。"""
-        reg = create_default_registry()
-        schema = next(t["function"] for t in reg.get_tool_definitions()
-                      if t["function"]["name"] == "edit_file")
-        assert "edit_file" in schema["description"]
-        assert "write_file" in schema["description"]
+        assert reg._missing_required("write_file", dict(path="p", mode="replace", content="")) == ["old_string"]
 
     def test_confirm_flag_true(self):
         """edit_file 会改文件 → confirm=True(走确认通道)。"""
         # 用 dispatch 测:没有 confirm provider 时会走 _confirm is None?
         # 这里只查 schema 上带 confirm 的事实 —— registry 里 confirm 是 Tool 字段
         reg = create_default_registry()
-        tool = reg._tools["edit_file"]
+        tool = reg._tools["write_file"]
         assert tool.confirm is True
 
 
@@ -247,8 +250,8 @@ class TestPromptMentions:
 
     def test_prompt_mentions_edit_file_and_heredoc(self):
         import prompt
-        out = prompt.build_system_prompt(["edit_file", "write_file", "terminal"])
-        assert "edit_file" in out
+        out = prompt.build_system_prompt(["plan", "write_file", "terminal"])
+        assert "edit_file" not in out and "replace" in out and "old_string" in out
         assert "heredoc" in out.lower() or "EOF" in out
 
 # ============================================================
@@ -383,3 +386,25 @@ class TestEncodeErrorOnWriteback:
         edit_file_handler(str(p), "中文内容", "新的内容 😀")
         assert not (tmp_path / "gbk.txt.hermes-tmp").exists()
 
+
+
+def test_replace_dispatch_never_falls_back_to_overwrite(tmp_path):
+    reg = create_default_registry()
+    reg.set_confirm_provider(lambda _: "y")
+    p = tmp_path / "file.txt"
+    p.write_bytes(b"aaa\r\nkeep\n")
+    for args in ({"old_string": "aaa"}, {"old_string": None}, {"mode": "replace"},
+                 {"mode": "replace", "old_string": "aa"}, {"mode": "replace", "old_string": "absent"}):
+        result = reg.dispatch("write_file", dict(path=str(p), content="", **args))
+        assert "成功" not in result and p.read_bytes() == b"aaa\r\nkeep\n"
+    result = reg.dispatch("write_file", dict(path=str(p), mode="replace", old_string="aaa\n", content=""))
+    assert "修改成功" in result and p.read_bytes() == b"keep\n"
+
+
+@pytest.mark.parametrize("enc,bom", [("utf-16-be", b"\xfe\xff"), ("utf-16-le", b"\xff\xfe")])
+def test_replace_preserves_utf16_and_unmatched_lines(tmp_path, enc, bom):
+    p = tmp_path / "source.txt"
+    p.write_bytes(bom + "a\r\nb\r\nc\n".encode(enc))
+    result = write_file_handler(str(p), "新\n", mode="replace", old_string="b\n", _confirm=lambda _: "y")
+    assert "修改成功" in result
+    assert p.read_bytes() == bom + "a\r\n新\r\nc\n".encode(enc)

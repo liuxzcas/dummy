@@ -3,26 +3,7 @@ tools/terminal.py — terminal 工具实现
 
 在本地 shell 中执行命令并返回输出。
 
-=== 执行环境(2026-08-17 修复) ===
-
-早期用 subprocess shell=True:Windows 上 = cmd.exe,而 LLM 被提示为
-bash 习惯(路径 /d/、&&、; 分隔),cmd 不认 → 语法错误 → 返工浪费
-token(实测:一次 mkdir 返工 3 次)。
-
-现在:优先用 git-bash 执行(bash -lc "命令"):
-- LLM 的 bash 知识最丰富,路径/管道/重定向/脚本一致,返工率大降
-- 三平台逻辑统一(Linux/macOS 系统自带 bash),可移植
-- bash 找不到(Windows 无 git)时回退 shell=True(cmd),不更差
-- 输出首行标注 [SHELL: git-bash] / [SHELL: cmd],LLM 知道执行环境
-
-=== 编码说明（Windows 兼容） ===
-
-Windows 中文版默认编码是 GBK，而 git-bash 输出可能是 UTF-8。
-如果使用 subprocess 的 text=True 参数，Python 会用系统编码（GBK）
-解码输出，碰到非法字节会抛出 UnicodeDecodeError。
-
-修复方案：用 text=False（返回 bytes），手动 decode("utf-8", errors="replace")，
-非法字符被替换为 �，不会崩溃。
+执行前确定解释器；命令只执行一次。独立解码两个输出流及中断前的部分输出。
 
 === 确认机制（2026-08-14 定稿） ===
 
@@ -32,6 +13,9 @@ Windows 中文版默认编码是 GBK，而 git-bash 输出可能是 UTF-8。
 """
 
 import os
+import codecs
+import locale
+import shlex
 import re
 import shutil
 import subprocess
@@ -52,50 +36,69 @@ from tools.tasks import tasks, kill_process_tree   # noqa: E402
 
 
 def _find_bash() -> str | None:
-    """定位可用的 bash 解释器。
-
-    优先级:
-    1. 手动配置的 git-bash(环境变量 DUMMY_BASH_PATH 可覆盖;
-       默认值 = 开发机已验证的 git-bash 路径)——git-bash 是
-       手动配置项,不做自动探测(2026-08-17 用户决策)
-    2. 系统 PATH 中的 bash:其他机器默认命中 WSL 启动器
-       (System32\\bash.exe,WSL 正常时可用);Linux/macOS 命中
-       系统自带 bash
-    3. 都没有 → None(回退 shell=True)
-
-    ============ 为什么第 1 步必须返回**绝对路径**(2026-09-18 实测) ============
-    实测: 直接让子进程执行 "bash"(靠 PATH 解析)会**被 WSL 劫持**:
-
-        shutil.which("bash")
-          → C:\\Users\\xlinz\\AppData\\Local\\hermes\\git\\usr\\bin\\bash.EXE
-        subprocess.run(["bash", "-lc", "echo hi"])
-          → stderr: WSL (25 - Relay) ERROR: CreateProcessCommon:818:
-                    execvpe(/bin/bash) failed: No such file or directory
-          → returncode: 1
-
-    也就是说:Windows 会把裸命令名 "bash" 交给 WSL 启动器,而 WSL 里的
-    bash 不可用(本机 WSL 已知损坏)—— 命令直接失败,且报错信息与真实
-    原因(WSL 抢走)看起来不相关,极难排查。
-
-    用绝对路径(C:\\Program Files\\Git\\bin\\bash.exe)可以绕开这一层。
-    **不要把第 1 步改成 shutil.which("bash")** —— 那会重新引入这个问题。
-    """
-    configured = os.environ.get("DUMMY_BASH_PATH") or r"C:\Program Files\Git\bin\bash.exe"
+    """优先使用显式配置，Windows 不把 WSL 启动器当 Git Bash。"""
+    configured = os.environ.get("DUMMY_BASH_PATH")
+    if not configured and os.name == "nt":
+        configured = r"C:\Program Files\Git\bin\bash.exe"
     if configured and os.path.isfile(configured):
-        return configured
+        return os.path.abspath(configured)
     found = shutil.which("bash")
-    if found:
-        return found
-    return None
+    if found and os.name == "nt" and os.path.basename(os.path.dirname(found)).lower() in ("system32", "windowsapps"):
+        return None
+    return os.path.abspath(found) if found else None
 
+
+def available_shells():
+    """保持默认优先级。只公布当前主机可用的本地解释器。"""
+    shells = {}
+    bash = _find_bash()
+    if os.name == "nt":
+        if bash:
+            shells["git-bash"] = bash
+        shells["cmd"] = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")
+    else:
+        if bash:
+            shells["bash"] = bash
+        shells["sh"] = "/bin/sh"
+        if zsh := shutil.which("zsh"):
+            shells["zsh"] = zsh
+    for name in ("pwsh", "powershell"):
+        if path := shutil.which(name):
+            shells[name] = os.path.abspath(path)
+    return shells
+
+
+def _launch(command, selected):
+    name, exe = selected
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    if name == "cmd":
+        # 先在独立控制台设置 UTF-8，再启动解释命令的 cmd。延迟展开避免外层解析用户命令。
+        env["DUMMY_CMD_TEXT"] = 'set "DUMMY_CMD_TEXT="&' + command
+        chcp = os.path.join(os.path.dirname(exe), "chcp.com")
+        argv = (f'"{exe}" /d /v:on /s /c ""{chcp}" 65001 >nul && '
+                f'"{exe}" /d /v:off /s /c "!DUMMY_CMD_TEXT!""')
+    elif name in ("powershell", "pwsh"):
+        script = ("$OutputEncoding = [Console]::OutputEncoding = "
+                  "[System.Text.UTF8Encoding]::new($false)\n" + command)
+        argv = [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]
+    else:
+        if name == "git-bash":
+            env["LANG"] = "C.UTF-8"
+            if re.match(r"^\s*ssh(?:\.exe)?\s", command, re.I):
+                env["MSYS2_ARG_CONV_EXCL"] = "*"  # 远端路径不交给 MSYS 改写
+        argv = [exe, "-lc" if name in ("bash", "git-bash") else "-c", command]
+    return argv, env
+
+
+OUTPUT_ENCODINGS = ("auto", "utf-8", "gbk", "gb18030", "big5", "cp932", "cp1252", "utf-16-le", "utf-16-be")
 
 DEFAULT_TIMEOUT = 120     # 默认超时(秒)。对齐 Claude Code(120) / Hermes(180) 的做法
 MAX_TIMEOUT = 600         # 上限(秒)。对齐两家的硬上限(600)
 
 
 def _run_shell(command: str, timeout: int = DEFAULT_TIMEOUT, task=None,
-               cwd: str | None = None, on_poll=None):
-    """执行命令:优先 git-bash,回退系统默认 shell。
+               cwd: str | None = None, on_poll=None, selected=None):
+    """使用确认前选定的解释器执行一次，保留原始输出。
 
     返回 (stdout_bytes, stderr_bytes, returncode, shell_name, timed_out,
           interrupted)。
@@ -129,13 +132,9 @@ def _run_shell(command: str, timeout: int = DEFAULT_TIMEOUT, task=None,
     read1(n) 则是"读一次系统调用返回多少就给多少"。对"边跑边输出、
     可能永远填不满缓冲区"的长命令,必须用 read1。
     """
-    bash = _find_bash()
-    if bash:
-        argv = [bash, "-lc", command]
-        shell_name = "git-bash" if os.name == "nt" else "bash"
-    else:
-        argv = command
-        shell_name = "cmd" if os.name == "nt" else "sh"
+    selected = selected or next(iter(available_shells().items()))
+    shell_name = selected[0]
+    argv, env = _launch(command, selected)
 
     # ============ 为什么要 stdin=DEVNULL(2026-11-02 用户实测) ============
     # 用户报告:工具执行期间(/p 打断的场景 A)敲键盘完全无反应,
@@ -157,17 +156,23 @@ def _run_shell(command: str, timeout: int = DEFAULT_TIMEOUT, task=None,
               # 原来是死值 workspace.ensure();现在由 terminal_handler
               # 传 _session_cwd 进来,支持跨调用保持目录。
               "cwd": cwd or workspace.ensure()}
+    kwargs["env"] = env
     if os.name == "nt":
         # 独立进程组(便于整组终止;但 Windows 上没有 killpg,实际靠 taskkill /T)
         kwargs["creationflags"] = 0x00000200   # CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True      # POSIX:setsid,配合 os.killpg 使用
 
+    if os.name == "nt" and shell_name in ("cmd", "powershell", "pwsh"):
+        kwargs["creationflags"] |= subprocess.CREATE_NO_WINDOW
     check_before_action()
-    if bash:
-        proc = subprocess.Popen(argv, **kwargs)
-    else:
-        proc = subprocess.Popen(argv, shell=True, **kwargs)
+    # exit/超时可能跳过尾部标记，不沿用上次的目录。
+    try:
+        os.remove(_cwd_file_path())
+    except FileNotFoundError:
+        pass
+    check_before_action()
+    proc = subprocess.Popen(argv, **kwargs)
 
     if task is not None:
         task.pid = proc.pid
@@ -360,11 +365,50 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
-def _decode_and_clean(raw: bytes | None) -> str:
-    """bytes → str,并剥掉控制序列。"""
+def _decode_and_clean(raw: bytes | None, encoding="auto") -> str:
+    """优先 BOM、显式提示和 UTF-8。回退只重解已有字节，标注推断与损失。"""
     if not raw:
         return ""
-    return strip_ansi(raw.decode("utf-8", errors="replace").strip())
+    for bom, codec in ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                       (codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"),
+                       (codecs.BOM_UTF16_BE, "utf-16")):
+        if raw.startswith(bom):
+            encoding = codec
+            break
+    if encoding == "auto" and b"\0" in raw and len(raw) >= 4 and len(raw) % 2 == 0:
+        # 无 BOM 的 Windows 宽字符输出。仅在某一侧有连续明显的零字节时尝试。
+        for side, wide in ((1, "utf-16-le"), (0, "utf-16-be")):
+            if raw[side::2].count(0) >= max(2, len(raw) // 4) and 0 not in raw[1-side::2]:
+                try:
+                    decoded = raw.decode(wide)
+                except UnicodeDecodeError:
+                    break
+                if decoded.isprintable() or all(c.isprintable() or c in "\r\n\t" for c in decoded):
+                    return f"[编码推断 {wide}，未确认]\n" + strip_ansi(decoded)
+    codec = "utf-8" if encoding == "auto" else encoding
+    try:
+        text = raw.decode(codec)
+    except UnicodeDecodeError as exc:
+        if encoding == "auto":
+            # 本地多字节编码仅作为候选；远端和外部程序不一定使用宿主代码页。
+            local = locale.getpreferredencoding(False).lower()
+            candidates = ["gb18030"]
+            if local in ("cp932", "cp950", "big5", "shift_jis", "cp949"):
+                candidates.insert(0, local)
+            for candidate in candidates:
+                try:
+                    text = raw.decode(candidate)
+                except UnicodeDecodeError:
+                    continue
+                return f"[编码推断 {candidate.upper()}，未确认]\n" + strip_ansi(text)
+        text = raw.decode(codec, errors="backslashreplace")
+        return (f"[解码有损 {codec}，首处字节偏移 {exc.start}，异常字节已转义]\n"
+                + strip_ansi(text))
+    if "\x00" in text:
+        text = "[输出含 NUL，可能为二进制或宽字符文本]\n" + text.replace("\x00", r"\x00")
+    if "\ufffd" in text:
+        text = "[输出已含替换字符，原文可能丢失]\n" + text
+    return strip_ansi(text)
 
 
 # ============================================================
@@ -508,13 +552,13 @@ def _msys_to_native(path: str) -> str:
     if cygpath:
         try:
             r = subprocess.run([cygpath, "-w", p], capture_output=True,
-                               text=True, timeout=5)
+                               text=True, encoding="utf-8", timeout=5)
             if r.returncode == 0 and r.stdout.strip():
                 out = r.stdout.strip()
                 # 防御:转换结果必须是一个盘符开头的绝对路径
                 if re.match(r"^[a-zA-Z]:[\\/]", out):
                     return out
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, UnicodeError, subprocess.SubprocessError):
             pass
     # 兜底:只处理盘符形式
     m = re.match(r"^/(?:cygdrive/)?([a-zA-Z])(/.*)?$", p)
@@ -546,9 +590,9 @@ def _safe_cwd(path: str) -> str:
 def _read_back_cwd() -> str | None:
     """读回命令执行后记录的 cwd(由 _marked_command 写入)。"""
     try:
-        with open(_cwd_file_path(), encoding="utf-8") as f:
-            p = f.read().strip()
-    except (OSError, FileNotFoundError):
+        with open(_cwd_file_path(), encoding="utf-8-sig") as f:
+            p = f.read().rstrip("\r\n")
+    except (OSError, UnicodeError):
         return None
     p = _msys_to_native(p)
     return p if p and os.path.isdir(p) else None
@@ -570,19 +614,20 @@ def _marked_command(command: str, shell_name: str) -> str:
 
     修法:先存 $?,跑完 pwd 再 `exit $__rc` 还原。
     """
-    if shell_name in ("git-bash", "bash", "sh"):
+    if shell_name in ("git-bash", "bash", "sh", "zsh"):
         return (
             f"{command}\n"
             f"__dummy_rc=$?\n"
-            f'pwd -P > "{_cwd_file_path()}" 2>/dev/null || true\n'
+            f"pwd -P > {shlex.quote(_cwd_file_path())} 2>/dev/null || true\n"
             f"exit $__dummy_rc"
         )
     if shell_name == "cmd":
-        # cmd.exe 用 `cd`(无参数)打印当前目录;%ERRORLEVEL% 同理要保
-        return (command + chr(13) + chr(10)
-                + "set __DUMMY_RC=%ERRORLEVEL%" + chr(13) + chr(10)
-                + 'cd > "' + _cwd_file_path() + '" 2>nul' + chr(13) + chr(10)
-                + "exit /b %__DUMMY_RC%")
+        return command + '&&cd > "' + _cwd_file_path() + '"'
+    if shell_name in ("powershell", "pwsh"):
+        marker = _cwd_file_path().replace("'", "''")
+        return (command + "\n$dummyOk = $?\n$dummyRc = $LASTEXITCODE\n"
+                f"[IO.File]::WriteAllText('{marker}', $PWD.ProviderPath)\n"
+                "if (!$dummyOk) { if ($dummyRc) { exit $dummyRc }; exit 1 }; exit 0")
     return command
 # ============ 为什么需要它 ============
 # 用户要"全托管自动跑"(autopilot) —— 但全自动意味着没人拦着。
@@ -628,7 +673,7 @@ def _blocked_reason(command: str) -> str | None:
 
 
 def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
-                     on_poll=None) -> str:
+                     on_poll=None, shell="auto", output_encoding="auto") -> str:
     """在本地 shell 中执行命令，返回输出。
 
     确认交互在 handler 内,但输入收集与 '/p' 拦截由 core 注入的
@@ -637,6 +682,8 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
 
     timeout: 可选,单位秒。默认 120,最大 600。
     """
+    if not isinstance(command, str) or not command.strip() or "\x00" in command:
+        return "[参数错误] command 须为非空文本，不能含 NUL。未执行。"
     # ---- 危险命令黑名单(先于确认,不等人) ----
     # 命中直接拒绝:这不是"问用户要不要",而是硬拦截。
     # 全托管(autopilot)时没人能回答确认,不拦的话就是全自动执行破坏性命令。
@@ -646,6 +693,22 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
                 f"  命令: {command[:200]}\n"
                 f"  这属于不可逆或影响宿主系统的操作,不允许自动执行。\n"
                 f"  如需合法操作,请拆解成更小、可回退的步骤。")
+
+    shells = available_shells()
+    if shell == "auto":
+        shell = next(iter(shells))
+    if shell == "bash" and "git-bash" in shells:
+        shell = "git-bash"
+    if not isinstance(shell, str) or shell not in shells:
+        return f"[参数错误] shell 不可用，可选 {', '.join(shells)}。未执行。"
+    selected = (shell, shells[shell])
+    if isinstance(output_encoding, str):
+        output_encoding = output_encoding.lower()
+    if output_encoding not in OUTPUT_ENCODINGS:
+        return f"[参数错误] output_encoding 可选 {', '.join(OUTPUT_ENCODINGS)}。未执行。"
+    if shell == "cmd" and ("\n" in command or "\r" in command or
+                           len(_marked_command(command, shell).encode("utf-16-le")) > 16000):
+        return "[参数错误] cmd 仅支持短单行命令，请使用脚本或选择其他解释器。未执行。"
 
     # ---- 执行前确认 ----
     if _confirm is not None:
@@ -676,8 +739,6 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
 
     # ---- 执行 ----
     try:
-        # 优先 git-bash(bash -lc),回退系统默认 shell;首行标注执行环境
-        # 注意:不用 text=True(Windows GBK 编码会崩),手动 utf-8 解码
         # ============ cwd 保持(2026-11-05) ============
         # 起点:_session_cwd(上次命令结束时的目录)或 garage(首次)。
         # 命令末尾追加 pwd 记录,执行完读回来更新 _session_cwd。
@@ -689,20 +750,19 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
             tasks.finish(task, False)
             return "[未执行] 任务原工作目录已失效，请先恢复目录或重新定位。"
         cwd = _safe_cwd(_session_cwd or workspace.active_dir())
-        marked = _marked_command(command, "sh" if os.name == "posix" else (
-            "git-bash" if _find_bash() else "cmd"))
+        marked = _marked_command(command, shell)
         on_poll = on_poll or _default_on_poll
         stdout_b, stderr_b, rc, shell_name, timed_out, interrupted = _run_shell(
-            marked, secs, task, cwd=cwd, on_poll=on_poll)
+            marked, secs, task, cwd=cwd, on_poll=on_poll, selected=selected)
         # ============ 命令执行期间收到 /p(2026-11-11) ============
         # 立刻抛 InterruptSignal 让工具循环停下来 —— 不用等命令跑完,
         # 也不等检查点。这是 autopilot 下唯一能打断长命令的路径
         # (那边没有 confirm 的输入环节)。
         if interrupted:
-            partial = [_decode_and_clean(stdout_b)]
+            partial = [_decode_and_clean(stdout_b, output_encoding)]
             if stderr_b:
-                partial.append("[STDERR]\n" + _decode_and_clean(stderr_b))
-            raise InterruptSignal(phase="running", partial_output="\n".join(partial).strip())
+                partial.append("[STDERR]\n" + _decode_and_clean(stderr_b, output_encoding))
+            raise InterruptSignal(phase="running", partial_output="\n".join(partial))
         new_cwd = _read_back_cwd()
         if new_cwd and directory_owner == _directory_owner:
             _session_cwd = new_cwd
@@ -711,13 +771,14 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 命令结束后探查后代 —— 可能有"命令已退出但后台进程还在"的情况
         tasks.note_descendants(task)
 
+        # 环境探针记录的是宿主，并不能代表外部命令的管道编码。
         output_parts = [describe_environment(shell_name)]
 
-        stdout = _decode_and_clean(stdout_b)
+        stdout = _decode_and_clean(stdout_b, output_encoding)
         if stdout:
             output_parts.append(stdout)
 
-        stderr = _decode_and_clean(stderr_b)
+        stderr = _decode_and_clean(stderr_b, output_encoding)
         if stderr:
             output_parts.append(f"[STDERR]\n{stderr}")
 

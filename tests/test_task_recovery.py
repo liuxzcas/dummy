@@ -41,9 +41,9 @@ def test_shared_file_return_preview_restart(start, tmp_path):
     assert path.read_text() == "approved"
 
 
-@pytest.mark.parametrize("tool", ["terminal", "edit_file", "write_file", "custom", "web_search"])
+@pytest.mark.parametrize("tool", ["terminal", "edit_file", "write_file", "custom", "web_search", "plan"])
 def test_preview_blocks_even_if_model_ignores_catalog(start, tool):
-    a = start((tool, {"command": "fixture"}))
+    a = start((tool, {"action": "write", "content": "blocked"} if tool == "plan" else {"command": "fixture"}))
     a.task_command("/task set A")
     a.task_command("/task preview on")
     a.task_command("/task revise Still A")
@@ -51,7 +51,9 @@ def test_preview_blocks_even_if_model_ignores_catalog(start, tool):
     chat = a.llm.chat
     def capture(**kw):
         if kw.get("tools"):
-            assert {t["function"]["name"] for t in kw["tools"]} == {"read_file", "lookup_context"}
+            assert {t["function"]["name"] for t in kw["tools"]} == {"read_file", "lookup_context", "plan"}
+            plan = next(t["function"] for t in kw["tools"] if t["function"]["name"] == "plan")
+            assert plan["parameters"]["properties"] == {"action": {"type": "string", "enum": ["read"]}}
         return chat(**kw)
     a.llm.chat = capture
     a.tools.dispatch = lambda *_: pytest.fail("forbidden tool dispatched")
@@ -234,3 +236,57 @@ def test_preview_finish_is_bounded_and_interruptible(start, event):
         assert answer == core.INTERRUPTED_TEXT
     else:
         assert "未能生成完整答复" in answer
+
+
+def test_plan_preview_and_task_version(start, monkeypatch):
+    from tools.plan import plan_target
+    from tools.registry import file_version
+    import os
+    a = start(("plan", {"action": "write", "content": "first"}))
+    a.task_command("/task set A")
+    store, sid = a.session_store, a.current_session_id
+    rows = []
+    dispatch = a.tools.dispatch
+
+    def capture(name, args):
+        with store._connect() as conn:
+            rows.extend(conn.execute("SELECT tool, resource_key FROM runtime_attempts "
+                                     "WHERE session_id=? AND status='pending'", (sid,)))
+        return dispatch(name, args)
+
+    monkeypatch.setattr(a.tools, "dispatch", capture)
+    a.chat("plan")
+    target = plan_target()
+    a.task_command("/task preview on")
+    task = snapshot(a)
+    for action in ("write", None, "invalid"):
+        assert store.prepare_attempt(sid, a._session_owner, "plan", "id",
+                                     task_ref=store.task_ref(task), plan_action=action) is None
+    a.llm.script.append(("plan", {"action": "read"}))
+    a.chat("inspect")
+    assert any(m["role"] == "tool" and "1|first" in str(m["content"]) for m in a.history)
+    a.task_command("/task preview off")
+    a.llm.script.append(("plan", {"action": "write", "content": "updated"}))
+    a.chat("update")
+    with open(target, encoding="utf8") as f:
+        assert f.read() == "updated"
+    assert store.task_files(sid, task["id"]) == [(os.path.normcase(target), file_version(target), "未验证")]
+    assert not store.runtime_snapshot(sid)["pending"]
+    key = a._write_resource("plan", {"action": "write"})
+    assert key and rows == [("plan.write", key), ("plan.read", None), ("plan.write", key)]
+
+
+def test_plan_read_blocks_same_batch_write(start):
+    import json
+    from conftest import _Msg, _TC
+    from tools.plan import plan_target
+    from pathlib import Path
+    a = start()
+    a.task_command("/task set A")
+    target = Path(plan_target())
+    target.write_text("before")
+    a.llm.chat = lambda **kw: _Msg(tool_calls=[
+        _TC(1, "plan", json.dumps({"action": "read"})),
+        _TC(2, "plan", json.dumps({"action": "write", "content": "wrong"}))])
+    assert "核对" in a.chat("check")
+    assert target.read_text() == "before" and pairing_ok(a.history)[0]

@@ -98,7 +98,7 @@ import task_context
 import context_lookup
 from prompt import build_system_prompt
 from session_store import (
-    PREVIEW_TOOLS,
+    PREVIEW_TOOLS, preview_allowed,
     PendingAttemptError,
     SessionStore,
     close_interrupted_tool_sequence,
@@ -1118,7 +1118,14 @@ class DummyAgent:
                 self.tool_definitions, isolated=bool(self._active_task_id))
             preview = snapshot.get("task") and snapshot["task"]["preview"]
             if preview:
-                available_tools = [t for t in available_tools if t["function"]["name"] in PREVIEW_TOOLS]
+                from copy import deepcopy
+                available_tools = deepcopy([t for t in available_tools
+                                            if t["function"]["name"] in PREVIEW_TOOLS | {"plan"}])
+                for definition in available_tools:
+                    fn = definition["function"]
+                    if fn["name"] == "plan":
+                        fn["description"] = "仅可读取当前计划。"
+                        fn["parameters"]["properties"] = {"action": {"type": "string", "enum": ["read"]}}
             response_message = self.llm.chat(
                 messages=request,
                 tools=available_tools,
@@ -1163,7 +1170,7 @@ class DummyAgent:
                 msg_dict = response_message.to_dict()
                 msg_dict.pop("reasoning_content", None)
                 self.history.append(msg_dict)
-                if preview and any(tc.function.name not in PREVIEW_TOOLS for tc in response_message.tool_calls):
+                if preview and any(not self._preview_call(tc) for tc in response_message.tool_calls):
                     return self._finish_preview(response_message.tool_calls)
 
                 # -------------------------------------------------------
@@ -1269,6 +1276,9 @@ class DummyAgent:
                     # json/json5 解析成功意味着结构完整,不该再猜是否截断。
                     tool_args, parse_strategy = self._parse_tool_arguments(raw_args)
 
+                    if tool_name in ("plan", "write_file") and not isinstance(tool_args, dict):
+                        tool_args = {"_error": "工具参数必须是 JSON 对象。"}
+
                     # 截断保全(arg_guard):参数串结构不完整时,把原始串与断点证据
                     # 落到 garage/_partials/,并给模型一条能自己判断的提示。
                     # 为什么放在 dispatch 之前:截断发生在解析之前,handler 根本
@@ -1278,6 +1288,13 @@ class DummyAgent:
                     if not tool_args.get("_error"):
                         trunc_note = arg_guard.guard(tool_name, raw_args, tool_args,
                                                      parse_strategy=parse_strategy)
+                    if not trunc_note and tool_name == "plan" and tool_args.get("action") not in ("read", "write"):
+                        trunc_note = "[参数错误] plan 需要 action='read' 或 action='write'，未执行。"
+                    if not trunc_note and parse_strategy not in ("json", "json5") and (
+                        tool_name == "plan" or (tool_name == "write_file" and
+                        any(k in raw_args for k in ("old_string", "replace", '"plan"')))
+                    ):
+                        trunc_note = "[参数错误] 无法完整解析操作参数，未执行。请提供完整 JSON。"
                     if trunc_note:
                         result = trunc_note
                         self.history.append({
@@ -1294,7 +1311,7 @@ class DummyAgent:
                     # 用同一份快照保证"判定的是同一次调用"。
                     # (registry 已修为不改调用方 dict;这里再兜一层,防后续回归)
                     sig_args = dict(tool_args)
-                    if self._active_task_id and batch_read and tool_name not in PREVIEW_TOOLS:
+                    if self._active_task_id and batch_read and not preview_allowed(tool_name, tool_args.get("action")):
                         return self._block_batch(response_message.tool_calls,
                                                  "[未执行] 本批已有文件读取结果，请先核对后重新提出操作。")
                     if self._active_task_id and self._stale_target(tool_name, tool_args):
@@ -1327,7 +1344,7 @@ class DummyAgent:
 
                             continue
                         observation = self._observation(attempt, tool_name, result)
-                        batch_read |= tool_name == "read_file"
+                        batch_read |= tool_name == "read_file" or (tool_name == "plan" and tool_args.get("action") == "read")
                         # 工具真的跑通了 → 连续截断计数清零(arg_guard 的重复提示靠它)。
                         # 注意:dispatch 失败时也返回字符串(不抛异常),所以要看结果,
                         # 否则一次失败的写入也会把"连续截断"计数抹掉。
@@ -1848,6 +1865,13 @@ class DummyAgent:
         snap = self.session_store.runtime_snapshot(self.current_session_id)
         return self.session_store.task_ref(snap.get("task")) != self._task_ref
 
+    def _preview_call(self, call):
+        fn = call.function
+        if fn.name != "plan":
+            return preview_allowed(fn.name)
+        args, strategy = self._parse_tool_arguments(fn.arguments)
+        return strategy in ("json", "json5") and args == {"action": "read"}
+
     def _finish_preview(self, calls):
         """A denied optional action must not discard an otherwise answerable request."""
         note = "[未执行] 当前任务仅预览，已阻止本批工具调用。"
@@ -1919,7 +1943,8 @@ class DummyAgent:
 
     def _stale_target(self, name, arguments):
         self._write_check = None
-        if name not in ("write_file", "edit_file", "terminal"):
+        if name not in ("write_file", "edit_file", "terminal") and not (
+                name == "plan" and arguments.get("action") == "write"):
             return False
         key = self._write_resource(name, arguments)
         exception, self._independent = self._independent, None
@@ -2167,16 +2192,21 @@ class DummyAgent:
     @staticmethod
     def _write_resource(name, arguments):
         """Fingerprint the local target only. Never interpret a shell command as a path."""
-        if name not in ("write_file", "edit_file"):
+        if name not in ("write_file", "edit_file", "plan"):
             return None
         import hashlib
         from tools.write_file import write_target
+        from tools.plan import plan_target
         path = arguments.get("path")
-        if not isinstance(path, str) and not (name == "write_file" and arguments.get("plan")):
-            return None
         try:
-            target = (write_target(path, arguments.get("plan", False))
-                      if name == "write_file" else workspace.resolve(path))
+            if name == "plan":
+                if arguments.get("action") != "write":
+                    return None
+                target = plan_target()
+            elif not isinstance(path, str):
+                return None
+            else:
+                target = write_target(path) if name == "write_file" else workspace.resolve(path)
             if not target:
                 return None
             resolved = os.path.normcase(os.path.realpath(target))
@@ -2194,6 +2224,7 @@ class DummyAgent:
         sid, owner = self.current_session_id, self._session_owner
         attempt = self.session_store.prepare_attempt(
             sid, owner, name, call_id, resource_key=self._write_resource(name, arguments),
+            plan_action=arguments.get("action") if name == "plan" else None,
             task_ref=self._task_ref,
             expected_generation=(self._request_binding["control_generation"]
                                  if self._request_binding is not None else None))
@@ -2360,7 +2391,7 @@ class DummyAgent:
             "  如果你确认某个调用本来就是完整的,原样重发即可,这次会被正常执行。",
             "",
             "  降低再次发生的办法:",
-            "  · 改已有文件 → 用 edit_file(old_string → new_string) 只传要改的那一小段;",
+            "  · 改已有文件 → 用 write_file(mode='replace', old_string=原文, content=新文) 只传要改的那一小段;",
             "  · 要写长文件 → 拆成多次 write_file(mode=\"overwrite\") + 后续 append,",
             "    而不是让 content 一次性长到撞上限;",
             "  · 要跑命令 → 精简表达(过长的命令参数最容易在这里被切断)。",
@@ -2372,7 +2403,7 @@ class DummyAgent:
                 "",
                 f"  这是本进程内连续第 {streak} 次因截断被拦。"
                 "别原样重试 —— 换一种表达方式再写:",
-                "  改已有文件用 edit_file;要写长文件拆成多次调用;"
+                "  改已有文件用 write_file 的 replace 模式;要写长文件拆成多次调用;"
                 "减少同一行里的引号层数。",
             ])
         return "\n".join(lines)
@@ -2763,7 +2794,7 @@ class DummyAgent:
         marker = "当前工作目录:"
         block = (
             f"{marker} {cwd}\n"
-            "路径规则:read_file / write_file / edit_file / terminal 的相对路径"
+            "路径规则:read_file / write_file / terminal 的相对路径"
             "**都以 garage 为基准**;绝对路径原样使用。"
         )
         self._inject_section(marker, block)

@@ -29,76 +29,35 @@ core 注入的 _confirm 函数统一处理。_confirm 为 None 时跳过确认�
 
 import os
 import difflib
+import re
 import py_compile
+import stat
+import uuid
 
 from colors import paint, YELLOW, NEUTRAL, RED, GREEN
 from ui import ui
 import workspace
-import turn_context
-from .edit_file import _cleanup_tmp
+from .plan import plan_handler, plan_target
 from .registry import FileReceipt, check_before_action, file_version
 
 
-# ===========================================================
-# 写计划(plan=True)—— 2026-12-02 用户定
-# ===========================================================
-# 目标:让模型只管"写什么内容",路径/文件名/隔离全部由代码决定。
-# 详见 write_file_handler 文档里 plan 参数的说明。
-
-# 计划必须有的三段。缺了不拒绝写入,只在返回里说清楚 ——
-# 直接拒绝会让模型反复重试(arg_guard 那次的教训)。
-_PLAN_SECTIONS = ("## 目标", "## 读到的", "## 推断", "## 步骤")
+def _cleanup_tmp(tmp_path: str) -> None:
+    """删掉写失败时可能留下的 .hermes-tmp 残留(2026-12-15)。"""
+    try:
+        os.remove(tmp_path)
+    except OSError:
+        pass      # 不存在 / 删不掉 都不用管
 
 
 def _looks_like_plan(path: str | None) -> bool:
-    """文件名是 _plan.md 就当计划 —— 模型忘传 plan=True 时的保险丝。"""
+    """保留旧计划文件名的重定向。"""
     if not path:
         return False
     return os.path.basename(os.path.normpath(str(path))).lower() == "_plan.md"
 
 
-def write_target(path, plan=False):
-    """Shared by dispatch reservation and the actual write, including plan redirection."""
-    if plan or _looks_like_plan(path):
-        return turn_context.plan_path(workspace._plan_session_id())
-    return workspace.resolve(path)
-
-
-def _write_plan(path: str | None, content: str, _confirm=None) -> str:
-    """写本会话的计划。路径由 turn_context 决定,不接受模型指定。
-
-    ============ 为什么忽略 path 的目录部分 ============
-    模型可能想放在自己建的工作目录下(实测写了 cw/_plan.md)。但计划是
-    **元数据**,不是交付物 —— 放在哪里对模型没有任何用处,只会让
-    "读计划"多一条要猜的路径。所以统一落在 garage 根下的会话专属文件。
-
-    _confirm:计划写在 garage 内,不需要路径外确认,这个参数只为签名一致。
-    """
-    target = write_target(path, plan=True)
-    text = content or ""
-
-    try:
-        check_before_action()
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-    except OSError as e:
-        return f"[错误] 计划写入失败: {type(e).__name__}: {e}"
-
-    # 统计:让模型看到"写进去了什么",不用自己再读一遍
-    premises = turn_context.parse_plan_premises(text)
-    read_n = len([p for p in premises if p.startswith("[读到]")])
-    infer_n = len([p for p in premises if p.startswith("[推断]")])
-    steps = turn_context.parse_plan_steps(text)
-
-    missing = [s for s in _PLAN_SECTIONS if s not in text]
-    head = (f"已写入计划: {os.path.basename(target)}"
-            f"({read_n} 条读到的、{infer_n} 条推断、{len(steps)} 个步骤)")
-    if missing:
-        return (f"{head}\n[提示] 计划里缺少 {' / '.join(missing)} 段 —— "
-                "格式不完整时,收尾的「计划对照」和开工前的推断提示都会失效。"
-                "建议按 ## 目标 / ## 读到的 / ## 推断 / ## 步骤 重写。")
-    return head
+def write_target(path):
+    return plan_target() if _looks_like_plan(path) else workspace.resolve(path)
 
 
 # ---- 文件类型验证器注册表 ----
@@ -174,6 +133,9 @@ def _read_existing(full_path: str) -> tuple[str | None, str]:
     if "(" in enc:          # "utf-8(有解码错误)"
         return None, (f"不是可安全解码的文本文件(utf-8/gbk 都解不干净,"
                       f"有 {bad} 处替换字符)")
+    if enc == "utf-16":
+        # _try_decode 已消费 BOM。保留原字节序，避免写回时使用本机端序。
+        enc = "utf-16-be" if raw.startswith(b"\xfe\xff") else "utf-16-le"
     return text, enc
 
 
@@ -229,31 +191,23 @@ def _show_diff(old: str, new: str, path: str, _confirm, *, creating=False) -> bo
     return choice == "y"
 
 
+def _format_lines(text: str, existing: str = "") -> str:
+    """按已有首个换行或宿主系统默认值处理新内容，不触碰保留段。"""
+    first = existing.find("\n")
+    ending = os.linesep if first < 0 else ("\r\n" if first > 0 and existing[first - 1] == "\r" else "\n")
+    return text.replace("\r\n", "\n").replace("\n", ending)
+
+
 def _detect_line_ending(path: str) -> str:
-    """读文件头判断**实际**写出的换行符,用于回报给模型。
-
-    ============ 为什么要这个(2026-09-17 实测) ============
-    Python 的 open(..., "w") 在 Windows 上会把 \n 转成 \r\n(平台换行转换),
-    所以 dummy 写 .bat 时**本来就是 CRLF** —— 但模型不知道这件事。
-
-    实测(conversation_20260917_175951):模型写完 .bat 后,又额外跑了一次
-        sed -i 's/\r$//; s/$/\r/'
-    去"修"换行符 —— 那一次调用**完全是多余的**(转换后还是 CRLF)。
-
-    根因不是能力缺失(它已经写对了),是**信息缺失**:模型看不到写出来的
-    是什么换行,只能假设"可能是 LF",于是去修。
-
-    ============ 为什么"读"而不是"假设" ============
-    可以按"Windows 上 Python 会转 CRLF"直接返回 "[CRLF]",但那是**假设**
-    —— 一旦 newline 参数、Python 版本或调用方式变化,报告就成了假话。
-    **读文件头拿到的才是事实**,和本项目"报告事实不报告假设"的原则一致。
-    成本:读一次文件头(几毫秒)。
-    """
+    """按写回文件头报告实际换行，UTF-16 按码元识别。"""
     try:
         with open(path, "rb") as f:
             head = f.read(8192)
     except OSError:
         return "?"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # 文件头可能恰好截断代理对，不影响换行识别。
+        head = head.decode("utf-16", errors="replace").encode("utf-8")
     # 区分"纯 CRLF / 纯 LF / 混合" —— 混合是需要模型知道的信息
     # (line 模式改单行时,新内容若是 LF 而原文件是 CRLF,就会混)
     CRLF = b"\r" + b"\n"
@@ -268,7 +222,7 @@ def _detect_line_ending(path: str) -> str:
     return "无换行"
 
 
-def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, plan: bool = False, _confirm=None) -> str:
+def write_file_handler(path: str, content: str, mode: str = "overwrite", verify: bool = True, line: int | None = None, line_end: int | None = None, old_string: str | None = None, _confirm=None) -> str:
     """写入内容到文件。自动创建父目录，路径安全受控。
 
     参数：
@@ -280,30 +234,21 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
               分多次写入时，最后一次设 True，之前设 False。
     - line: 仅 mode="line" 时有效。指定要替换的起始行号（从 1 开始）。
     - line_end: 仅 mode="line" 时有效。指定要替换的结束行号（含两端，默认等于 line）。
-    - plan: **写计划专用模式**(2026-12-02 用户定)。见下方说明。
-    - _confirm: core 注入的确认函数(diff/行级/路径外确认用);None 时跳过确认
-
-    ============ plan=True:把"写计划"从自由创作变成协议动作 ============
-    用户原话:"我们让模型写计划或者读计划,规矩是比较清晰和固定的,
-    所以我们的目标是尽可能不要让模型自己发挥出计划内容本身以外的事情。"
-
-    计划这件事原本有三个自由度都交给模型:放哪、叫什么、什么格式。
-    三个都是隐式约定,任一条被打破机制就静默失效 —— 实测
-    (logs/conversation_20261202_211215.json #80)它写了 cw/_plan.md,
-    而重定向只认恰好 "_plan.md",于是计划没隔离、检查点也没读到。
-
-    plan=True 收掉前两个自由度:
-      · 落在哪个文件 → 工具内部决定(garage 下 _plan_<会话id前8位>.md)
-      · 文件名 → 固定
-    只给模型留第三个:写什么内容。格式缺段时**写入照常成功**,
-    但返回里明说缺哪段 —— 直接拒绝会引发反复重试(arg_guard 的教训)。
-
-    文件名保险丝:path 的文件名是 _plan.md 时,即使没传 plan=True 也按
-    plan 处理。模型忘传参数不会导致机制失效。
+    - old_string: replace 模式唯一匹配的原文，content 为空表示删除。
     """
-    # ============ 计划模式:路径与文件名由这里裁决(2026-12-02) ============
-    if plan or _looks_like_plan(path):
-        return _write_plan(path, content, _confirm=_confirm)
+    if mode == "replace":
+        if not isinstance(old_string, str) or not old_string:
+            return "[参数错误] old_string 不能为空。"
+        if line is not None or line_end is not None:
+            return "[参数错误] replace 不能同时指定行号。"
+    elif old_string is not None:
+        return "[参数错误] old_string 仅用于 mode='replace'，未执行写入。"
+    if not isinstance(content, str):
+        return "[参数错误] content 必须是字符串。"
+    if _looks_like_plan(path):
+        if mode != "overwrite":
+            return "[参数错误] _plan.md 为计划保留，请用 plan(action='write', content=...)。"
+        return plan_handler("write", content, _confirm=_confirm)
 
     # ============ 相对路径落点改成 garage(2026-11-02 用户定) ============
     # 原来 `os.path.abspath(path)` 让相对路径跟着进程 cwd 走 ——
@@ -347,27 +292,31 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
     # ---- 写入 ----
     tmp_path: str | None = None
     write_enc = "utf-8"
-    write_newline = None  # overwrite/新建沿用平台默认换行; append/line 保留原文件换行
     try:
         # 校验 mode
         if mode == "overwrite":
             action = "写入"
         elif mode == "append":
             action = "追加"
+        elif mode == "replace":
+            action = "修改"
         elif mode == "line":
             action = "修改行"
         else:
-            return f"[错误] 不支持的 mode 参数: {mode}（可选: overwrite, append, line）"
+            return f"[错误] 不支持的 mode 参数: {mode}（可选: overwrite, append, line, replace）"
 
-        if mode in ("overwrite", "append") and not os.path.exists(full_path) and _confirm is not None:
-            if not _show_diff("", content, path, _confirm, creating=True):
+        exists = os.path.exists(full_path)
+        if mode in ("overwrite", "append") and not exists:
+            content = _format_lines(content)
+            if _confirm is not None and not _show_diff("", content, path, _confirm, creating=True):
                 return "[用户拒绝] 新建文件已取消"
 
         # ---- Diff 预览（覆盖已有文件时；确认输入由 _confirm 收集） ----
-        if mode == "overwrite" and os.path.exists(full_path):
+        if mode == "overwrite" and exists:
             old_content, _enc = _read_existing(full_path)
             if old_content is None:
                 return f"[错误] 读取失败: {_enc}"
+            content = _format_lines(content, old_content)
             if _enc not in ("utf-8", "utf-8-sig"):
                 ui.raw(f"  {paint(f'⚠️ 这次写入会把文件从 {_enc} 转成 utf-8', YELLOW)}")
             if old_content == content:
@@ -375,11 +324,45 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             if _confirm is not None and not _show_diff(old_content, content, path, _confirm):
                 return "[用户拒绝] 覆盖已取消"
 
+        if mode == "replace":
+            if not exists:
+                return f"[错误] 文件不存在: {path}"
+            if os.path.isdir(full_path):
+                return f"[错误] 路径是一个目录: {path}"
+            old, write_enc = _read_existing(full_path)
+            if old is None:
+                return f"[错误] 读取失败: {write_enc}"
+            # 模型看到的是逻辑行，允许 LF/CRLF；定位仍使用原串下标，不改写匹配外的字节。
+            needle = old_string.replace("\r\n", "\n")
+            pattern = r"\r?\n".join(re.escape(part) for part in needle.split("\n"))
+            if needle.startswith("\n"):
+                pattern = r"(?<!\r)" + pattern  # CRLF 的 LF 不能重复算作第二处
+            matches = re.finditer("(?=(" + pattern + "))", old)
+            first = next(matches, None)
+            if first is None:
+                return "[未找到] old_string 出现 0 次，请用 read_file 核对原文。"
+            start, end = first.span(1)
+            count = 1
+            lines = [str(old.count("\n", 0, start) + 1)]
+            for count, match in enumerate(matches, 2):
+                if count <= 10:
+                    lines.append(str(old.count("\n", 0, match.start()) + 1))
+            if count > 1:
+                return (f"[不唯一] old_string 出现了 {count} 次（第 {', '.join(lines)} 行）。"
+                        "请补充上下文使原文唯一。")
+            replacement = _format_lines(content, old)
+            if content == old_string or replacement == old[start:end]:
+                return "[跳过] 文件内容无变化"
+            content = old[:start] + replacement + old[end:]
+            if _confirm is not None and not _show_diff(old, content, path, _confirm):
+                return "[用户拒绝] 修改已取消"
+
         # ---- 追加模式：合并原内容 ----
-        if mode == "append" and os.path.exists(full_path):
+        if mode == "append" and exists:
             old_content, _enc = _read_existing(full_path)
             if old_content is None:
                 return f"[错误] 读取失败: {_enc}"
+            content = _format_lines(content, old_content)
             # 追加确认(零副作用:确认通过才合并;非 y/n 输入重新等待)
             if _confirm is not None:
                 ui.raw(f"  {paint('write_file 追加模式', NEUTRAL)}: 将追加 {len(content)} 字符到 {path}")
@@ -390,12 +373,8 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                     choice = _confirm("  输入 y 确认追加 / n 拒绝: ").strip().lower()
                 if choice != "y":
                     return "[用户拒绝] 追加已取消"
-            _newline = "\r\n" if "\r\n" in old_content else "\n"
             write_enc = _enc
-            write_newline = ""
-            appended = (content.replace("\r\n", "\n").replace("\n", _newline)
-                        if _newline != "\n" else content)
-            content = old_content + appended
+            content = old_content + content
 
         # ---- 行替换模式：替换指定行或行范围 ----
         if mode == "line":
@@ -407,9 +386,7 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             _old_text, _enc = _read_existing(full_path)
             if _old_text is None:
                 return f"[错误] 读取失败: {_enc}"
-            _newline = "\r\n" if "\r\n" in _old_text else "\n"
             write_enc = _enc
-            write_newline = ""
             old_lines = _old_text.splitlines(keepends=True)
             # ============ 为什么单独提示 line<1(2026-10-30 实测) ============
             # 742 次调用统计里,"行号越界: 起始行 0" 出现 16 次 ——
@@ -429,17 +406,13 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
             if end < line or end > len(old_lines):
                 return (f"[参数错误] line_end={end} 超出范围 —— 该文件共 "
                         f"{len(old_lines)} 行,且必须 >= line({line})。")
-            old_content = "".join(old_lines)
-            # 将新内容按行分割(content="" 时 new_lines 为空列表,不触发 IndexError)
-            new_lines = content.splitlines(keepends=True)
-            if new_lines and not new_lines[-1].endswith(("\n", "\r")):
-                new_lines[-1] = new_lines[-1] + _newline
-            if _newline != "\n":
-                new_lines = [nl.replace("\r\n", "\n").replace("\n", _newline)
-                             for nl in new_lines]
             old_range = old_lines[line - 1:end]
-            old_text = "".join(old_range)
-            new_text = "".join(new_lines)
+            # 非末行需要分隔符；文件末尾没有换行时不擅自添加。
+            if content and not content.endswith(("\n", "\r")) and (
+                end < len(old_lines) or old_range[-1].endswith(("\n", "\r"))
+            ):
+                content += "\n"
+            new_lines = _format_lines(content, _old_text).splitlines(keepends=True)
             # ---- 行级确认（替换前，零副作用；非 y/n 输入重新等待） ----
             if _confirm is not None:
                 ui.raw(f"  {paint('write_file line 模式', NEUTRAL)}: 修改第{line}~{end}行 ({len(old_range)}行 → {len(new_lines)}行)")
@@ -473,9 +446,26 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
 
         # ---- 原子写入 ----
         # 先写临时文件，再 rename，确保不会留下半截文件
-        tmp_path = full_path + ".hermes-tmp"
-        with open(tmp_path, "w", encoding=write_enc, newline=write_newline) as f:
+        # 同目录独占临时文件，避免固定后缀碰撞。POSIX 替换保留普通 rwx 位。
+        permissions = None
+        if os.name == "posix" and exists:
+            info = os.lstat(full_path)
+            if stat.S_ISREG(info.st_mode):
+                permissions = info.st_mode & 0o777
+        candidate = os.path.join(parent, uuid.uuid4().hex + ".hermes-tmp")
+
+        def create_temp(name, flags):
+            # 新文件沿用系统 umask，替换私有文件时不扩大临时文件可见范围。
+            return os.open(name, flags, 0o600 if permissions is not None else 0o666)
+
+        with open(candidate, "x", encoding=write_enc, newline="", opener=create_temp) as f:
+            tmp_path = f.name
+            if write_enc in ("utf-16-be", "utf-16-le"):
+                f.write("\ufeff")  # 显式端序的编码器不会自动写 BOM
             f.write(content)
+            if permissions is not None:
+                f.flush()
+                os.fchmod(f.fileno(), permissions)
         existed = os.path.lexists(full_path)
         version = file_version(tmp_path) if workspace.active_task_id() else None
         os.replace(tmp_path, full_path)
@@ -486,6 +476,10 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         result = (f"{action}成功: {path} ({lines} 行, {chars} 字符)"
                   f" [换行 {_detect_line_ending(full_path)}]")
 
+        if mode == "replace":
+            result += f" 文件共 {lines} 行"
+            if write_enc != "utf-8":
+                result += f" [编码: {write_enc}]"
         verification = None
         # ---- 文件验证（仅 verify=True 且有对应验证器时） ----
         if verify:

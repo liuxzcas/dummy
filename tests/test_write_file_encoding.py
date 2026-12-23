@@ -115,3 +115,29 @@ class TestNonUtf8:
         assert p.read_text(encoding="utf-8") == "新内容🎉\n"
         captured = capsys.readouterr()
         assert "转成 utf-8" in captured.out
+
+
+@pytest.mark.parametrize("encoding,bom", [("utf-16-be", b"\xfe\xff"), ("utf-16-le", b"\xff\xfe")])
+@pytest.mark.parametrize("mode", ["append", "line"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("allow", [True, False])
+def test_utf16_preserves_byte_order(tmp_path, encoding, bom, mode, newline, allow):
+    path = tmp_path / "source.txt"
+    original = newline.join(["甲", "乙", "丙", ""])
+    raw = bom + original.encode(encoding)
+    path.write_bytes(raw)
+
+    def confirm(prompt):
+        if "确认追加" in prompt or "确认修改" in prompt:
+            return "y" if allow else "n"
+        return "y"  # temporary directory outside the project
+
+    result = write_file_handler(str(path), "新🙂\n", mode=mode,
+                                line=2 if mode == "line" else None, _confirm=confirm)
+    if allow:
+        assert "成功" in result
+        expected = original + "新🙂" + newline if mode == "append" else original.replace("乙", "新🙂")
+        assert path.read_bytes() == bom + expected.encode(encoding)
+    else:
+        assert "取消" in result
+        assert path.read_bytes() == raw
