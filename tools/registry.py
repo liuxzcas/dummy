@@ -383,6 +383,14 @@ class ToolRegistry:
         #   · 实测第 86/92 条同样的错误连犯两次 —— 说明模型没从错误文本学到东西
         #
         # 所以改成:调用前显式检查,给出**可直接照着改**的提示。
+        if tool_name in ("read_file", "write_file") and "plan" in arguments:
+            msg = "[参数错误] 请改用 plan(action='read') 或 plan(action='write', content=...)。"
+            self._record_error(stat, msg)
+            return msg
+        if tool_name == "write_file" and "old_string" in arguments and arguments.get("mode") != "replace":
+            msg = "[参数错误] old_string 必须配合 mode='replace'，未执行写入。"
+            self._record_error(stat, msg)
+            return msg
         missing = self._missing_required(tool_name, arguments)
         if missing:
             msg = self._format_missing_params(tool_name, missing, arguments)
@@ -444,16 +452,10 @@ class ToolRegistry:
             return []
         req = (tool.schema.get("function", {})
                .get("parameters", {}).get("required", []))
-        # ============ read_file(plan=true) 不要 path(2026-12-02) ============
-        # read_file 的 schema 把 path 报成必填(否则模型普通读文件会漏),
-        # 但 plan=true 是"读本会话计划",路径由 turn_context 决定,
-        # 模型给不给 path 都无所谓。不特判的话,模型调
-        # read_file(plan=true) 会被这里拦成"缺少必填参数: path"。
-        #
-        # 这是工具专属规则,不够优雅 —— 但比把 path 从 required 里拿掉好:
-        # 那样普通读文件的漏参数要到 handler 里才报错,arg_guard 兜不住。
-        if tool_name == "read_file" and arguments.get("plan"):
-            req = [p for p in req if p != "path"]
+        if tool_name == "write_file" and arguments.get("mode") == "replace":
+            req = [*req, "old_string"]
+        if tool_name == "plan" and arguments.get("action") == "write":
+            req = [*req, "content"]
         # 内部注入的参数(如 _confirm)不算模型该给的;
         # write_file.content 允许显式传空串 "" (如创建空 __init__.py)
         allow_empty = {"content"} if tool_name == "write_file" else set()
@@ -491,6 +493,7 @@ class ToolRegistry:
         req = (tool.schema.get("function", {})
                .get("parameters", {}).get("required", [])) if tool else []
 
+        req = list(dict.fromkeys([*req, *missing]))
         got = []
         for k, v in arguments.items():
             if k.startswith("_"):
@@ -504,6 +507,10 @@ class ToolRegistry:
             f'{p}="{"D:/proj/example.txt" if p == "path" else "..."}"'
             for p in req)
 
+        if tool_name == "write_file" and arguments.get("mode") == "replace":
+            example = 'path="example.txt", mode="replace", old_string="原文", content="新文"'
+        if tool_name == "plan":
+            example = 'action="write", content="..."' if arguments.get("action") == "write" else 'action="read"'
         return (
             f"[参数错误] {tool_name} 缺少必填参数: {', '.join(missing)}\n"
             f"  已收到: {got_txt}\n"

@@ -85,9 +85,8 @@ class TestRequiredAccuracy:
         for d in reg.get_tool_definitions():
             if d["function"]["name"] == "write_file":
                 props = d["function"]["parameters"]["properties"]
-                # plan 是 2026-12-02 加的写计划开关,自然也要在 properties 里
                 assert set(props) == {"path", "content", "mode",
-                                      "line", "line_end", "plan"}
+                                      "line", "line_end", "old_string", "verify"}
                 break
 
 
@@ -197,7 +196,7 @@ class TestAllowEmptyContentOnly:
         ("write_file", {"path": "", "content": "x"}, "path"),
         ("read_file", {"path": ""}, "path"),
         ("terminal", {"command": ""}, "command"),
-        ("edit_file", {"path": "a.py", "old_string": "", "new_string": "x"}, "old_string"),
+        ("write_file", {"path": "a.py", "mode": "replace", "old_string": "", "content": "x"}, "old_string"),
     ])
     def test_other_required_empty_strings_still_blocked(
         self, reg, tool_name, args, missing_key

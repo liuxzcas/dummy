@@ -74,6 +74,7 @@ MUTATING_TOOLS = frozenset({
     "terminal",
     "write_file",
     "edit_file",
+    "plan",
 })
 
 

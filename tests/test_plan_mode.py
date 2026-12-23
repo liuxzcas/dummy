@@ -1,26 +1,4 @@
-"""
-tests/test_plan_mode.py — write_file/read_file 的 plan 模式(2026-12-02 用户定)
-
-============ 为什么要有这个 ============
-用户原话:「我们让模型写计划或者读计划,规矩是比较清晰和固定的,所以我们的
-目标是尽可能不要让模型自己发挥出计划内容本身以外的事情。」
-
-原状:计划的三个自由度全交给模型 —— 放哪、叫什么、什么格式。
-三个都是隐式约定,任一条被打破机制就静默失效。
-
-实测(logs/conversation_20261202_211215.json #80):模型把工作副本放在
-garage/cw 下,计划也跟着写成 `cw/_plan.md`。而重定向只认恰好 `_plan.md`
-的路径 → 计划没隔离、检查点一次都没触发、收尾回显也没有。全程静默。
-
-plan=True 收掉前两个自由度:
-  · 落在哪个文件  → 工具决定(garage 根下的 _plan_<sid8>.md)
-  · 文件名        → 固定
-只给模型留"写什么内容"。
-
-============ 保险丝 ============
-path 的文件名是 _plan.md 时,即使没传 plan=True 也按计划处理 ——
-模型忘传参数不会导致机制失效。
-"""
+"""独立计划工具的路径隔离、统计、读取和旧文件名保护。"""
 
 import os
 import sys
@@ -30,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest  # noqa: E402
 
 import turn_context as tc  # noqa: E402
+from tools.plan import plan_handler
 import workspace  # noqa: E402
 from tools.read_file import read_file_handler  # noqa: E402
 from tools.write_file import write_file_handler  # noqa: E402
@@ -73,24 +52,15 @@ def _files(tmp) -> list[str]:
 # 写:路径与文件名由工具决定
 # ---------------------------------------------------------------
 def test_plan_written_to_session_file(tmp_path):
-    write_file_handler(path="_plan.md", content=PLAN, plan=True)
+    plan_handler("write", content=PLAN)
     assert _files(tmp_path) == [tc.plan_filename(SID)]
 
 
-def test_plan_ignores_directory_part(tmp_path):
-    """**核心回归**:模型写 cw/_plan.md,也要落到 garage 根。
-
-    实测就是这条没覆盖 —— 模型在 garage/cw 下建工作副本,计划写进 cw/,
-    而当时的重定向只认恰好 "_plan.md"。结果计划没按会话隔离,
-    检查点读不到,整条机制静默失效。
-    """
-    write_file_handler(path="cw/_plan.md", content=PLAN, plan=True)
-    assert _files(tmp_path) == [tc.plan_filename(SID)], "计划不该落进子目录"
-
-
-@pytest.mark.parametrize("p", ["a/b/c/_plan.md", "_plan.md", "./_plan.md"])
-def test_plan_path_spellings(p, tmp_path):
-    write_file_handler(path=p, content=PLAN, plan=True)
+@pytest.mark.parametrize("p", ["a/b/c/_plan.md", "_plan.md", "./_plan.md", "cw/_plan.md"])
+def test_plan_rejects_model_path(p, tmp_path):
+    assert "参数错误" in plan_handler("write", content=PLAN, path=p)
+    assert not _files(tmp_path)
+    write_file_handler(path=p, content=PLAN)
     assert _files(tmp_path) == [tc.plan_filename(SID)]
 
 
@@ -117,7 +87,7 @@ def test_similar_names_are_not_plans(p, tmp_path):
 # 写:返回里报告统计与缺段
 # ---------------------------------------------------------------
 def test_return_reports_counts():
-    out = write_file_handler(path="_plan.md", content=PLAN, plan=True)
+    out = plan_handler("write", content=PLAN)
     assert "2 条读到的" in out, out
     assert "2 条推断" in out, out
     assert "2 个步骤" in out, out
@@ -128,14 +98,14 @@ def test_missing_sections_reported():
 
     不拒绝写入 —— 直接拒绝会让模型反复重试(arg_guard 那次的教训)。
     """
-    out = write_file_handler(path="_plan.md", content="## 目标\n随便写写\n", plan=True)
+    out = plan_handler("write", content="## 目标\n随便写写\n")
     assert "已写入计划" in out
     for sec in ("## 读到的", "## 推断", "## 步骤"):
         assert sec in out, f"没提示缺 {sec}"
 
 
 def test_complete_plan_has_no_warning():
-    out = write_file_handler(path="_plan.md", content=PLAN, plan=True)
+    out = plan_handler("write", content=PLAN)
     assert "缺少" not in out
 
 
@@ -143,29 +113,29 @@ def test_complete_plan_has_no_warning():
 # 读:不需要知道路径
 # ---------------------------------------------------------------
 def test_read_plan_returns_content():
-    write_file_handler(path="_plan.md", content=PLAN, plan=True)
-    out = read_file_handler(plan=True)
+    plan_handler("write", content=PLAN)
+    out = plan_handler("read")
     assert "## 推断" in out
     assert "交付目录取" in out
 
 
 def test_read_plan_without_path():
     """read_file(plan=True) 不该要求 path。"""
-    write_file_handler(path="_plan.md", content=PLAN, plan=True)
-    assert "## 目标" in read_file_handler(plan=True)   # 不传 path
+    plan_handler("write", content=PLAN)
+    assert "## 目标" in plan_handler("read")   # 不传 path
 
 
 def test_read_plan_when_none_written():
-    out = read_file_handler(plan=True)
+    out = plan_handler("read")
     assert "还没写计划" in out
-    assert "write_file" in out, "要告诉模型怎么写"
+    assert 'plan(action="write"' in out, "要告诉模型怎么写"
 
 
 def test_read_plan_per_session(tmp_path):
     """A 会话写的计划,B 会话读不到 —— 隔离。"""
-    write_file_handler(path="_plan.md", content=PLAN, plan=True)
+    plan_handler("write", content=PLAN)
     workspace.set_plan_session("beefbeef0000")
-    assert "还没写计划" in read_file_handler(plan=True)
+    assert "还没写计划" in plan_handler("read")
 
 
 def test_read_file_without_path_or_plan():
@@ -183,7 +153,7 @@ def test_write_then_mechanism_reads_it(tmp_path):
     这正是上次断掉的环节:写认 cw/_plan.md、读只查根目录,两边规则分叉。
     现在两边都走 turn_context.plan_path()。
     """
-    write_file_handler(path="cw/_plan.md", content=PLAN, plan=True)
+    plan_handler("write", content=PLAN)
     st = tc.TurnContext(session_id=SID).plan_state()
     assert st is not None, "写进去的计划,机制读不到"
     assert len(st["premises"]) == 4          # 2 条读到 + 2 条推断
@@ -195,21 +165,33 @@ def test_write_then_mechanism_reads_it(tmp_path):
 
 
 # ---------------------------------------------------------------
-# arg_guard 对 read_file(plan=true) 放行 path(2026-12-02)
-# ---------------------------------------------------------------
-def test_registry_allows_read_plan_without_path(monkeypatch, tmp_path):
-    """**回归锁**:read_file(plan=true) 不带 path 不能被"缺少必填参数"拦下。
-
-    path 在 schema 里是 required(普通读文件要靠它拦漏参),
-    但 plan=true 时路径由 turn_context 决定,模型给不给都行。
-    不特判的话,模型调 read_file(plan=true) 会收到
-    "缺少必填参数: path",而这恰恰是我们教它这么写的。
-    """
+def test_plan_schema_and_dispatch():
     from tools import create_default_registry
-    monkeypatch.setattr(workspace, "ensure", lambda: str(tmp_path))
-    monkeypatch.setattr(workspace, "GARAGE_DIR", str(tmp_path))
     reg = create_default_registry()
-
-    assert reg._missing_required("read_file", {"plan": True}) == []
-    # 不带 plan 时,path 仍然是必填
+    schemas = {t["function"]["name"]: t["function"]["parameters"] for t in reg.get_tool_definitions()}
+    for name in ("write_file", "read_file"):
+        assert "plan" not in schemas[name]["properties"]
+        assert "参数错误" in reg.dispatch(name, {"plan": True})
     assert reg._missing_required("read_file", {}) == ["path"]
+    assert reg._missing_required("plan", {"action": "write"}) == ["content"]
+    assert "已写入计划" in reg.dispatch("plan", {"action": "write", "content": PLAN})
+    assert "## 目标" in reg.dispatch("plan", {"action": "read"})
+
+
+def test_plan_read_consent_and_reserved_target(tmp_path):
+    from tools import create_default_registry
+    from tools.registry import ReadReceipt
+    reg = create_default_registry()
+    reg.set_confirm_provider(lambda _: "n")
+    plan_handler("write", "original")
+    result = reg.dispatch("plan", {"action": "read"})
+    assert "取消" in result and not isinstance(result, ReadReceipt)
+    for args in ({"action": "read", "content": "unexpected"},
+                 {"action": "write", "path": "other", "content": "wrong"},
+                 {"action": "delete"}):
+        assert "参数错误" in reg.dispatch("plan", args)
+    result = reg.dispatch("write_file", dict(path="_plan.md", mode="replace",
+                                              old_string="original", content="wrong"))
+    assert "参数错误" in result
+    assert plan_handler("read").endswith("1|original")
+    assert _files(tmp_path) == [tc.plan_filename(SID)]

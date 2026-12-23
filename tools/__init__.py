@@ -10,7 +10,7 @@ from .registry import Tool, ToolRegistry, InterruptSignal
 from .terminal import terminal_handler
 from .read_file import read_file_handler
 from .write_file import write_file_handler
-from .edit_file import edit_file_handler
+from .plan import plan_handler
 from .web_search import web_search_handler
 from .web_extract import web_extract_handler
 from .read_image import read_image_handler
@@ -56,12 +56,11 @@ handler=terminal_handler,
             "读取指定文件的内容并返回。"
             "当你需要查看代码、配置文件、日志等文本文件的内容时使用。"
             "支持 offset 和 limit 参数实现分页读取。"
-            "读计划用 plan=true（不用传 path）。"
         ),
         parameters={
             "path": {
                 "type": "string",
-                "description": "文件路径（绝对路径或相对路径）。plan=true 时可省略。",
+                "description": "文件路径（绝对路径或相对路径）。",
             },
             "offset": {
                 "type": "integer",
@@ -71,92 +70,42 @@ handler=terminal_handler,
                 "type": "integer",
                 "description": "最多读取的行数（默认全部）。",
             },
-            "plan": {
-                "type": "boolean",
-                "description": "读本会话的计划（不用给 path）。",
-            },
         },
-                required=["path"],
-handler=read_file_handler,
-        confirm=True,  # 读取本地文件,需用户确认(含隐私提示)
+        required=["path"],
+        handler=read_file_handler,
+        confirm=True,
     )
 
-    # ---- write_file ----
     registry.register(
         name="write_file",
-        description=(
-            "将内容写入指定文件。"
-            "当需要创建新文件或覆盖已有文件时使用。"
-            "自动创建父目录。"
-            "支持三种模式：overwrite（覆盖，默认）、append（追加到文件末尾）"
-            "和 line（替换指定行或行范围的内容，通过 line 和 line_end 参数控制）。"
-            "对 .py 文件默认自动做语法检查，发现错误会返回具体行号。"
-            "如果文件需要分多次写入，最后一次设 verify=True，之前设 False。"
-            "如果生成的内容超过500行，建议分多次写入。"
-            "注意：只能写入文本内容（UTF-8 编码）。"
-        ),
+        description=("写入文本文件。局部修改优先用 replace，原文必须唯一匹配；"
+                     "overwrite 新建或全覆盖为 UTF-8，append 追加，line 按行替换。"
+                     "局部修改沿用已有文件编码，.py 默认验证语法。"),
         parameters={
-            "path": {
-                "type": "string",
-                "description": "文件路径。可以是绝对路径或相对于项目目录的路径。",
-            },
-            "content": {
-                "type": "string",
-                "description": "要写入的文件内容（文本）。",
-            },
-            "mode": {
-                "type": "string",
-                "description": "写入模式：overwrite（覆盖，默认）、append（追加到文件末尾）或 line（替换指定行）。",
-                "enum": ["overwrite", "append", "line"],
-            },
-            "line": {
-                "type": "integer",
-                "description": "仅 mode='line' 时有效。要替换的起始行号（从 1 开始）。",
-            },
-            "line_end": {
-                "type": "integer",
-                "description": "仅 mode='line' 时有效。要替换的结束行号（含两端，默认等于 line，即只替换一行）。",
-            },
-            "plan": {
-                "type": "boolean",
-                "description": "写本会话的计划（路径与文件名由工具决定，忽略 path 的目录部分）。",
-            },
+            "path": {"type": "string", "description": "绝对路径或相对当前工作区的路径。"},
+            "content": {"type": "string", "description": "新内容。replace 时空串表示删除匹配段。"},
+            "mode": {"type": "string", "enum": ["overwrite", "append", "line", "replace"],
+                     "description": "默认 overwrite。按原文替换必须指定 replace。"},
+            "old_string": {"type": "string", "description": "仅 replace 必填，原样提供唯一匹配的非空原文。"},
+            "line": {"type": "integer", "description": "仅 line 必填，从 1 开始。"},
+            "line_end": {"type": "integer", "description": "结束行（含），默认等于 line。"},
+            "verify": {"type": "boolean", "description": "默认验证，分段写可只验证最后一次。"},
         },
-                required=["path", "content"],
-handler=write_file_handler,
-        confirm=True,  # 写入本地文件,需用户确认(diff/行级预览)
+        required=["path", "content"],
+        handler=write_file_handler,
+        confirm=True,
     )
 
-    # ---- edit_file ----
     registry.register(
-        name="edit_file",
-        description=(
-            "修改已有文件的一段内容：把 old_string 替换成 new_string。"
-            "**修改已有文件一律优先用 edit_file**；"
-            "write_file(overwrite) 只用于新建文件或小文件全覆盖。"
-            "用法：把要改的那段原样抄进 old_string（必须恰好出现一次），"
-            "要换成什么写进 new_string。"
-            "如果 old_string 出现多次、找不到，工具会如实告诉你、不替你猜 —— "
-            "那就把 old_string 写长一点（带上前后几行上下文）。"
-            "改 .py 文件默认自动做语法检查。"
-        ),
+        name="plan",
+        description="读写当前任务或会话的计划，路径自动确定。write 整份写入目标、读到的、推断和步骤。",
         parameters={
-            "path": {
-                "type": "string",
-                "description": "文件路径（同 write_file：相对路径落到 garage 下）。",
-            },
-            "old_string": {
-                "type": "string",
-                "description": "要被替换的原文。必须在文件里**恰好出现一次**。",
-            },
-            "new_string": {
-                "type": "string",
-                "description": "替换成什么。空字符串 = 删掉这段。",
-            },
+            "action": {"type": "string", "enum": ["read", "write"]},
+            "content": {"type": "string", "description": "仅 write 必填，完整计划正文。"},
         },
-        required=["path", "old_string", "new_string"],
-        handler=edit_file_handler,
-        confirm=True,  # 修改文件需确认(diff 预览)
+        required=["action"],
+        handler=plan_handler,
+        confirm=True,
     )
 
     # ---- web_search ----

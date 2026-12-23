@@ -424,13 +424,16 @@ class TurnContext:
         序号与总数(阶段二)。调用方不传时渲染不带 N/M,行为不变。
         """
         args = args or {}
+        if tool_name == "plan":
+            self._add(tool_name, str(args.get("action", "")), _digest(result), batch_index, batch_total)
+            return
         if tool_name in ("write_file", "edit_file"):
             path = args.get("path")
             # 失败和拒绝仍进执行记录，但不能列为成功变更。
             if path and str(result).startswith(("写入成功", "修改成功", "追加成功",
                                                "修改行成功", "已写入计划")):
                 self.changed.append(str(path))
-            verb = "修改" if tool_name == "edit_file" else "写入"
+            verb = "修改" if tool_name == "edit_file" or args.get("mode") == "replace" else "写入"
             what = f"{verb} {path}" if path else verb
             self._add(tool_name, what, _digest(result),
                       batch_index, batch_total)
