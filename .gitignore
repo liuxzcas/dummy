@@ -81,3 +81,6 @@ skills/lecture-script-web/
 # SQLite WAL/SHM 附属文件(本机运行产生)
 session.db-wal
 session.db-shm
+
+# 作者私有文档(只给自己看, 不再入库)
+docs/99-scratch/现状说明.md
