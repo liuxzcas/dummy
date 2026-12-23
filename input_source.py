@@ -37,6 +37,74 @@ import sys
 import threading
 
 
+class WindowsConsoleKeys:
+    """Read key-down events directly; CRT kbhit can stall behind Unicode key-up.
+
+    Keep the listener's kbhit/getwch interface without changing console modes.
+    Only one character is prefetched, so pause can hand input back to the prompt.
+    """
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        from collections import deque
+
+        class KeyEvent(ctypes.Structure):
+            _fields_ = [("down", wintypes.BOOL), ("repeat", wintypes.WORD),
+                        ("key", wintypes.WORD), ("scan", wintypes.WORD),
+                        ("char", wintypes.WCHAR), ("control", wintypes.DWORD)]
+
+        class Event(ctypes.Union):
+            _fields_ = [("key", KeyEvent), ("padding", ctypes.c_byte * 16)]
+
+        class Record(ctypes.Structure):
+            _fields_ = [("kind", wintypes.WORD), ("event", Event)]
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+        kernel.GetStdHandle.restype = wintypes.HANDLE
+        kernel.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetNumberOfConsoleInputEvents.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.ReadConsoleInputW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Record),
+                                            wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        self._handle = kernel.GetStdHandle(-10)
+        mode = wintypes.DWORD()
+        if not kernel.GetConsoleMode(self._handle, ctypes.byref(mode)):
+            raise OSError("stdin is not a Windows console")
+        self._kernel, self._ctypes = kernel, ctypes
+        self._record, self._count = Record(), wintypes.DWORD()
+        self._chars = deque()
+        self._high_surrogate = ""
+
+    def kbhit(self):
+        c, kernel = self._ctypes, self._kernel
+        while not self._chars:
+            if not kernel.GetNumberOfConsoleInputEvents(self._handle, c.byref(self._count)):
+                raise OSError("cannot query Windows console input")
+            if not self._count.value:
+                return False
+            if not kernel.ReadConsoleInputW(self._handle, c.byref(self._record), 1,
+                                             c.byref(self._count)):
+                raise OSError("cannot read Windows console input")
+            event = self._record.event.key
+            if self._record.kind != 1 or not event.down or event.char == "\x00":
+                continue
+            char = event.char
+            if 0xD800 <= ord(char) <= 0xDBFF:
+                self._high_surrogate = char
+                continue
+            if self._high_surrogate:
+                if 0xDC00 <= ord(char) <= 0xDFFF:
+                    char = chr(0x10000 + ((ord(self._high_surrogate) - 0xD800) << 10)
+                               + ord(char) - 0xDC00)
+                self._high_surrogate = ""
+            self._chars.extend([char] * max(event.repeat, 1))
+        return True
+
+    def getwch(self):
+        return self._chars.popleft()
+
+
 class InputSource:
     """输入源基类 —— 只定义契约。"""
 
@@ -158,6 +226,8 @@ class BusyInput:
         self._stopped = False
         self._notes = []
         self._seq = 0
+        self._stop_generation = 0
+        self._applying = None
         self._held = {}
         self._session = None
 
@@ -178,6 +248,7 @@ class BusyInput:
                 if not self._phase:
                     return None
                 self._stopped = True
+                self._stop_generation += 1
             try:
                 state = self.control(line.lower()[1:])
             except Exception:
@@ -192,6 +263,7 @@ class BusyInput:
                 return f"当前阶段：{self._phase}，{state}，待处理补充 {len(self._notes)} 条。"
             if is_interrupt(line):
                 self._stopped = True
+                self._stop_generation += 1
                 return "收到停止请求，已限制后续派发。当前调用可能仍在进行。"
             if line:
                 self._seq += 1
@@ -208,6 +280,10 @@ class BusyInput:
             self._seq += 1
             self._held.setdefault(self._session, []).append((self._seq, line))
 
+    def stop_generation(self):
+        with self._lock:
+            return self._stop_generation
+
     def stopped(self):
         with self._lock:
             return self._stopped
@@ -220,8 +296,21 @@ class BusyInput:
         with self._lock:
             if self._stopped:
                 return []
+            if self._applying is not None:
+                raise RuntimeError("上一批补充尚未确认保存。")
             notes, self._notes = self._notes, []
+            if notes:
+                self._applying = (self._session, notes)
             return [line for _, line in notes]
+
+    def settle_notes(self, *, saved):
+        """只在历史事务成功后消费；失败保留原归属与输入顺序。"""
+        with self._lock:
+            if self._applying is not None:
+                session, notes = self._applying
+                if not saved:
+                    self._held.setdefault(session, []).extend(notes)
+                self._applying = None
 
     def _hold_remaining(self):
         if self._notes:
@@ -235,6 +324,7 @@ class BusyInput:
             self._stopped = False
 
     def finish(self):
+        self.settle_notes(saved=False)
         with self._lock:
             self._hold_remaining()
             self._phase = ""

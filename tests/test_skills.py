@@ -339,6 +339,11 @@ def test_inject_datetime_refresh(tmp_path, monkeypatch):
     assert agent.history[0]["content"] == before
 
 
+def _last_request(agent):
+    return next(ms for ms in reversed(agent.llm.seen_messages)
+                if any(m.get("content") == "开始" for m in ms))
+
+
 def test_system_prompt_is_stable_across_turns(run_script, tmp_path):
     """system 消息在多轮 chat 之间**逐字节不变** —— 缓存前缀稳定的前提。
 
@@ -355,9 +360,9 @@ def test_system_prompt_is_stable_across_turns(run_script, tmp_path):
     agent, _ = run_script([
         ("read_file", {"path": str(tmp_path / "x.txt")}),
     ])
-    first = agent.history[0]["content"]
+    first = _last_request(agent)[0]["content"]
     agent.chat("再问一句")
-    second = agent.history[0]["content"]
+    second = _last_request(agent)[0]["content"]
     assert first == second, (
         "system 在多轮 chat 之间必须逐字节不变,否则缓存前缀被打碎。\n"
         f"  第 1 轮: {first[-120:]!r}\n"
@@ -380,7 +385,7 @@ def test_volatile_field_is_last_in_system(run_script, tmp_path):
     agent, _ = run_script([
         ("read_file", {"path": str(tmp_path / "x.txt")}),
     ])
-    content = agent.history[0]["content"]
+    content = _last_request(agent)[0]["content"]
     date_pos = content.find("今天是:")
     assert date_pos >= 0, "应有会变的日期字段"
 
@@ -402,7 +407,7 @@ def test_skills_prefix_stable_and_turn1_no_memory_turn2_retains(run_script, tmp_
     agent, _ = run_script([
         ("read_file", {"path": str(tmp_path / "x.txt")}),
     ])
-    sys1 = agent.history[0]["content"]
+    sys1 = _last_request(agent)[0]["content"]
     assert "## 可用技能" in sys1
     assert "已知事实(记忆):" not in sys1
 
@@ -413,18 +418,18 @@ def test_skills_prefix_stable_and_turn1_no_memory_turn2_retains(run_script, tmp_
         source="user_said",
     )
     agent.chat("深烘咖啡豆怎么样")
-    sys2 = agent.history[0]["content"]
-    assert "用户喜欢深烘咖啡豆" in sys2
+    sys2 = _last_request(agent)[0]["content"]
+    assert "用户喜欢深烘咖啡豆" in str(_last_request(agent))
+    assert "用户喜欢深烘咖啡豆" not in sys2
     skills_pos = sys2.find("## 可用技能")
-    mem_pos = sys2.find("已知事实(记忆):")
     date_pos = sys2.find("今天是:")
-    assert 0 <= skills_pos < mem_pos < date_pos
-    assert sys1[:sys1.find("今天是:")] == sys2[:mem_pos]
+    assert 0 <= skills_pos < date_pos
+    assert sys1[:sys1.find("今天是:")] == sys2[:date_pos]
 
     agent.session_store.delete_memory(mid)
     agent.chat("随便聊聊")
-    sys3 = agent.history[0]["content"]
-    assert "已知事实(记忆):" not in sys3
+    sys3 = _last_request(agent)[0]["content"]
+    assert "已知事实(记忆):" not in str(_last_request(agent))
     assert "## 可用技能" in sys3
     assert sys3.find("## 可用技能") < sys3.find("今天是:")
 

@@ -145,6 +145,9 @@ def archive_sessions(store, session_ids: list[str], out_dir: str) -> str | None:
                         "runtime_attempts WHERE status='pending'))", session_ids).fetchone():
             raise RuntimeError("归档计划包含已暂停或存在未决操作的会话，请重新核对。")
         for tbl, cols in (
+            ("foreground_tasks", "session_id, id, revision, goal, notes, cwd, preview"),
+            ("suspended_tasks", "session_id, id, revision, goal, notes, cwd, history, preview, return_depth, status"),
+            ("task_files", "session_id, task_id, path, version, verification"),
             ("runtime_attempts", "id, session_id, owner, tool, call_id, started_at, status, receipt, resolved_at"),
             ("sessions", "id, created_at, updated_at, prompt_tokens, "
                          "completion_tokens, cached_tokens, locked_by, locked_at, control_state, custom_prompt"),
@@ -167,6 +170,9 @@ def archive_sessions(store, session_ids: list[str], out_dir: str) -> str | None:
                      session_ids)
         conn.execute(f"DELETE FROM messages WHERE session_id IN ({marks})", session_ids)
         conn.execute(f"DELETE FROM runtime_attempts WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM foreground_tasks WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM suspended_tasks WHERE session_id IN ({marks})", session_ids)
+        conn.execute(f"DELETE FROM task_files WHERE session_id IN ({marks})", session_ids)
         conn.execute(f"DELETE FROM sessions WHERE id IN ({marks})", session_ids)
         conn.commit()
         conn.execute("DETACH DATABASE arch")

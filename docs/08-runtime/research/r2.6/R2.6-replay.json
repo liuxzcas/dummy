@@ -1,0 +1,257 @@
+[
+ {
+  "case": "owner",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   0
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "owner",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   0
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "switch",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "switch",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "stale",
+  "mode": "binding",
+  "status": "scope_unresolved",
+  "offer": [],
+  "next_step": "clarify"
+ },
+ {
+  "case": "stale",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   0
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "misbound",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "misbound",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   0
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "ambiguous",
+  "mode": "binding",
+  "status": "scope_unresolved",
+  "offer": [],
+  "next_step": "clarify"
+ },
+ {
+  "case": "ambiguous",
+  "mode": "with_task_signal",
+  "status": "scope_unresolved",
+  "offer": [],
+  "next_step": "clarify"
+ },
+ {
+  "case": "conflict",
+  "mode": "binding",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "conflict",
+  "mode": "with_task_signal",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "conflict-reverse",
+  "mode": "binding",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "conflict-reverse",
+  "mode": "with_task_signal",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "multiple",
+  "mode": "binding",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "multiple",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   0,
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "expired",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "expired",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "revoked",
+  "mode": "binding",
+  "status": "no_match",
+  "offer": [],
+  "next_step": "reformulate"
+ },
+ {
+  "case": "revoked",
+  "mode": "with_task_signal",
+  "status": "no_match",
+  "offer": [],
+  "next_step": "reformulate"
+ },
+ {
+  "case": "language",
+  "mode": "binding",
+  "status": "no_match",
+  "offer": [],
+  "next_step": "reformulate"
+ },
+ {
+  "case": "language",
+  "mode": "with_task_signal",
+  "status": "no_match",
+  "offer": [],
+  "next_step": "reformulate"
+ },
+ {
+  "case": "window",
+  "mode": "binding",
+  "status": "window_incomplete",
+  "offer": [],
+  "next_step": "widen"
+ },
+ {
+  "case": "window",
+  "mode": "with_task_signal",
+  "status": "window_incomplete",
+  "offer": [],
+  "next_step": "widen"
+ },
+ {
+  "case": "exception",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   0
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "exception",
+  "mode": "with_task_signal",
+  "status": "use_current_instruction",
+  "offer": [],
+  "next_step": "none"
+ },
+ {
+  "case": "budget",
+  "mode": "binding",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "budget",
+  "mode": "with_task_signal",
+  "status": "review_group",
+  "offer": [],
+  "next_step": "compare"
+ },
+ {
+  "case": "middle",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "middle",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   1
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "last",
+  "mode": "binding",
+  "status": "available",
+  "offer": [
+   2
+  ],
+  "next_step": "none"
+ },
+ {
+  "case": "last",
+  "mode": "with_task_signal",
+  "status": "available",
+  "offer": [
+   2
+  ],
+  "next_step": "none"
+ }
+]

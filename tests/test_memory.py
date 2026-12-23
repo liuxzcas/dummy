@@ -49,6 +49,8 @@ class SeqLLM:
         self.last_usage = None
 
     def chat(self, messages, **kwargs):
+        if "tools" in kwargs:
+            self.main_request = messages
         self.sent_messages = messages
         item = self.seq.pop(0)
         if isinstance(item, Exception):
@@ -189,7 +191,7 @@ def test_inject_retrieves_by_relevance(tmp_path):
     agent = make_agent([FakeMsg('["前端"]'), FakeMsg("好的")], store)
     out, printed = chat_and_capture(agent, "前端框架")
     assert "🧠 注入记忆" in printed
-    content = agent.history[0]["content"]
+    content = "\n".join(m["content"] for m in agent.llm.main_request)
     assert "Vue" in content, "问前端就该注入前端那条"
     assert out == "好的"
 
@@ -203,7 +205,7 @@ def test_inject_nothing_when_no_match(tmp_path):
     store.add_memory("s1", "前端框架用 Vue", "项目", 0.9)
     agent = make_agent([FakeMsg('["天气"]'), FakeMsg("好的")], store)
     chat_and_capture(agent, "今天天气怎么样")
-    assert "已知事实(记忆):" not in agent.history[0]["content"]
+    assert "已知事实(记忆):" not in "\n".join(m["content"] for m in agent.llm.main_request)
 
 
 def test_inject_hits_only_selected(tmp_path):
@@ -227,7 +229,7 @@ def test_inject_no_accumulation_across_chats(tmp_path):
     agent.llm.seq = [FakeMsg('["pytest"]'), FakeMsg("好的2"),
                      FakeMsg('[{"fact": "二次抽取", "category": "其他", "confidence": 0.5, "replace_id": null}]')]
     chat_and_capture(agent, "pytest 相关问题")
-    assert agent.history[0]["content"].count("已知事实(记忆):") == 1
+    assert "\n".join(m["content"] for m in agent.llm.main_request).count("已知事实(记忆):") == 1
 
 
 def test_inject_budget_is_ceiling(tmp_path):
@@ -239,7 +241,7 @@ def test_inject_budget_is_ceiling(tmp_path):
     store.add_memory("s1", "很长的记忆" * 100, "项目", 0.8)   # 500 字符
     agent = make_agent([FakeMsg('["记忆"]'), FakeMsg("好的")], store)
     chat_and_capture(agent, "记忆相关")
-    block = agent.history[0]["content"]
+    block = "\n".join(m["content"] for m in agent.llm.main_request)
     idx = block.find("已知事实(记忆):")
     if idx >= 0:
         end = block.find("## 可用技能", idx)
@@ -260,7 +262,7 @@ def test_inject_history_fallback(tmp_path):
     # expand 提炼词命中历史"数据库名定为 mydb"
     agent = make_agent([FakeMsg('["数据库名"]'), FakeMsg("好的")], store)
     _, printed = chat_and_capture(agent, "数据库名叫什么?")
-    content = agent.history[0]["content"]
+    content = "\n".join(m["content"] for m in agent.llm.main_request)
     assert "相关历史记录:" in content
     assert "mydb" in content
     assert "🧠 注入记忆" in printed

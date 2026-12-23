@@ -110,8 +110,13 @@ class Candidate:
     semantic_type: str = "fact"    # A1.3 OBJ-3 语义类型
     evidence: list[dict] = field(default_factory=list)  # 证据（A1.3 OBJ-2）
 
+    version_id: int | None = None
+    constraints: str = ""
+
     def line(self, label: str) -> str:
-        return f"- [{label}] {self.fact}"
+        # Selection and rendering must account for the same scoped statement.
+        scope = f"（适用条件：{self.constraints}）" if self.constraints else ""
+        return f"- [{label}] {self.fact}{scope}"
 
 
 @dataclass

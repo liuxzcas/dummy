@@ -703,16 +703,24 @@ class TestInterruptListenerPausedDuringInput:
             IL.read_input_with_drop("> ", FakeAgent())
         assert calls == ["pause", "resume"]
 
-    def test_pause_waits_for_listener_to_stop(self):
+    def test_pause_waits_for_listener_to_stop(self, monkeypatch):
         """pause() 必须等后台线程真停下,而不是设个标志就返回。"""
         from core import _InterruptListener
+        import threading
+        from types import SimpleNamespace
+        monkeypatch.setenv("DUMMY_NO_INTERRUPT_LISTENER", "1")
         l = _InterruptListener()
+        l._msvcrt = SimpleNamespace(kbhit=lambda: False)
+        thread = threading.Thread(target=l._poll_loop, daemon=True)
+        thread.start()
         try:
             l.pause()
             assert l._paused_seen.is_set()
         finally:
             l.resume()
             l._stop = True
+            thread.join(2)
+            assert not thread.is_alive()
 
 
 # ============================================================

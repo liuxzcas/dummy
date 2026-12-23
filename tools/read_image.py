@@ -110,7 +110,7 @@ def _persist_jpeg(raw: bytes, stem: str) -> str:
     """
     import hashlib
 
-    d = os.path.join(workspace.ensure(), _IMG_DIR)
+    d = os.path.join(workspace.active_dir(), _IMG_DIR)
     os.makedirs(d, exist_ok=True)
     digest = hashlib.sha1(raw).hexdigest()[:12]
     safe = "".join(ch for ch in stem if ch.isalnum() or ch in "-_")[:40] or "img"
@@ -143,7 +143,7 @@ def read_image_handler(path: str, question: str | None = None,
 
     if not os.path.isfile(full):
         return (f"[错误] 图片不存在: {path}\n"
-                f"  (相对路径以 garage 为基准: {workspace.ensure()})")
+                f"  (相对路径以 garage 为基准: {workspace.active_dir()})")
 
     ext = os.path.splitext(full)[1].lower()
     if ext and ext not in _IMAGE_EXTS:

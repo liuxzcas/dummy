@@ -5,7 +5,7 @@ import os
 import random
 from context_study import CASES, ROOT, payload, visible
 
-folder = ROOT / "docs/08-runtime"
+folder = ROOT / "docs/08-runtime/research/r2.3"
 out = folder / "R2.3-diagnostic.json"
 tasks = [(c, kind) for c in CASES if not c["required"] for kind in ("none", "all")]
 random.Random(12020).shuffle(tasks)

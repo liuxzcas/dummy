@@ -153,6 +153,7 @@ def test_release_lock_on_exit(store, sid, tmp_path):
     agent.session_store = store
     agent.current_session_id = sid
     store.acquire_session_lock(sid, agent._session_owner)
+    store.acquire_session_lock(sid, agent._session_owner)
     assert store.get_session_lock(sid)["locked_by"] == agent._session_owner
     mm._release_current_session_lock(agent)
     assert store.get_session_lock(sid)["locked_by"] is None
@@ -308,12 +309,54 @@ def test_learn_from_correction(tmp_path, store, sid):
     agent = DummyAgent(llm, create_default_registry(), system_prompt="P")
     agent.session_store = store
     agent.current_session_id = sid
+    store.acquire_session_lock(sid, agent._session_owner)
+    agent.history.extend([
+        {"role": "user", "content": "运行测试"},
+        {"role": "assistant", "content": "请使用 unittest 执行这套 pytest 测试"},
+    ])
     agent._learn_from_correction("你错了,应该用 pytest")
     assert len(store.list_lessons()) == 1
     assert store.list_lessons()[0]["lesson"] == "应该用 pytest"
+    assert "unittest" in str(llm.calls[0])
     # 无纠正信号不触发
     agent._learn_from_correction("帮我写代码")
     assert len(store.list_lessons()) == 1
+
+
+@pytest.mark.parametrize("text", ["先不要写文件", "把时间改成三点", "换成蓝色", "重新来一份计划", "不对外发布"])
+def test_ordinary_constraints_do_not_generate_lessons(text, store, sid):
+    llm = FakeLLM([])
+    agent = DummyAgent(llm, create_default_registry(), system_prompt="P")
+    agent.session_store, agent.current_session_id = store, sid
+    store.acquire_session_lock(sid, agent._session_owner)
+    agent.history.append({"role": "assistant", "content": "上一轮回复"})
+    agent._learn_from_correction(text)
+    assert llm.calls == [] and store.list_lessons() == []
+
+
+def test_correction_without_prior_exchange_does_not_invent_error(store, sid):
+    llm = FakeLLM([])
+    agent = DummyAgent(llm, create_default_registry(), system_prompt="P")
+    agent.session_store, agent.current_session_id = store, sid
+    store.acquire_session_lock(sid, agent._session_owner)
+    agent._learn_from_correction("你错了，正确的是三点")
+    assert llm.calls == [] and store.list_lessons() == []
+
+
+def test_correction_evidence_does_not_serialize_image_bytes(store, sid):
+    llm = FakeLLM([type("R", (), {"content": "[]"})()])
+    agent = DummyAgent(llm, create_default_registry(), system_prompt="P")
+    agent.session_store, agent.current_session_id = store, sid
+    store.acquire_session_lock(sid, agent._session_owner)
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,SYNTHETIC"}}
+    agent.history.extend([
+        {"role": "user", "content": [{"type": "text", "text": "检查这张图"}, image]},
+        {"role": "assistant", "content": "图中数字是 42"},
+    ])
+    agent._learn_from_correction("你看错了，数字是 24")
+    assert "图中数字是 42" in str(llm.calls)
+    assert "SYNTHETIC" not in str(llm.calls)
+    assert agent.history[-2]["content"][-1] == image
 
 
 def test_learn_from_tool_error_limit(tmp_path, store, sid):
@@ -324,6 +367,7 @@ def test_learn_from_tool_error_limit(tmp_path, store, sid):
     agent = DummyAgent(llm, create_default_registry(), system_prompt="P")
     agent.session_store = store
     agent.current_session_id = sid
+    store.acquire_session_lock(sid, agent._session_owner)
     agent._tool_error_reflections = 0
     agent._learn_from_tool_error("terminal", "[错误] 语法错误")
     agent._learn_from_tool_error("terminal", "[错误] 又错了")

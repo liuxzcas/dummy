@@ -83,7 +83,7 @@ from input_layer import (
 )
 import workspace
 from core import DummyAgent
-from session_store import ProtectedMemoryError
+from session_store import PendingAttemptError, ProtectedMemoryError
 
 
 def format_local_time(iso_str: str) -> str:
@@ -222,6 +222,8 @@ def delete_session_command(agent, session_id: str) -> list[str]:
     is_current = (session_id == agent.current_session_id)
     try:
         ok = agent.session_store.delete_session(session_id)
+    except PendingAttemptError:
+        return [f"会话有未决操作，未删除。请先 /resume {session_id}，用 /recovery 查看并核实。", ""]
     except ProtectedMemoryError as exc:
         return [f"会话含受保护的 P0 记忆 #{exc}，未删除会话。", ""]
     if is_current and ok:
@@ -509,6 +511,12 @@ def print_help():
       /cancel   取消会话后续执行，/reset 开新会话，不撤销已有影响
       /recovery 查看未决操作，/resolve <编号> 表示已核实，不自动重试
       /activity 查看当前会话保留的工具回执和验证范围
+      /task     查看会话目标与补充。set <目标> 设定，revise <完整新目标> 替换，clear 移除当前任务编号与目标（保留对话，原编号不可切回）
+      /task new <目标> 插入任务。list 列出任务，switch <编号> 切换，amend <编号> <完整目标> 修订挂起任务
+      /task preview on|off [编号] 开关仅预览。省略编号时作用于前台任务，开启后只允许读取文件与查看回执
+      /task back [preview] 保留当前任务，逐级返回，可同时开启仅预览
+      /task done 标记完成并返回。/task cancel 取消当前任务并返回。/task history 查看结束记录
+      /task independent <输出路径> 声明下一轮首次写入指定文件与当前变化无关
       /status   忙时查询当前阶段。/p 停止后续派发，已启动的操作可能继续
       /inbox    查看本会话未发送的补充。/inbox send 合并发送，/inbox clear 清空
       忙时普通正文会交给模型调整后续工作。暂存内容仅保留在当前进程内。
@@ -792,9 +800,9 @@ def main():
                 else:
                     items = workspace.listing()
                     if not items:
-                        ui.raw(f"🧰 garage 是空的: {workspace.GARAGE_DIR}\n")
+                        ui.raw(f"🧰 garage 是空的: {workspace.active_dir()}\n")
                     else:
-                        ui.raw(f"🧰 garage ({len(items)} 项): {workspace.GARAGE_DIR}")
+                        ui.raw(f"🧰 garage ({len(items)} 项): {workspace.active_dir()}")
                         for name, size in items:
                             ui.raw(f"   {name}  {size / 1024:.1f} KB")
                         ui.raw("   (清空: /workspace clean)\n")
@@ -887,6 +895,9 @@ def main():
                 continue
 
             # ---------------------------------------------------
+            if user_input.lower().split()[:1] == ["/task"]:
+                ui.raw(agent.task_command(user_input))
+                continue
             if user_input.lower() == "/activity":
                 ui.raw(agent.activity_report())
                 continue

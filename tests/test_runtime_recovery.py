@@ -214,6 +214,13 @@ def test_archive_rechecks_pending_and_delete_cleans(tmp_path, monkeypatch):
     release(a)
     with pytest.raises(RuntimeError, match="未决"):
         retention.archive_sessions(store, [sid], str(tmp_path / "archive"))
+    from main import delete_session_command
+    assert "未决" in delete_session_command(a, sid)[0]
+    assert a.current_session_id == sid
+    pending, = store.runtime_snapshot(sid)["pending"]
+    assert a.resume_session(sid)
+    a.control_session("resolve " + pending[0])
+    release(a)
     assert store.delete_session(sid)
     with store._connect() as conn:
         assert not conn.execute("SELECT 1 FROM runtime_attempts WHERE session_id=?", (sid,)).fetchone()

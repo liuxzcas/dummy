@@ -69,7 +69,14 @@ def test_reject_then_replace_and_retrieve(store):
 def test_governance_survives_extraction(store, action, expected):
     mid = store.add_memory("s", "Python", priority="P0")
     assert getattr(store, "govern_" + action)(mid)
-    assert ingest(store, "Golang", claim("Golang", mid)) == (1, 1)
+    sent = []
+    def respond(**kwargs):
+        sent.append(kwargs["messages"])
+        return SimpleNamespace(content=json.dumps([claim("Golang", mid)]))
+    extractor = MemoryExtractor(SimpleNamespace(chat=respond), store, str(store.db_path) + ".log")
+    assert MemorySubsystem(store, extractor).ingest([
+        {"role": "user", "content": "Golang"}], "session") == (1, 1)
+    assert sent and "Python" not in str(sent)
     m, = store.list_memories()
     assert (m["priority"], m["lifecycle"]) == ("P0", expected)
     assert not MemorySubsystem(store).retrieve(MemoryQuery("Golang"))["sel"].picked

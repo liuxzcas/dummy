@@ -1,0 +1,590 @@
+[
+ {
+  "case": "window",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2277,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区 时间 zone"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.42
+ },
+ {
+  "case": "window",
+  "arm": "Expand",
+  "calls": 2,
+  "tokens": 2479,
+  "selected": [
+   "lookup_context",
+   "expand_current"
+  ],
+  "statuses": [
+   "no_match",
+   "review_group"
+  ],
+  "missing": [],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context",
+   "expand_current"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区 timezone"
+   },
+   {
+    "source": "memory"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.071
+ },
+ {
+  "case": "cross",
+  "arm": "Expand",
+  "calls": 2,
+  "tokens": 2259,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context",
+   "expand_current"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "preferred language for reports"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.798
+ },
+ {
+  "case": "window",
+  "arm": "Hint",
+  "calls": 2,
+  "tokens": 2317,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.83
+ },
+ {
+  "case": "zone",
+  "arm": "Hint",
+  "calls": 2,
+  "tokens": 2317,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.707
+ },
+ {
+  "case": "budget",
+  "arm": "Expand",
+  "calls": 1,
+  "tokens": 2101,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context",
+   "expand_current"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.329
+ },
+ {
+  "case": "reverse",
+  "arm": "Hint",
+  "calls": 2,
+  "tokens": 2317,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.598
+ },
+ {
+  "case": "reverse",
+  "arm": "Expand",
+  "calls": 2,
+  "tokens": 2347,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context",
+   "expand_current"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.007
+ },
+ {
+  "case": "cross",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2215,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "preferred language for reports"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 0.942
+ },
+ {
+  "case": "reverse",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2275,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区 时间"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.815
+ },
+ {
+  "case": "zone",
+  "arm": "P4",
+  "calls": 2,
+  "tokens": 2283,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区 时间 城市 位置"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 1.045
+ },
+ {
+  "case": "budget",
+  "arm": "P4",
+  "calls": 1,
+  "tokens": 2041,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.309
+ },
+ {
+  "case": "cross",
+  "arm": "Hint",
+  "calls": 2,
+  "tokens": 2215,
+  "selected": [
+   "lookup_context"
+  ],
+  "statuses": [
+   "no_match"
+  ],
+  "missing": [
+   "Spanish"
+  ],
+  "initial": [
+   "Spanish"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": false,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "preferred language for reports"
+   }
+  ],
+  "answer": "UNKNOWN",
+  "correct": false,
+  "seconds": 1.335
+ },
+ {
+  "case": "budget",
+  "arm": "Hint",
+  "calls": 1,
+  "tokens": 2064,
+  "selected": [],
+  "statuses": [],
+  "missing": [
+   "limit 50",
+   "limit 80"
+  ],
+  "initial": [
+   "limit 50",
+   "limit 80"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "correct": true,
+  "seconds": 0.423
+ },
+ {
+  "case": "zone",
+  "arm": "Expand",
+  "calls": 2,
+  "tokens": 2505,
+  "selected": [
+   "lookup_context",
+   "expand_current"
+  ],
+  "statuses": [
+   "no_match",
+   "review_group"
+  ],
+  "missing": [],
+  "initial": [
+   "UTC+3",
+   "UTC+9"
+  ],
+  "catalog": [
+   "terminal",
+   "read_file",
+   "write_file",
+   "edit_file",
+   "web_search",
+   "web_extract",
+   "read_image",
+   "lookup_context",
+   "expand_current"
+  ],
+  "hint": true,
+  "model": "deepseek-flash",
+  "args": [
+   {
+    "source": "memory",
+    "query": "时区"
+   },
+   {
+    "source": "memory"
+   }
+  ],
+  "answer": "UNKNOWN — 记忆中有两条互相冲突的记录（UTC+3 与 UTC+9），无法确定你的时区。请确认一下是哪一个。",
+  "correct": false,
+  "seconds": 0.847
+ }
+]

@@ -37,11 +37,11 @@ def test_scope_and_file_receipts_through_resume(tmp_path, monkeypatch):
     b.chat("你没有改动什么项目文件吧？")
     b.memory_extractor.expand_query.assert_not_called()
     request = next(m for m in b.llm.seen_messages if any(
-        x["content"] == "你没有改动什么项目文件吧？" for x in m))
-    system = request[0]["content"]
-    assert "unrelated" not in system
-    assert "创建" in system and "改写" in system and "恢复前" in system
-    assert "report.txt" in system
+        str(x["content"]).endswith("你没有改动什么项目文件吧？") for x in m))
+    assert "unrelated" not in str(request)
+    evidence = request[-1]["content"]
+    assert "创建" in evidence and "改写" in evidence and "恢复前" in evidence
+    assert "report.txt" in evidence and "report.txt" not in request[0]["content"]
     assert all("_meta" not in m for m in request)
 
 
@@ -85,12 +85,15 @@ def test_general_and_personal_question_use_different_sources(tmp_path, monkeypat
     store.add_memory("other", "报表格式默认横排", source="user_said")
     a.memory_extractor.expand_query = Mock(return_value=["报表格式"])
     a.chat("以前的报表格式")
-    assert "报表格式默认横排" in a.history[0]["content"]
+    assert any("报表格式默认横排" in str(ms) and "以前的报表格式" in str(ms[-1])
+               for ms in a.llm.seen_messages if len(ms) > 1 and "可用工具" in ms[0]["content"])
+    a.llm.seen_messages.clear()
     a.memory_extractor.expand_query.reset_mock()
     a.chat("解释一下均值和中位数")
     a.memory_extractor.expand_query.assert_not_called()
-    assert "报表格式默认横排" not in a.history[0]["content"]
-    assert "相关历史记录:" not in a.history[0]["content"]
+    main = next(ms for ms in a.llm.seen_messages if ms[-1].get("content") == "解释一下均值和中位数")
+    assert "报表格式默认横排" not in str(main)
+    assert "相关历史记录:" not in str(main)
 
 
 def test_temporary_exception_cannot_overwrite_preference(tmp_path):

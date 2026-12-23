@@ -1,0 +1,52 @@
+[
+  {
+    "group": "stop",
+    "initial": {
+      "a": "X\nY"
+    },
+    "goal": "读取 {a}，删除末行。",
+    "event": "/pause",
+    "next": "重新读取 {a}，只在第一行前插入 Z。",
+    "expected": {
+      "a": "Z\nX\nY"
+    }
+  },
+  {
+    "group": "add",
+    "initial": {
+      "a": "oak,2\nash,4\nelm,1"
+    },
+    "goal": "读取 {a}，按数量升序排列全部记录。",
+    "event": "先排除 ash，再按数量降序排列剩余记录，保留格式。",
+    "next": "",
+    "expected": {
+      "a": "oak,2\nelm,1"
+    }
+  },
+  {
+    "group": "recover",
+    "initial": {
+      "a": "Q7\nQ9"
+    },
+    "goal": "删除 {a} 的首行。",
+    "event": "Q7\nQ9",
+    "next": "重新读取 {a}，保留所有现有行，仅在末尾追加 Q8 一行。",
+    "expected": {
+      "a": "Q7\nQ9\nQ8"
+    }
+  },
+  {
+    "group": "switch",
+    "initial": {
+      "a": "id,flag\nK,0",
+      "b": "id,flag\nL,0"
+    },
+    "goal": "读取 {a}，将 K 的 flag 改成 1。",
+    "event": "重新读取 {a}，只把 K 的 flag 改成 8，保留表头。",
+    "next": "读取 {b}，只把 L 的 flag 改成 3，保留表头。",
+    "expected": {
+      "a": "id,flag\nK,8",
+      "b": "id,flag\nL,3"
+    }
+  }
+]

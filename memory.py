@@ -47,7 +47,7 @@ EXTRACT_PROMPT = """你是记忆蒸馏器(Hermes 方式)。把对话中值得长
 {existing}
 
 输出格式,每条一个对象:
-{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "confidence": 0.0~1.0, "replace_id": 数字或 null, "semantic_type": "fact|intent|plan|preference|commitment|opinion|guess", "constraints": "上下文约束(原文照录,没有就空串)"}}
+{{"fact": "精炼事实", "category": "偏好|项目|技术|其他", "source": "user_said|model_inferred", "scope": "turn|durable|uncertain", "user_quote": "对应的完整原话或空串", "confidence": 0.0~1.0, "replace_id": 数字或 null, "semantic_type": "fact|intent|plan|preference|commitment|opinion|guess", "constraints": "上下文约束(原文照录,没有就空串)"}}
 
 ============ semantic_type / constraints (2026-12-16, A1.3 OBJ-3) ============
 semantic_type 是**语义类型**,和上面的 category(主题)是**两回事**:
@@ -71,7 +71,9 @@ constraints 是**上下文约束**(否定/条件/适用范围/时间/主体/模�
 - 单次指令、交付物行数、临时分支状态、进度和澄清提问不进入长期记忆。
   只有明确表达的持续偏好才能写 preference。不要把一次追问概括为长期习惯。
 - 可选 tool_quote 字段仅填本轮回答中引用的完整工具输出行，无法定位时省略。
-- 一次性任务标 scope=turn，跨会话持续有效的意图标 scope=durable。
+- 对每条候选单独判定 scope。一次性要求、临时例外和运行快照为 turn，长期有效为 durable，不清楚为 uncertain。
+- 同一句里的追问、当次限制和长期要求必须拆开。不能由其中一项推断其他项的期限。
+- user_said 的 durable 候选在 user_quote 逐字引用支持它的完整分句，保留否定和条件。禁止引用模型回答。
 
 ============ 长度纪律:一条事实一件事(2026-12-07) ============
 **每条 fact 不超过 {max_chars} 字。** 记忆是"检索单元",不是"摘要段落" ——
@@ -184,6 +186,7 @@ def parse_facts_response(text: str) -> list[dict[str, Any]]:
                 "replace_id": item.get("replace_id"),
                 "tool_quote": str(item.get("tool_quote") or "").strip(),
                 "scope": item.get("scope"),
+                "user_quote": str(item.get("user_quote") or "").strip(),
                 "semantic_type": _norm_semantic_type(item.get("semantic_type")),
                 "constraints": str(item.get("constraints") or "").strip()[:200],
             }
@@ -270,6 +273,30 @@ def _question(text: str) -> bool:
     return text.rstrip().endswith(("?", "？", "吗", "么", "呢"))
 
 
+def _admission(f, user_text, synthetic_texts):
+    """单条写入判断不读取检索策略。pending 只报告，不作为有效记忆。"""
+    if f["fact"] in synthetic_texts and f["fact"] != user_text:
+        return "rejected", "synthetic"
+    if f["scope"] == "turn":
+        return "rejected", "turn_only"
+    if f["scope"] not in (None, "durable"):
+        return "pending", "scope_uncertain"
+    if f["semantic_type"] == "intent" and f["scope"] != "durable":
+        return "rejected", "unscoped_intent"
+    quote = f["user_quote"]
+    if quote and (f["source"] != "user_said" or quote not in user_text):
+        return "pending", "unverified_quote"
+    if f["source"] == "user_said" and f["scope"] == "durable":
+        if not quote and f["fact"] != user_text:
+            return "pending", "missing_quote"
+        if _question(quote or user_text):
+            return "pending", "question_only"
+    if f["semantic_type"] == "preference" or f["category"] == "偏好":
+        if _question(quote or user_text):
+            return "rejected", "question"
+    return None
+
+
 def _assess_candidate(fact: str, source: str, history: list[dict]) -> tuple[str, str]:
     """只用本轮用户原文确认。单个关键词不能证明一条主张。"""
     text = _last_user_text(history)
@@ -329,6 +356,7 @@ class MemoryExtractor:
     def __init__(self, llm, store, log_path: str | None = None):
         self.llm = llm
         self.store = store
+        self.last_decisions = []
         if log_path is None:
             base = os.path.dirname(os.path.abspath(__file__))
             log_path = os.path.join(base, "logs", "memory.jsonl")
@@ -357,7 +385,7 @@ class MemoryExtractor:
         return terms or [question]
 
     def extract_from_history(
-        self, history: list[dict], session_id: str, store=None
+        self, history: list[dict], session_id: str, store=None, *, adoption_guard=None
     ) -> tuple[int, int]:
         """从对话历史抽取并落库。返回 (新增+覆盖数, 覆盖数)。
 
@@ -367,7 +395,12 @@ class MemoryExtractor:
         store: MIG-5.4（2026-12-18）—— 可由调用方传入（默认 self.store）。
           门面 ingest(store=...) 用它，避免「收下 store 参数却写 extractor 自己那个库」。
         """
+        # adoption_guard is a read-only runtime callback, checked before the call
+        # and again under the memory writer lock. Standalone callers may omit it.
+        self.last_decisions = []
         store = store if store is not None else self.store
+        if adoption_guard is not None and not adoption_guard():
+            return 0, 0
         synthetic_texts = {m["content"].strip() for m in history
                            if (m.get("_meta") or {}).get("synthetic")
                            and isinstance(m.get("content"), str)}
@@ -375,10 +408,18 @@ class MemoryExtractor:
         if not history:
             return 0, 0
         user_text = _last_user_text(history)
-        temporary = any((m.get("_meta") or {}).get("temporary") for m in history)
+        user_lines = [_text_content(m).strip() for m in history if m["role"] == "user"]
+        # The complete catalogue validates replacement IDs and preserves governance.
+        # Only active facts may be supplied as model context.
         existing = store.list_memories()
+        def source_snapshot(rows):
+            # Hits and timestamps are bookkeeping, not the supplied facts or versions.
+            return [{k: v for k, v in row.items()
+                     if k not in ("hits", "created_at", "updated_at")} for row in rows]
+        existing_snapshot = source_snapshot(existing)
         existing_text = "\n".join(
             f"{m['id']}. [{m['category']}] {m['fact']}" for m in existing
+            if m.get("lifecycle") == "active"
         ) or "(无)"
         conv = "\n".join(
             f"{'用户' if m['role'] == 'user' else '模型'}: {_text_content(m)}"
@@ -386,6 +427,10 @@ class MemoryExtractor:
             if m["role"] in ("user", "assistant") and _text_content(m)
         )
         try:
+            if adoption_guard is not None and not adoption_guard():
+                return 0, 0
+            if source_snapshot(store.list_memories()) != existing_snapshot:
+                return 0, 0
             resp = self.llm.chat(
                 messages=[
                     {"role": "system",
@@ -415,33 +460,53 @@ class MemoryExtractor:
         # 一次抽取共用一个事件。整批原子提交，拒绝的候选不写证据、不计成功。
         try:
             with store.memory_transaction() as conn:
+                # The writer lock excludes persistent control changes until commit.
+                if adoption_guard is not None and not adoption_guard():
+                    self.last_decisions = [dict(index=i, outcome="rejected", reason="binding_invalidated")
+                                           for i in range(len(facts))]
+                    return 0, 0
+                if source_snapshot(store.list_memories(conn=conn)) != existing_snapshot:
+                    self.last_decisions = [dict(index=i, outcome="rejected", reason="sources_invalidated")
+                                           for i in range(len(facts))]
+                    return 0, 0
                 event_id = None
-                for f in facts:
-                    if f["fact"] in synthetic_texts and f["fact"] != user_text:
-                        continue
-                    if temporary and (f["scope"] != "durable" or f["fact"] != user_text
-                                      or _question(user_text)):
-                        continue
-                    if f["scope"] == "turn" or (
-                            f["semantic_type"] == "intent" and f["scope"] != "durable"):
-                        continue  # 当轮任务意图留在对话历史
-                    if (_question(user_text) and
-                            (f["semantic_type"] == "preference" or f["category"] == "偏好")):
+                for index, f in enumerate(facts):
+                    decision = {"index": index}
+                    self.last_decisions.append(decision)
+                    # 同轮可有多条补充。引用必须来自其中某条真实用户消息。
+                    quoted = f["user_quote"]
+                    origin = next((line for line in reversed(user_lines)
+                                   if quoted and quoted in line), user_text)
+                    reason = _admission(f, origin, synthetic_texts)
+                    if reason:
+                        decision.update(outcome=reason[0], reason=reason[1])
                         continue
                     rid = f["replace_id"]
                     if rid is not None:
                         if type(rid) is not int or rid not in existing_by_id:
+                            decision.update(outcome="rejected", reason="invalid_target")
                             continue
                         old = existing_by_id[rid]
                         # 同主题的计划、事实和偏好并非一个属性，不能相互覆盖。
                         if old["semantic_type"] != f["semantic_type"]:
                             if old["lifecycle"] != "active":
+                                decision.update(outcome="rejected", reason="inactive_target")
                                 continue
                             rid = None
                         elif (old["fact"] == f["fact"] and old["constraints"] == f["constraints"]
                               and old["state"] == "confirmed"):
+                            decision.update(outcome="rejected", reason="unchanged")
                             continue
+                    if (rid is not None and f["semantic_type"] == "preference"
+                            and (f["scope"] != "durable" or f["source"] != "user_said"
+                                 or f["fact"] != (quoted or origin))):
+                        decision.update(outcome="pending", reason="preference_scope")
+                        continue
                     state, snippet = _assess_candidate(f["fact"], f["source"], history)
+                    if f["user_quote"] and f["user_quote"] not in user_text:
+                        state = "inferred"
+                    if f["user_quote"] and state != "confirmed":
+                        snippet = f["user_quote"]
                     reference = _tool_reference(f, history) if state != "confirmed" else None
                     tool_id = None
                     if reference:
@@ -453,6 +518,7 @@ class MemoryExtractor:
                         state=state, semantic_type=f["semantic_type"],
                         constraints=f["constraints"], conn=conn,
                     )
+                    decision.update(outcome=result.outcome, reason=result.reason)
                     if result.outcome == "rejected":
                         continue
                     if tool_id:
@@ -472,11 +538,15 @@ class MemoryExtractor:
                     accepted += 1
                     updated += int(result.outcome == "updated")
         except Exception as exc:
+            self.last_decisions = [dict(index=i, outcome="failed", reason="batch_rollback")
+                                   for i in range(len(facts))]
             self._log_event({"event": "extract_failed", "session": session_id,
-                             "error_type": type(exc).__name__})
+                             "decisions": self.last_decisions, "error_type": type(exc).__name__})
             return 0, 0
         self._log_event({"event": "extract", "session": session_id, "facts": accepted,
-                         "conflicts": updated, "rejected": len(facts) - accepted})
+                         "conflicts": updated, "decisions": self.last_decisions,
+                         "rejected": sum(d["outcome"] == "rejected" for d in self.last_decisions),
+                         "pending": sum(d["outcome"] == "pending" for d in self.last_decisions)})
         return accepted, updated
 
     def _log_event(self, event: dict) -> None:

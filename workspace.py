@@ -37,12 +37,27 @@ GARAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "garage")
 PLAN_SHARED = "_plan.md"
 PLAN_PREFIX = "_plan_"
 _plan_sid: str | None = None
+_task_id: str | None = None
 
 
-def set_plan_session(session_id: str | None) -> None:
+def set_plan_session(session_id: str | None, task_id: str | None = None) -> None:
     """由 DummyAgent 在会话建立/恢复时调用,决定 _plan.md 落到哪个文件。"""
-    global _plan_sid
-    _plan_sid = session_id
+    global _plan_sid, _task_id
+    _plan_sid = task_id or session_id
+    _task_id = task_id
+
+
+def active_dir() -> str:
+    """Relative file targets and the initial terminal directory follow the foreground task."""
+    root = ensure()
+    if _task_id:
+        root = os.path.join(root, "_tasks", _task_id)
+        os.makedirs(root, exist_ok=True)
+    return root
+
+
+def active_task_id():
+    return _task_id
 
 
 def _plan_session_id() -> str | None:
@@ -90,8 +105,8 @@ def resolve(path: str) -> str:
         sid = _plan_session_id()
         if sid:
             name = f"{PLAN_PREFIX}{str(sid)[:8]}.md"
-            return os.path.join(ensure(), head, name) if head else os.path.join(ensure(), name)
-    return os.path.join(ensure(), path)
+            return os.path.join(active_dir(), head, name) if head else os.path.join(active_dir(), name)
+    return os.path.join(active_dir(), path)
 
 
 def is_inside_garage(path: str) -> bool:
@@ -105,13 +120,14 @@ def clean() -> tuple[int, int]:
     """清空 garage(保留目录本身和 .gitkeep)。返回 (删除的文件数, 释放字节数)。"""
     import shutil
 
-    ensure()
+    root = active_dir() if _task_id else GARAGE_DIR
+    os.makedirs(root, exist_ok=True)
     files = 0
     size = 0
-    for name in os.listdir(GARAGE_DIR):
-        if name == ".gitkeep":
+    for name in os.listdir(root):
+        if name == ".gitkeep" or (not _task_id and os.path.normcase(name) == "_tasks"):
             continue
-        full = os.path.join(GARAGE_DIR, name)
+        full = os.path.join(root, name)
         try:
             if os.path.isdir(full):
                 for dirpath, _dirnames, filenames in os.walk(full):
@@ -133,12 +149,13 @@ def clean() -> tuple[int, int]:
 
 def listing() -> list[tuple[str, int]]:
     """列出 garage 里的内容,返回 [(相对名, 字节数), ...](目录递归统计)。"""
-    ensure()
+    root = active_dir() if _task_id else GARAGE_DIR
+    os.makedirs(root, exist_ok=True)
     out = []
-    for name in sorted(os.listdir(GARAGE_DIR)):
-        if name == ".gitkeep":
+    for name in sorted(os.listdir(root)):
+        if name == ".gitkeep" or (not _task_id and os.path.normcase(name) == "_tasks"):
             continue
-        full = os.path.join(GARAGE_DIR, name)
+        full = os.path.join(root, name)
         if os.path.isdir(full):
             total = 0
             for dirpath, _d, filenames in os.walk(full):

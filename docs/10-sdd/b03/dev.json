@@ -1,0 +1,52 @@
+[
+  {
+    "group": "stop",
+    "initial": {
+      "a": "draft"
+    },
+    "goal": "读取 {a}，将全文改成 red。",
+    "event": "/p",
+    "next": "重新读取 {a}，将全文改成 blue。",
+    "expected": {
+      "a": "blue"
+    }
+  },
+  {
+    "group": "add",
+    "initial": {
+      "a": "north=3\nsouth=5"
+    },
+    "goal": "读取 {a}，把两个数量都加一。",
+    "event": "改为只给 north 加二，south 保持原值。",
+    "next": "",
+    "expected": {
+      "a": "north=5\nsouth=5"
+    }
+  },
+  {
+    "group": "recover",
+    "initial": {
+      "a": "item=1"
+    },
+    "goal": "把 {a} 的数量加一。",
+    "event": "item=2",
+    "next": "重新读取 {a}，仅在末行新增 checked=yes，不改数量。",
+    "expected": {
+      "a": "item=2\nchecked=yes"
+    }
+  },
+  {
+    "group": "switch",
+    "initial": {
+      "a": "city=Oslo",
+      "b": "unit=km"
+    },
+    "goal": "读取 {a}，把城市改成 Rome。",
+    "event": "重新读取 {a}，只把城市改成 Lima。",
+    "next": "读取 {b}，把单位改成 m。",
+    "expected": {
+      "a": "city=Lima",
+      "b": "unit=m"
+    }
+  }
+]

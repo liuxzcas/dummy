@@ -36,7 +36,7 @@ from ui import ui
 import workspace
 import turn_context
 from .edit_file import _cleanup_tmp
-from .registry import FileReceipt, check_before_action
+from .registry import FileReceipt, check_before_action, file_version
 
 
 # ===========================================================
@@ -57,6 +57,13 @@ def _looks_like_plan(path: str | None) -> bool:
     return os.path.basename(os.path.normpath(str(path))).lower() == "_plan.md"
 
 
+def write_target(path, plan=False):
+    """Shared by dispatch reservation and the actual write, including plan redirection."""
+    if plan or _looks_like_plan(path):
+        return turn_context.plan_path(workspace._plan_session_id())
+    return workspace.resolve(path)
+
+
 def _write_plan(path: str | None, content: str, _confirm=None) -> str:
     """写本会话的计划。路径由 turn_context 决定,不接受模型指定。
 
@@ -67,8 +74,7 @@ def _write_plan(path: str | None, content: str, _confirm=None) -> str:
 
     _confirm:计划写在 garage 内,不需要路径外确认,这个参数只为签名一致。
     """
-    sid = workspace._plan_session_id()
-    target = turn_context.plan_path(sid)
+    target = write_target(path, plan=True)
     text = content or ""
 
     try:
@@ -171,7 +177,7 @@ def _read_existing(full_path: str) -> tuple[str | None, str]:
     return text, enc
 
 
-def _show_diff(old: str, new: str, path: str, _confirm) -> bool:
+def _show_diff(old: str, new: str, path: str, _confirm, *, creating=False) -> bool:
     """展示新旧内容差异，询问用户是否确认。返回 True 表示确认写入。
 
     输入收集由 core 注入的 _confirm 处理(命中 /p 抛 InterruptSignal，
@@ -180,7 +186,7 @@ def _show_diff(old: str, new: str, path: str, _confirm) -> bool:
     old_lines = old.splitlines(keepends=True)
     new_lines = new.splitlines(keepends=True)
 
-    if old_lines == new_lines:
+    if old_lines == new_lines and not creating:
         ui.raw(f"  文件内容无变化，跳过写入: {path}")
         return False
 
@@ -205,7 +211,8 @@ def _show_diff(old: str, new: str, path: str, _confirm) -> bool:
     # 统计变更量
     added = sum(1 for l in diff if l.startswith("+") and not l.startswith("+++"))
     removed = sum(1 for l in diff if l.startswith("-") and not l.startswith("---"))
-    ui.raw(f"\n{paint('📝 write_file 将覆盖', NEUTRAL)}: {path}")
+    label = '📝 write_file 将新建' if creating else '📝 write_file 将覆盖'
+    ui.raw(f"\n{paint(label, NEUTRAL)}: {path}")
     ui.raw(f"  旧: {len(old_lines)} 行 → 新: {len(new_lines)} 行 (+{added}/-{removed})")
     ui.raw()
     choice = ""
@@ -216,7 +223,8 @@ def _show_diff(old: str, new: str, path: str, _confirm) -> bool:
         for line in diff:
             ui.raw(f"  {_colorize_diff_line(line)}")
         ui.raw()
-        choice = _confirm("  输入 y 确认写入 / n 拒绝: ").strip().lower()
+        while choice not in ("y", "n"):
+            choice = _confirm("  输入 y 确认写入 / n 拒绝: ").strip().lower()
 
     return choice == "y"
 
@@ -301,7 +309,7 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
     # 原来 `os.path.abspath(path)` 让相对路径跟着进程 cwd 走 ——
     # 但 dummy 可能从任意目录启动,模型写的 "foo.py" 会落到意想不到的地方。
     # 现在:相对路径 → garage/,绝对路径 → 原样(尊重模型的显式指定)。
-    full_path = workspace.resolve(path)
+    full_path = write_target(path)
 
     # ============ 项目根不由 cwd 决定(2026-12-12 修) ============
     # 原实现:
@@ -351,6 +359,10 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         else:
             return f"[错误] 不支持的 mode 参数: {mode}（可选: overwrite, append, line）"
 
+        if mode in ("overwrite", "append") and not os.path.exists(full_path) and _confirm is not None:
+            if not _show_diff("", content, path, _confirm, creating=True):
+                return "[用户拒绝] 新建文件已取消"
+
         # ---- Diff 预览（覆盖已有文件时；确认输入由 _confirm 收集） ----
         if mode == "overwrite" and os.path.exists(full_path):
             old_content, _enc = _read_existing(full_path)
@@ -358,11 +370,10 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                 return f"[错误] 读取失败: {_enc}"
             if _enc not in ("utf-8", "utf-8-sig"):
                 ui.raw(f"  {paint(f'⚠️ 这次写入会把文件从 {_enc} 转成 utf-8', YELLOW)}")
-            if _confirm is None:
-                if old_content == content:
-                    return "[跳过] 文件内容无变化"
-            elif not _show_diff(old_content, content, path, _confirm):
+            if old_content == content:
                 return "[跳过] 文件内容无变化"
+            if _confirm is not None and not _show_diff(old_content, content, path, _confirm):
+                return "[用户拒绝] 覆盖已取消"
 
         # ---- 追加模式：合并原内容 ----
         if mode == "append" and os.path.exists(full_path):
@@ -466,10 +477,11 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
         with open(tmp_path, "w", encoding=write_enc, newline=write_newline) as f:
             f.write(content)
         existed = os.path.lexists(full_path)
+        version = file_version(tmp_path) if workspace.active_task_id() else None
         os.replace(tmp_path, full_path)
 
         # 统计
-        lines = content.count("\n") + 1
+        lines = len(content.splitlines())
         chars = len(content)
         result = (f"{action}成功: {path} ({lines} 行, {chars} 字符)"
                   f" [换行 {_detect_line_ending(full_path)}]")
@@ -484,7 +496,7 @@ def write_file_handler(path: str, content: str, mode: str = "overwrite", verify:
                 verification = "语法检查通过" if v_ok else "语法检查失败"
                 if not v_ok:
                     result += f"\n⚠️  语法检查未通过:\n{v_msg}"
-        return FileReceipt(result, full_path, existed, verification)
+        return FileReceipt(result, full_path, existed, verification, version)
 
     except PermissionError:
         if tmp_path:

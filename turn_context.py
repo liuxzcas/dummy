@@ -128,7 +128,7 @@ def plan_path(session_id: str | None) -> str:
     否则检查点和收尾回显都会以为"没写计划"。
     """
     if session_id:
-        primary = os.path.join(workspace.ensure(), plan_filename(session_id))
+        primary = os.path.join(workspace.active_dir(), plan_filename(session_id))
         if os.path.exists(primary):
             return primary
         found = find_plan_file(session_id)
@@ -145,7 +145,7 @@ def find_plan_file(session_id: str | None) -> str | None:
     if not session_id:
         return None
     name = plan_filename(session_id)
-    root = workspace.ensure()
+    root = workspace.active_dir()
     for dirpath, _dirnames, filenames in os.walk(root):
         if name in filenames:
             return os.path.join(dirpath, name)

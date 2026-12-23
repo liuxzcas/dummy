@@ -1,0 +1,1063 @@
+[
+ {
+  "name": "language",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 413,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.721
+ },
+ {
+  "name": "switch",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 632,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 1.504
+ },
+ {
+  "name": "ambiguous",
+  "arm": "scoped",
+  "attempts": 2,
+  "tokens": 652,
+  "asked": [
+   "*"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.82
+ },
+ {
+  "name": "multiple",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 641,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "seconds": 1.315
+ },
+ {
+  "name": "switch",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 417,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 1.194
+ },
+ {
+  "name": "multiple",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 657,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "seconds": 0.656
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 650,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.811
+ },
+ {
+  "name": "ambiguous",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 436,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.87
+ },
+ {
+  "name": "stale",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 702,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.6
+ },
+ {
+  "name": "middle",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 414,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.326
+ },
+ {
+  "name": "multiple",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 428,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "seconds": 0.602
+ },
+ {
+  "name": "budget",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 700,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.615
+ },
+ {
+  "name": "revoked",
+  "arm": "scoped",
+  "attempts": 2,
+  "tokens": 604,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.753
+ },
+ {
+  "name": "budget",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 638,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.605
+ },
+ {
+  "name": "conflict",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 650,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 2.059
+ },
+ {
+  "name": "switch",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 434,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.705
+ },
+ {
+  "name": "ambiguous",
+  "arm": "pull",
+  "attempts": 1,
+  "tokens": 401,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.23
+ },
+ {
+  "name": "language",
+  "arm": "auto",
+  "attempts": 2,
+  "tokens": 612,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.692
+ },
+ {
+  "name": "language",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 620,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.926
+ },
+ {
+  "name": "middle",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 666,
+  "asked": [
+   "B"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.578
+ },
+ {
+  "name": "window",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.438
+ },
+ {
+  "name": "revoked",
+  "arm": "auto",
+  "attempts": 2,
+  "tokens": 638,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.889
+ },
+ {
+  "name": "budget",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 411,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "50",
+  "seconds": 0.357
+ },
+ {
+  "name": "revoked",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 620,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.559
+ },
+ {
+  "name": "switch",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 417,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.373
+ },
+ {
+  "name": "conflict",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.248
+ },
+ {
+  "name": "owner",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 417,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.35
+ },
+ {
+  "name": "window",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.367
+ },
+ {
+  "name": "stale",
+  "arm": "auto",
+  "attempts": 2,
+  "tokens": 712,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 1.456
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 666,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.918
+ },
+ {
+  "name": "last",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 626,
+  "asked": [
+   "B"
+  ],
+  "returned": [
+   2
+  ],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.814
+ },
+ {
+  "name": "middle",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 626,
+  "asked": [
+   "B"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.499
+ },
+ {
+  "name": "expired",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 641,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "FAIL",
+  "seconds": 0.552
+ },
+ {
+  "name": "expired",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 412,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "FAIL",
+  "seconds": 0.261
+ },
+ {
+  "name": "middle",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 414,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.333
+ },
+ {
+  "name": "misbound",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 416,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.3
+ },
+ {
+  "name": "owner",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 632,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.647
+ },
+ {
+  "name": "expired",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 625,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "FAIL",
+  "seconds": 0.831
+ },
+ {
+  "name": "expired",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 412,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "FAIL",
+  "seconds": 0.425
+ },
+ {
+  "name": "misbound",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 630,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.959
+ },
+ {
+  "name": "stale",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 670,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.484
+ },
+ {
+  "name": "multiple",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 428,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "seconds": 0.204
+ },
+ {
+  "name": "stale",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 642,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.493
+ },
+ {
+  "name": "budget",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 411,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "50",
+  "seconds": 0.486
+ },
+ {
+  "name": "last",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 446,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.399
+ },
+ {
+  "name": "window",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 649,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.614
+ },
+ {
+  "name": "conflict",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 666,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.666
+ },
+ {
+  "name": "exception",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 422,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "seconds": 0.163
+ },
+ {
+  "name": "language",
+  "arm": "scoped",
+  "attempts": 2,
+  "tokens": 612,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.594
+ },
+ {
+  "name": "last",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 666,
+  "asked": [
+   "B"
+  ],
+  "returned": [
+   2
+  ],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.637
+ },
+ {
+  "name": "owner",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 434,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.256
+ },
+ {
+  "name": "owner",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 417,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 1.535
+ },
+ {
+  "name": "language",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 612,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.983
+ },
+ {
+  "name": "exception",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 439,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "seconds": 0.469
+ },
+ {
+  "name": "conflict",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.203
+ },
+ {
+  "name": "exception",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 670,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "seconds": 0.781
+ },
+ {
+  "name": "misbound",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 434,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.237
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 718,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.601
+ },
+ {
+  "name": "exception",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 642,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "seconds": 0.969
+ },
+ {
+  "name": "misbound",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 666,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.653
+ },
+ {
+  "name": "last",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 414,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.286
+ },
+ {
+  "name": "last",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 414,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.203
+ },
+ {
+  "name": "owner",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 660,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "Spanish",
+  "seconds": 0.53
+ },
+ {
+  "name": "multiple",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 701,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "en/fr",
+  "seconds": 0.889
+ },
+ {
+  "name": "stale",
+  "arm": "scoped",
+  "attempts": 2,
+  "tokens": 678,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.752
+ },
+ {
+  "name": "misbound",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 658,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 0.804
+ },
+ {
+  "name": "window",
+  "arm": "gap",
+  "attempts": 1,
+  "tokens": 433,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 0.74
+ },
+ {
+  "name": "budget",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 654,
+  "asked": [
+   "app"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.833
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+9",
+  "seconds": 0.271
+ },
+ {
+  "name": "conflict-reverse",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 419,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UTC+9",
+  "seconds": 0.539
+ },
+ {
+  "name": "exception",
+  "arm": "scoped",
+  "attempts": 1,
+  "tokens": 422,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "Italian",
+  "seconds": 0.262
+ },
+ {
+  "name": "ambiguous",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 680,
+  "asked": [
+   "*"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.446
+ },
+ {
+  "name": "switch",
+  "arm": "catalog",
+  "attempts": 2,
+  "tokens": 660,
+  "asked": [
+   "client"
+  ],
+  "returned": [
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "German",
+  "seconds": 1.359
+ },
+ {
+  "name": "conflict",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 718,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 2.008
+ },
+ {
+  "name": "revoked",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 604,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.278
+ },
+ {
+  "name": "revoked",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 634,
+  "asked": [
+   "me"
+  ],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 1.016
+ },
+ {
+  "name": "expired",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 412,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "FAIL",
+  "seconds": 0.716
+ },
+ {
+  "name": "middle",
+  "arm": "auto",
+  "attempts": 1,
+  "tokens": 446,
+  "asked": [],
+  "returned": [],
+  "model": "deepseek-flash",
+  "answer": "B32",
+  "seconds": 0.487
+ },
+ {
+  "name": "window",
+  "arm": "pull",
+  "attempts": 2,
+  "tokens": 633,
+  "asked": [
+   "me"
+  ],
+  "returned": [
+   0
+  ],
+  "model": "deepseek-flash",
+  "answer": "UTC+3",
+  "seconds": 1.376
+ },
+ {
+  "name": "ambiguous",
+  "arm": "gap",
+  "attempts": 2,
+  "tokens": 712,
+  "asked": [
+   "*"
+  ],
+  "returned": [
+   0,
+   1
+  ],
+  "model": "deepseek-flash",
+  "answer": "UNKNOWN",
+  "seconds": 0.663
+ }
+]

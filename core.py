@@ -95,8 +95,11 @@ from tools import ToolRegistry
 from tools.registry import (FileReceipt, InterruptSignal, ReadReceipt, UncertainResult,
                             capture_late_result)
 import task_context
+import context_lookup
 from prompt import build_system_prompt
 from session_store import (
+    PREVIEW_TOOLS,
+    PendingAttemptError,
     SessionStore,
     close_interrupted_tool_sequence,
     repair_tool_pairing,
@@ -304,12 +307,12 @@ class _InterruptListener:
             self._posix = PosixBusyReader(lambda line: self.on_submit(line), self._echo_raw)
             return
         try:
-            import msvcrt  # Windows console 专用
-            self._msvcrt = msvcrt
+            from input_source import WindowsConsoleKeys
+            self._msvcrt = WindowsConsoleKeys()
             self._thread = threading.Thread(
                 target=self._poll_loop, daemon=True, name="interrupt-listener")
             self._thread.start()
-        except ImportError:
+        except (ImportError, OSError):
             pass
 
     def _poll_loop(self) -> None:
@@ -491,6 +494,15 @@ class DummyAgent:
         """
         self.llm = llm_client
         self.tools = tool_registry
+        self._lookup = None
+        self._task_ref = (None, None)
+        self._active_task_id = None
+        self._file_alerts = {}
+        self._write_check = None
+        self._independent = None
+        self._changed_during_dispatch = False
+        self._activation = object()
+        context_lookup.register(self.tools, self._lookup_context)
         self.log_dir = log_dir or os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "logs")
         # 可注入:测试传临时库,避免依赖生产 session.db。
@@ -505,6 +517,7 @@ class DummyAgent:
         self._bound_session = None
         self._resume_boundary = False
         self._control_save_failed = False
+        self._request_binding = None
         self._settled_attempts = []
         self._configured_prompt = system_prompt
         self._custom_prompt = system_prompt
@@ -673,8 +686,16 @@ class DummyAgent:
             return INTERRUPTED_TEXT
         if not self.session_store.has_session_history(self.current_session_id):
             self._persist_history()
+        self._request_sections = {}
+        self._context_refs = {}
+        self._review_prompt = None
+        self._request_binding = None
         self._turn_id = uuid.uuid4().hex
-        self._input_source.busy.begin(self.current_session_id)
+        self._task_ref = self.session_store.task_ref(snap.get("task"))
+        if self._independent and self._independent[0] != self._task_ref:
+            self._independent = None
+        self._lookup = context_lookup.Lookup(user_input)
+        self._input_source.busy.begin(self._inbox_key())
         reader = self._interrupt_listener._posix
         try:
             if reader:
@@ -686,6 +707,13 @@ class DummyAgent:
         finally:
             if reader:
                 reader.close()
+            self._request_binding = None
+            self._lookup = None
+            self._independent = None
+            self._task_ref = (None, None)
+            self._request_sections = None
+            self._context_refs = {}
+            self._review_prompt = None
             count = self._input_source.busy.finish()
             if count:
                 ui.raw(f"  本会话有 {count} 条未发送补充，输入 /inbox 查看。")
@@ -715,9 +743,125 @@ class DummyAgent:
         snap = self.session_store.runtime_snapshot(self.current_session_id)
         return snap["state"] == "ready" and snap["owner"] == self._session_owner
 
+    def _inbox_key(self):
+        return ((self.current_session_id, self._active_task_id)
+                if self._active_task_id else self.current_session_id)
+
     def pending_input(self, *, remove=False):
         """只访问本会话内存中的待处理正文，不跨会话投递。"""
-        return self._input_source.busy.pending(self.current_session_id, remove=remove)
+        return self._input_source.busy.pending(self._inbox_key(), remove=remove)
+
+    def _check_request_sources(self, refs=None):
+        """复用前检查已选来源。无法复核时移除整组，避免把旧值当作唯一值。"""
+        refs = self._context_refs if refs is None else refs
+        if not refs:
+            return True
+        store = self.session_store
+        try:
+            if refs.get("memory") and not store.memory_refs_current(refs["memory"]):
+                return self._invalidate_sources()
+            if refs.get("history") and any(
+                    store.dialogue_stamp(sid, seq) != stamp for sid, seq, stamp in refs["history"]):
+                return self._invalidate_sources()
+            if refs.get("lessons"):
+                current = {l["id"]: (l["lesson"], l["status"], l.get("applies_when"))
+                           for l in store.list_lessons()}
+                if any(current.get(i) != v for i, v in refs["lessons"].items()):
+                    return self._invalidate_sources()
+        except Exception:
+            return self._invalidate_sources()
+        return True
+
+    def _invalidate_sources(self):
+        self._context_refs.clear()
+        self._inject_section("教训范围:", None)
+        self._strip_memory_block()
+        self._inject_section("已知教训(规则):", None)
+        self._inject_section("证据范围:", "证据范围: 先前资料已变化或无法复核，不得沿用旧结论。")
+
+    def _build_request(self, snapshot):
+        """每次请求从持久历史重新构建。收尾核对只展示一次。"""
+        from copy import deepcopy
+        snapshot["request_id"] = uuid.uuid4().hex
+        snapshot["stop_generation"] = self._input_source.busy.stop_generation()
+        self._request_binding = dict(snapshot)
+        self._check_request_sources()
+        # 老版本保存过的临时收尾对照不再进入后续请求。只移除成对包装。
+        history = task_context.without_old_reviews(self.history)
+        request = strip_meta(history)
+        for msg, raw in zip(request, history):
+            if (raw.get("_meta") or {}).get("resume_boundary"):
+                marker = ("[运行时：以下是切换任务后的新输入，旧批准不再有效]\n"
+                          if raw["_meta"]["resume_boundary"] == "switch"
+                          else "[运行时：以下是恢复会话后的新输入]\n")
+                if isinstance(msg["content"], str):
+                    msg["content"] = marker + msg["content"]
+                elif isinstance(msg["content"], list):
+                    msg["content"] = [{"type": "text", "text": marker}, *msg["content"]]
+        if any((m.get("_meta") or {}).get("revision")
+               and (m.get("_meta") or {}).get("turn") == self._turn_id for m in self.history):
+            request[0] = dict(request[0], content=request[0]["content"] +
+                              "\n用户已补充或修订要求。重新核对受影响的计划、输入、授权和验证，保留仍有效的结果。")
+        if self._context_needs.temporary:
+            request[0] = dict(request[0], content=request[0]["content"] +
+                              "\n本次明确要求优先于历史偏好，旧数据不能当作当前状态。")
+        if snapshot["pending"]:
+            if self._lookup:
+                self._lookup.reset_scope(self._lookup.query)
+            # 不把可能包含不可信内容的回执放进 system。
+            request[0] = dict(request[0], content=request[0]["content"] +
+                              "\n\n有未决操作，执行情况未知。仅回答问题，不得重试。请用 /recovery 核实。")
+        if self._lookup and not snapshot["pending"]:
+            self._lookup.materialize(request, history, self)
+            if not self._lookup.remaining:
+                request[0]["content"] += "\n本轮补查次数已用尽，不要再查询；缺少依据请说明。"
+        from tools.registry import file_version
+        snapshot["file_refs"] = {}
+        stale_file_observation = False
+        for msg, raw in zip(request, history):
+            obs = (raw.get("_meta") or {}).get("observation") or {}
+            path, version = obs.get("target"), obs.get("version") or obs.get("file_version")
+            if msg.get("role") != "tool" or not path or not version:
+                continue
+            try:
+                valid = file_version(path) == version
+            except Exception:
+                valid = False
+            if valid:
+                snapshot["file_refs"][path] = version
+            else:
+                stale_file_observation = True
+                msg["content"] = "[文件观察已过期或无法复核；重新读取后才能依赖]"
+        snapshot["lookup_refs"] = deepcopy([
+            self._lookup.cache[token] for raw in history
+            if self._lookup and (token := (raw.get("_meta") or {}).get("lookup"))
+            and token in self._lookup.cache])
+        snapshot["source_refs"] = deepcopy(self._context_refs)
+        self._request_binding = dict(snapshot)
+        review, self._review_prompt = self._review_prompt, None
+        if stale_file_observation:
+            review = None
+        request = task_context.assemble(
+            request, history, self._request_sections or {},
+            self.activity_report() if self._context_needs.activity else "", review)
+        task = snapshot.get("task")
+        if task:
+            # The goal is user input. Keep it out of system, history and memory extraction.
+            request[0]["content"] += (
+                "\n当前任务以所附目标和补充为准，旧计划和批准不自动沿用。"
+                "补充可能包含追问或临时要求，按原意和适用范围理解。")
+            if task["preview"]:
+                request[0]["content"] += "\n本任务仅预览。只可读取文件、查看活动，禁止执行修改或外部操作。"
+            data = json.dumps(dict(目标=task["goal"], 补充=task["notes"],
+                                   旧验证失效需重新读取=list(self._file_alerts)), ensure_ascii=False)
+            prefix = f"当前任务（第 {task['revision']} 版）：{data}\n"
+            for msg, raw in reversed(list(zip(request, history))):
+                if raw["role"] == "user" and not (raw.get("_meta") or {}).get("synthetic"):
+                    value = msg["content"]
+                    msg["content"] = ([{"type": "text", "text": prefix}, *value]
+                                      if isinstance(value, list) else prefix + value)
+                    break
+        return request
 
     def _stop_waiting(self):
         """模型等待期间已停止，不能把迟到的文本当成交付。"""
@@ -730,20 +874,47 @@ class DummyAgent:
         return INTERRUPTED_TEXT
 
     def _apply_busy_notes(self, notes):
-        if self.history[-1]["role"] != "assistant":
-            self.history.append({"role": "assistant", "content": "已收到补充，重新核对要求。",
-                                 "_meta": {"synthetic": "revision"}})
-        self._append_revision("\n".join(notes))
+        from copy import deepcopy
+        history = deepcopy(self.history)
+        derived = {name: deepcopy(getattr(self, name, None)) for name in
+                   ("_context_needs", "_lookup", "_context_refs", "_review_prompt", "_request_sections")}
+        busy = self._input_source.busy
+        try:
+            if self.history[-1]["role"] != "assistant":
+                self.history.append({"role": "assistant", "content": "已收到补充，重新核对要求。",
+                                     "_meta": {"synthetic": "revision"}})
+            self._append_revision("\n".join(notes))
+        except Exception:
+            self.history = history
+            for name, value in derived.items():
+                setattr(self, name, value)
+            busy.settle_notes(saved=False)
+            ui.raw("补充未保存，已保留在原任务的 /inbox；请核实后重试。")
+            raise
+        else:
+            busy.settle_notes(saved=True)
 
     def _append_revision(self, text):
         self._append_user_turn(text)
         self._context_needs = task_context.needs(text)
+        self._lookup.reset_scope(text)
+        self._review_prompt = None
+        self._context_refs.clear()
+        self._inject_section("教训范围:", None)
         self._strip_memory_block()
         self._inject_section("已知教训(规则):", None)
         self.history[-1].setdefault("_meta", {}).update(
-            turn=self._turn_id, temporary=self._context_needs.temporary or self._context_needs.activity,
-            revision=True)
-        self._persist_history()
+            turn=self._turn_id, revision=True)
+        self._persist_revision(text)
+
+    def _persist_revision(self, text):
+        task_id, version = self._task_ref
+        if not task_id:
+            self._persist_history()
+            return
+        self.history[-1]["_meta"].update(task_id=task_id, task_revision=version + 1)
+        self._persist_history(task_note=(self._task_ref, text))
+        self._task_ref = (task_id, version + 1)
 
     def _report_garage_changes(self) -> None:
         """autopilot 下,本轮结束时报一句 garage 新增了什么。
@@ -835,17 +1006,21 @@ class DummyAgent:
         self._inject_workspace()
         self._inject_skills()
         self._context_needs = task_context.needs(user_input)
-        if self._context_needs.memory:
+        if self._context_needs.memory and not self._active_task_id:
             self._inject_memories(user_input)
         else:
             self._strip_memory_block()
-        if self._context_needs.lessons and not self._input_source.busy.stopped():
-            self._inject_lessons(user_input)
+        if not self._active_task_id and self._context_needs.lessons and not self._input_source.busy.stopped():
+            try:
+                self._inject_lessons(user_input)
+            except Exception:
+                self._inject_section("已知教训(规则):", None)
+                self._inject_section("教训范围:", "教训来源不可用，不能据此判断没有相关经验。")
         else:
             self._inject_section("已知教训(规则):", None)
         self._inject_datetime()      # ← 跨天唯一会变，排在最后
         # Phase 3 Step 3:用户纠正 → 即时反思生成教训(旁路 LLM)
-        if not self._input_source.busy.stopped():
+        if not self._active_task_id and not self._input_source.busy.stopped():
             self._learn_from_correction(user_input)
         # 每轮工具错误反思计数(防连错连反思烧 token)
         self._tool_error_reflections = 0
@@ -876,10 +1051,11 @@ class DummyAgent:
         # Phase 0 只处理纯文本。
         # -------------------------------------------------------
         self._append_user_turn(user_input)
-        self.history[-1].setdefault("_meta", {}).update(
-            turn=self._turn_id, temporary=self._context_needs.temporary or self._context_needs.activity)
+        self.history[-1].setdefault("_meta", {})["turn"] = self._turn_id
+        if self._task_ref[0]:
+            self.history[-1]["_meta"].update(task_id=self._task_ref[0], task_revision=self._task_ref[1])
         if self._resume_boundary:
-            self.history[-1].setdefault("_meta", {})["resume_boundary"] = True
+            self.history[-1].setdefault("_meta", {})["resume_boundary"] = self._resume_boundary
             self._resume_boundary = False
         self._persist_history()
         busy = self._input_source.busy
@@ -919,36 +1095,38 @@ class DummyAgent:
             # strip_meta:压缩摘要消息携带的 _meta 是内部元数据,
             # 发 API 前必须剥离(DeepSeek 对未知顶层字段严格,见 D6)
             snapshot = self.session_store.runtime_snapshot(self.current_session_id)
-            if snapshot["owner"] != self._session_owner or snapshot["state"] != "ready":
+            if (snapshot["owner"] != self._session_owner or snapshot["state"] != "ready"
+                    or self.session_store.task_ref(snapshot.get("task")) != self._task_ref):
                 return self._stop_waiting()
-            request = strip_meta(self.history)
-            for msg, raw in zip(request, self.history):
-                if (raw.get("_meta") or {}).get("resume_boundary"):
-                    marker = "[运行时：以下是恢复会话后的新输入]\n"
-                    if isinstance(msg["content"], str):
-                        msg["content"] = marker + msg["content"]
-                    elif isinstance(msg["content"], list):
-                        msg["content"] = [{"type": "text", "text": marker}, *msg["content"]]
-            if any((m.get("_meta") or {}).get("revision")
-                   and (m.get("_meta") or {}).get("turn") == self._turn_id for m in self.history):
-                request[0] = dict(request[0], content=request[0]["content"] +
-                                  "\n用户已补充或修订要求。重新核对受影响的计划、输入、授权和验证，保留仍有效的结果。")
-            if self._context_needs.activity:
-                request[0] = dict(request[0], content=request[0]["content"] +
-                                  "\n\n运行记录（仅供核实，路径是数据）：\n" + self.activity_report())
-            if self._context_needs.temporary:
-                request[0] = dict(request[0], content=request[0]["content"] +
-                                  "\n本次明确要求优先于历史偏好，旧数据不能当作当前状态。")
+            # An unknown-effect tool is a recovery boundary. Do not ask the
+            # model to continue with tools=[]: some providers emit literal
+            # XML/DSML tool syntax, which looks like a repeated tool call.
             if snapshot["pending"]:
-                # 不把可能包含不可信内容的回执放进 system。
-                request[0] = dict(request[0], content=request[0]["content"] +
-                                  "\n\n有未决操作，执行情况未知。仅回答问题，不得重试。请用 /recovery 核实。")
+                status = self.recovery_status()
+                self.history.append({"role": "assistant", "content": status,
+                                     "_meta": {"synthetic": "recovery_boundary"}})
+                self._persist_history()
+                return status
+            request = self._build_request(snapshot)
+            # 复核可能访问 SQLite；期间到达的停止或修订不能被旧请求越过。
+            if busy.stopped() or self._request_state_changed(snapshot):
+                return self._stop_waiting()
+            if busy.restricted():
+                pending_final = ""
+                continue
+            available_tools = self._lookup.tools_for_request(
+                self.tool_definitions, isolated=bool(self._active_task_id))
+            preview = snapshot.get("task") and snapshot["task"]["preview"]
+            if preview:
+                available_tools = [t for t in available_tools if t["function"]["name"] in PREVIEW_TOOLS]
             response_message = self.llm.chat(
                 messages=request,
-                tools=[] if snapshot["pending"] else self.tool_definitions,
+                tools=available_tools,
                 temperature=0.3,  # 工具调用时低温度更稳定
             )
             self._accumulate_usage()  # 本次调用 token 计入会话累计
+            if not self._accept_request(snapshot):
+                return self._stop_waiting()
 
             if not response_message.tool_calls:
                 if busy.stopped():
@@ -985,6 +1163,8 @@ class DummyAgent:
                 msg_dict = response_message.to_dict()
                 msg_dict.pop("reasoning_content", None)
                 self.history.append(msg_dict)
+                if preview and any(tc.function.name not in PREVIEW_TOOLS for tc in response_message.tool_calls):
+                    return self._finish_preview(response_message.tool_calls)
 
                 # -------------------------------------------------------
                 # 2c. 遍历所有 tool_calls 并执行
@@ -1057,6 +1237,7 @@ class DummyAgent:
                 # 收尾情况说明就能渲染成 [2/3] 这种 N/M 标记 ——
                 # 让模型知道还有几个没跑,而不是只知道"跑了哪些"。
                 _batch_total = len(response_message.tool_calls)
+                batch_read = False
                 for _batch_idx, tool_call in enumerate(
                         response_message.tool_calls, start=1):
                     # M2：等待模型、重试或上一项保存期间已收到停止，整批余项只补位。
@@ -1067,6 +1248,15 @@ class DummyAgent:
                     # 从 LLM 返回中提取信息
                     tool_name = tool_call.function.name
                     tool_call_id = tool_call.id
+                    if tool_name == context_lookup.NAME:
+                        if not self._lookup.remaining:
+                            self.history.append({"role": "tool", "tool_call_id": tool_call_id,
+                                                 "_meta": {"lookup_result": True},
+                                                 "content": "limit_reached"})
+                            self._lookup.exhausted = True
+                            continue
+                        # 连参数错误也消耗机会，避免通过坏请求反复绕过上限。
+                        self._lookup.remaining -= 1
 
                     # arguments 是 JSON 字符串，需要解析
                     # LLM 生成的 JSON 有时不合法（content 中未转义的引号、字面换行符）。
@@ -1104,6 +1294,13 @@ class DummyAgent:
                     # 用同一份快照保证"判定的是同一次调用"。
                     # (registry 已修为不改调用方 dict;这里再兜一层,防后续回归)
                     sig_args = dict(tool_args)
+                    if self._active_task_id and batch_read and tool_name not in PREVIEW_TOOLS:
+                        return self._block_batch(response_message.tool_calls,
+                                                 "[未执行] 本批已有文件读取结果，请先核对后重新提出操作。")
+                    if self._active_task_id and self._stale_target(tool_name, tool_args):
+                        return self._block_batch(response_message.tool_calls,
+                                                 "[未执行] 文件已变化或无法核实，请重新读取后再决定。"
+                                                 "用 /recovery 查看。若写入与变化无关，可用 /task independent <输出路径> 后重新请求。")
 
                     # ---------------------------------------------------
                     # 分发执行工具（dispatch 内部已做异常兜底和结果规范化）
@@ -1117,13 +1314,39 @@ class DummyAgent:
                             break
                         busy.stage(f"处理工具 {tool_name}（{_batch_idx}/{_batch_total}）")
                         result, attempt = self._dispatch_recorded(tool_name, tool_args, tool_call_id)
+                        if tool_name == context_lookup.NAME:
+                            # 正文仅存于本轮内存；日志、压缩、经验学习只接触占位。
+                            token = result if isinstance(result, str) and result in self._lookup.cache else None
+                            content = "[补查资料仅限当轮]" if token else result
+                            msg = {"role": "tool", "tool_call_id": tool_call_id, "content": content,
+                                   "_meta": {"lookup_result": True}}
+                            if token:
+                                msg["_meta"]["lookup"] = token
+                            self.history.append(msg)
+                            self._persist_history()
+
+                            continue
                         observation = self._observation(attempt, tool_name, result)
+                        batch_read |= tool_name == "read_file"
                         # 工具真的跑通了 → 连续截断计数清零(arg_guard 的重复提示靠它)。
                         # 注意:dispatch 失败时也返回字符串(不抛异常),所以要看结果,
                         # 否则一次失败的写入也会把"连续截断"计数抹掉。
                         if not is_tool_error(result):
                             arg_guard.reset_streak()
+                    except PendingAttemptError as exc:
+                        # Close the entire batch without prompting for /p or
+                        # sending another session's recovery details to the model.
+                        note = "[未执行] 其他会话有可能影响同一资源的未决操作，本批未继续。"
+                        self._backfill_pending_tool_calls(response_message.tool_calls, content=note)
+                        self.history.append({"role": "assistant", "content": note,
+                                             "_meta": {"synthetic": "pending_conflict"}})
+                        self._persist_history()
+                        return (f"{note} 请先等待原操作结束。若需恢复，"
+                                f"请用 /resume {_strip_control(exc.session_id)}，再用 /recovery 核实。")
                     except InterruptSignal as exc:
+                        if self._changed_during_dispatch and exc.phase == "before":
+                            return self._block_batch(response_message.tool_calls,
+                                                     "[未执行] 确认期间文件已变化，请重新读取后再决定。")
                         interrupt_triggered = True
                         revision = exc.revision
                         summary = str(raw_args)[:120]
@@ -1182,7 +1405,7 @@ class DummyAgent:
 
                     # Phase 3 Step 3:工具错误 → 即时反思生成教训
                     # (旁路 LLM,每轮限 1 次;检查点 A 之前,不打断主流程)
-                    if not busy.restricted():
+                    if not self._active_task_id and not busy.restricted():
                         self._learn_from_tool_error(tool_name, result)
 
                     # ---------------------------------------------------
@@ -1257,6 +1480,10 @@ class DummyAgent:
                 if triggered_now:
                     interrupt_triggered = True
 
+                if self._lookup.exhausted and not interrupt_triggered:
+                    self._persist_history()
+                    return self._finalize_after_budget_exhausted()
+
                 if interrupt_triggered:
                     # ============ 打断 = 真的停下来(2026-11-25 用户定) ============
                     # 旧实现:autopilot 下 prompt 恒为空 → 走不到 `if prompt: continue`,
@@ -1273,6 +1500,10 @@ class DummyAgent:
                     self._backfill_pending_tool_calls(response_message.tool_calls)
                     self._persist_history()
 
+                    if self._task_changed():
+                        if revision:
+                            busy.hold(revision)
+                        return self._stop_waiting()
                     if busy.stopped():
                         if revision:
                             busy.hold(revision)
@@ -1371,18 +1602,12 @@ class DummyAgent:
                     # 只需补一句「核对结论:没有需要更改的」,用户就再也看不到
                     # 真正的结论(12-04 实测:用户连问两次"结论是什么")。
                     #
-                    # 注意 assistant 这一条**不能省**:上面是 tool 消息,后面
+                    # 仅请求副本需要 assistant 占位:上面是 tool 消息,后面
                     # 紧跟 user 会违反角色交替,自愈逻辑会补一条
                     # 「操作被中断。」——实测会污染历史(garage/probe_hold_answer.py)。
                     # 所以保留这一条,但内容换成占位,明确告诉模型"刚才那版不算数"。
                     pending_final = final_text
-                    self.history.append({
-                        "role": "assistant",
-                        "_meta": {"synthetic": "held_answer"},
-                        "content": "(这一版还没交出去,继续按下面的要求作答)",
-                    })
-                    self._append_user_turn("\n\n".join(parts), synthetic="turn_context")
-                    self._persist_history()
+                    self._review_prompt = "\n\n".join(parts)
                     continue
 
             # 把最终回答追加到历史（记住 LLM 说了什么）
@@ -1404,7 +1629,7 @@ class DummyAgent:
 
             # Phase 2.4:对话结束抽取记忆(旁路调用,不影响返回)
             busy.stage("整理本轮记忆")
-            if not busy.restricted():
+            if not self._active_task_id and not busy.restricted():
                 self._extract_memories()
 
             self._save_conversation_log()
@@ -1420,11 +1645,13 @@ class DummyAgent:
         if self._input_source.busy.restricted():
             return self._stop_waiting()
         if pending_final:
+            if self._request_binding and self._request_state_changed(self._request_binding):
+                return self._stop_waiting()
             ui.raw(f"  {paint('ℹ️ 轮次用尽,交回扣住的那份回答', SLATE)}")
             self.history.append({"role": "assistant", "content": pending_final})
             self._persist_history()
             busy.stage("整理本轮记忆")
-            if not busy.restricted():
+            if not self._active_task_id and not busy.restricted():
                 self._extract_memories()
             self._save_conversation_log()
             return INTERRUPTED_TEXT if busy.stopped() else pending_final
@@ -1476,7 +1703,8 @@ class DummyAgent:
         ============ 失败也不能让收尾变成新故障点 ============
         这次调用异常或返回空 → 退回旧的提示文本;落库与日志照常执行。
         """
-        fallback = f"[已达最大工具调用轮次 {self.max_tool_turns}，停止循环]"
+        fallback = ("[已达本轮补查上限，停止循环]" if self._lookup and self._lookup.exhausted
+                    else f"[已达最大工具调用轮次 {self.max_tool_turns}，停止循环]")
         self.history.append({"role": "assistant", "content": fallback})
         self._append_user_turn(
             "[系统: 本轮可用的调用轮次已用尽,你不能再执行任何操作。"
@@ -1490,16 +1718,21 @@ class DummyAgent:
 
         text = ""
         try:
-            response = self.llm.chat(
-                messages=strip_meta(self.history),
-                temperature=0.3,
-            )
+            snapshot = self.session_store.runtime_snapshot(self.current_session_id)
+            if self.session_store.task_ref(snapshot.get("task")) != self._task_ref:
+                return self._stop_waiting()
+            request = self._build_request(snapshot)
+            if self._request_state_changed(snapshot) or self._input_source.busy.restricted():
+                return self._stop_waiting()
+            response = self.llm.chat(messages=request, temperature=0.3)
+            if not self._accept_request(snapshot) or self._input_source.busy.restricted():
+                return self._stop_waiting()
             self._accumulate_usage()
             text = (response.content or "").strip()
         except Exception as e:
             ui.raw(f"  {paint('⚠️ 收尾总结失败', YELLOW)}: {type(e).__name__}: {e}")
 
-        if self._input_source.busy.restricted():
+        if self._input_source.busy.restricted() or self._task_changed():
             return self._stop_waiting()
         if text:
             self.history.append({"role": "assistant", "content": text})
@@ -1565,13 +1798,162 @@ class DummyAgent:
     def _new_owner():
         return f"pid:{os.getpid()}:{int(time.time())}:{uuid.uuid4().hex}"
 
+    def _accept_request(self, expected):
+        request_id = expected.get("request_id")
+        if not request_id or request_id in getattr(self, "_accepted_requests", set()):
+            return False
+        if self._request_state_changed(expected):
+            return False
+        if not hasattr(self, "_accepted_requests"):
+            self._accepted_requests = set()
+        self._accepted_requests.add(request_id)
+        return True
+
+    def _request_state_changed(self, expected):
+        from tools.registry import file_version
+        try:
+            if any(file_version(path) != version for path, version in expected.get("file_refs", {}).items()):
+                return True
+        except Exception:
+            return True
+        if expected.get("lookup_refs") and (not self._lookup or not self._lookup.bindings_current(expected["lookup_refs"], self)):
+            return True
+        if not self._check_request_sources(expected.get("source_refs", {})):
+            return True
+        current = self.session_store.runtime_snapshot(self.current_session_id)
+        return (self._input_source.busy.stop_generation() != expected.get("stop_generation", self._input_source.busy.stop_generation())
+                or current["owner"] != expected["owner"]
+                or current["owner"] != self._session_owner
+                or current["control_generation"] != expected["control_generation"]
+                or current["state"] != "ready"
+                or any(row[0] != expected.get("owned_attempt") for row in current["pending"])
+                or self.session_store.task_ref(current.get("task"))
+                != self.session_store.task_ref(expected.get("task")))
+
+    def _capture_bypass_binding(self):
+        from copy import deepcopy
+        snapshot = self.session_store.runtime_snapshot(self.current_session_id)
+        snapshot["stop_generation"] = self._input_source.busy.stop_generation()
+        snapshot["source_refs"] = deepcopy(getattr(self, "_context_refs", {}))
+        return (self.current_session_id, getattr(self, "_turn_id", None), snapshot)
+
+    def _bypass_binding_current(self, binding):
+        sid, turn, snapshot = binding
+        return (sid == self.current_session_id
+                and turn == getattr(self, "_turn_id", None)
+                and not self._input_source.busy.stopped()
+                and not self._request_state_changed(snapshot))
+
+    def _task_changed(self):
+        snap = self.session_store.runtime_snapshot(self.current_session_id)
+        return self.session_store.task_ref(snap.get("task")) != self._task_ref
+
+    def _finish_preview(self, calls):
+        """A denied optional action must not discard an otherwise answerable request."""
+        note = "[未执行] 当前任务仅预览，已阻止本批工具调用。"
+        self._backfill_pending_tool_calls(calls, content=note)
+        self._persist_history()
+        answer = ""
+        if self._dispatch_restricted():
+            return self._stop_waiting()
+        try:
+            snap = self.session_store.runtime_snapshot(self.current_session_id)
+            request = self._build_request(snap)
+            request[0]["content"] += (
+                "\n本批调用被预览模式拒绝，不能再调用工具。直接完成用户要求的文本交付，"
+                "优先采用最新读取结果。缺少信息时标明待确认项，不推断日期、保存地点或已执行的操作。")
+            if self._dispatch_restricted():
+                return self._stop_waiting()
+            if self._request_state_changed(snap):
+                return self._stop_waiting()
+            response = self.llm.chat(messages=request, tools=[], temperature=0.3)
+            self._accumulate_usage()
+            if not self._accept_request(snap):
+                return self._stop_waiting()
+            if not response.tool_calls and not getattr(self.llm, "last_truncated", False):
+                answer = (response.content or "").strip()
+        except Exception as exc:
+            ui.raw(f"仅预览收尾失败：{type(exc).__name__}")
+        if self._dispatch_restricted():
+            return self._stop_waiting()
+        text = (answer + "\n\n" + note if answer else
+                note + " 未能生成完整答复，已保留本轮读取结果。")
+        self.history.append({"role": "assistant", "content": text})
+        self._persist_history()
+        self._save_conversation_log()
+        return text
+
+    def _block_batch(self, calls, note):
+        self._backfill_pending_tool_calls(calls, content=note)
+        self.history.append({"role": "assistant", "content": note,
+                             "_meta": {"synthetic": "task_restriction"}})
+        self._persist_history()
+        return note
+
+    @staticmethod
+    def _version_issue(path, version, *, automatic=False):
+        from tools.registry import file_version
+        try:
+            if automatic and (path.startswith("\\\\") or os.path.getsize(path) > 16 * 1024 * 1024):
+                return "无法自动核实"
+            return "已变化" if file_version(path) != version else ""
+        except (OSError, ValueError):
+            return "无法核实"
+
+    def _review_files(self):
+        self._file_alerts = {}
+        if not self._active_task_id:
+            return ""
+        lines = []
+        for path, version, verification in self.session_store.task_files(
+                self.current_session_id, self._active_task_id):
+            issue = self._version_issue(path, version, automatic=True)
+            if issue:
+                self._file_alerts[path] = issue
+            label = issue or "内容与上次一致"
+            prior = f"，当时{verification}" if verification else ""
+            lines.append(f"{_strip_control(path)} · 上次版本 {version[:10]}{prior} · {label}")
+        if self._file_alerts:
+            lines.append("旧验证不能沿用，请重新读取相关文件。")
+        return "\n".join(lines)
+
+    def _stale_target(self, name, arguments):
+        self._write_check = None
+        if name not in ("write_file", "edit_file", "terminal"):
+            return False
+        key = self._write_resource(name, arguments)
+        exception, self._independent = self._independent, None
+        exempt = (exception[2] if key and exception and exception[:2] == (self._task_ref, key)
+                  else set())
+        checks = []
+        for path, version, _ in self.session_store.task_files(self.current_session_id, self._active_task_id):
+            if path in exempt and self._write_resource("edit_file", {"path": path}) != key:
+                continue
+            issue = self._version_issue(path, version)
+            if issue:
+                self._file_alerts[path] = issue
+                return True
+            checks.append((path, version))
+        self._write_check = checks
+        return False
+
     def _dispatch_restricted(self):
         if self._input_source.before_dispatch():
             return True
         if self.current_session_id is None:
             return False
         snap = self.session_store.runtime_snapshot(self.current_session_id)
+        for path, version in self._write_check or ():
+            if self._version_issue(path, version):
+                self._changed_during_dispatch = True
+                self._file_alerts[path] = "请重新读取"
+                return True
         return (self._control_save_failed or snap["owner"] != self._session_owner
+                or self.session_store.task_ref(snap.get("task")) != self._task_ref
+                or (self._request_binding is not None
+                    and (snap["control_generation"] != self._request_binding["control_generation"]
+                         or self._input_source.busy.stop_generation()
+                         != self._request_binding["stop_generation"]))
                 or snap["state"] != "ready" or self._input_source.before_dispatch())
 
     def _save_control(self, command):
@@ -1585,6 +1967,157 @@ class DummyAgent:
             self._control_save_failed = False
         return state
 
+    @staticmethod
+    def _task_status(task):
+        if not task:
+            return "尚未设定任务。可用 /task set <目标>。"
+        lines = [f"任务 {task['id'][:8]} · 第 {task['revision']} 版",
+                 "目标：" + _strip_control(task["goal"])]
+        if task["preview"]:
+            lines.append("仅预览，禁止模型工具写入。")
+        lines.extend("补充：" + _strip_control(note) for note in task["notes"])
+        return "\n".join(lines)
+
+    def _activate_task(self, task):
+        from tools import terminal
+        self._active_task_id = task["id"] if task else None
+        self._independent = None
+        self._file_alerts = {}
+        self._write_check = None
+        self._activation = object()
+        activation = self._activation
+        self.tools.set_dispatch_probe(
+            lambda: activation is not self._activation or self._dispatch_restricted())
+        terminal.bind_directory((self.current_session_id, self._active_task_id),
+                                task.get("cwd") if task else None, restore=True)
+        self.turn_context = TurnContext.from_env()
+        self._ensure_session()
+
+    def _switch_task(self, current, action, text):
+        from tools import terminal
+        if self._lookup is not None or self._control_save_failed:
+            return "本轮尚未结束或控制未保存，未切换任务。"
+        sid = self.current_session_id
+        switch = dict(expected=self.session_store.task_ref(current),
+                      closing={"done": "completed", "cancel": "cancelled"}.get(action),
+                      new_goal=text if action == "new" else None,
+                      prefix=text if action == "switch" else None,
+                      preview=action == "back" and text == "preview",
+                      cwd=terminal.current_directory())
+        system = {"role": "system", "content": self.system_prompt, "_meta": {"runtime": True}}
+        task, history = self.session_store.save_history(
+            sid, [system], owner=self._session_owner, custom_prompt=self._custom_prompt, switch=switch)
+        _clean_history_controls(history)
+        self.history = history
+        self._resume_boundary = "switch"
+        self._context_refs = {}
+        self._review_prompt = None
+        self._request_sections = None
+        self._activate_task(task)
+        if action in ("done", "cancel"):
+            result = "已完成" if action == "done" else "已取消"
+            return (f"任务 {current['id'][:8]} {result}。未启动操作。\n" +
+                    (self.recovery_status() if task else "当前无前台任务。用 /task list 查看挂起任务。"))
+        return self.recovery_status() + "\n已切换，未启动操作。"
+
+    def task_command(self, command):
+        parts = command.strip().split(maxsplit=2)
+        if len(parts) == 1:
+            task = (self.session_store.runtime_snapshot(self.current_session_id)["task"]
+                    if self.current_session_id else None)
+            return self._task_status(task)
+        action = parts[1].lower()
+        if action == "history" and len(parts) == 2:
+            rows = self.session_store.task_history(self.current_session_id)
+            return "\n".join(f"{'已完成' if state == 'completed' else '已取消'} {tid[:8]} · {_strip_control(goal)}"
+                             for tid, goal, state in rows) or "没有已结束的任务。"
+        if ((action in ("back", "done", "cancel") and len(parts) == 2)
+                or (action == "back" and parts[2] == "preview")):
+            if not self.current_session_id or (action != "back" and not self._active_task_id):
+                return self._task_status(None)
+            current = self.session_store.runtime_snapshot(self.current_session_id)["task"]
+            try:
+                return self._switch_task(current, action, parts[2] if len(parts) == 3 else "")
+            except ValueError as exc:
+                return str(exc)
+        if action == "independent":
+            self._independent = None
+            if len(parts) != 3 or not self._active_task_id or self._lookup is not None:
+                return "请在当前任务空闲时用 /task independent <输出路径>。"
+            snap = self.session_store.runtime_snapshot(self.current_session_id)
+            task = snap["task"]
+            if (snap["owner"] != self._session_owner or snap["state"] != "ready"
+                    or snap["pending"] or not task or task["preview"]):
+                return "当前任务受限，未登记例外。"
+            key = self._write_resource("edit_file", {"path": parts[2]})
+            self._review_files()
+            if not self._file_alerts:
+                return "没有需要排除的文件变化。"
+            if not key or any(self._write_resource("edit_file", {"path": p}) in (key, None)
+                              for p in self._file_alerts):
+                return "输出目标本身可能已变化，请重新读取。"
+            self._independent = (self.session_store.task_ref(task), key, set(self._file_alerts))
+            return "已声明下一轮首次写入该路径与当前变化无关，仍需正常批准。"
+        if action == "list" and len(parts) == 2:
+            lines = [self.task_command("/task")]
+            if self.current_session_id:
+                path = self.session_store.return_path(self.current_session_id)
+                if path:
+                    lines.append("返回顺序：" + " → ".join(tid[:8] for tid in path))
+                for tid, revision, goal, preview in self.session_store.suspended_tasks(self.current_session_id):
+                    label = "仅预览 · " if preview else ""
+                    lines.append(f"挂起 {tid[:8]} · 第 {revision} 版 · {label}{_strip_control(goal)}")
+            return "\n".join(lines)
+        if action == "preview":
+            args = parts[2].split() if len(parts) == 3 else []
+            if not args or args[0] not in ("on", "off") or len(args) > 2:
+                return "用法：/task preview on|off [任务编号]"
+            if not self.current_session_id:
+                return self._task_status(None)
+            sid = self.current_session_id
+            current = self.session_store.runtime_snapshot(sid)["task"]
+            try:
+                tid = self.session_store.set_preview(
+                    sid, self._session_owner, self.session_store.task_ref(current),
+                    args[0] == "on", args[1] if len(args) == 2 else None)
+            except ValueError as exc:
+                return str(exc)
+            label = "已开启仅预览" if args[0] == "on" else "已解除仅预览，未批准任何操作"
+            return f"任务 {tid[:8]} {label}。"
+        if not ((action in ("set", "revise", "new", "switch", "amend") and len(parts) == 3)
+                or (action == "clear" and len(parts) == 2)):
+            return "用法：/task [list | set <目标> | revise <完整目标> | clear | new <目标> | back [preview] | done | cancel | history | switch <编号> | amend <编号> <完整目标> | preview on|off [编号]]"
+        if not self.current_session_id and action != "set":
+            return self._task_status(None)
+        if self._lookup is not None and action in ("set", "clear"):
+            return "请等本轮结束后再设定或清除任务。"
+        self._ensure_session()
+        sid = self.current_session_id
+        if not self.session_store.has_session_history(sid):
+            self._persist_history()
+        current = self.session_store.runtime_snapshot(sid)["task"]
+        try:
+            if action in ("new", "switch"):
+                return self._switch_task(current, action, parts[2])
+            if action == "amend":
+                args = parts[2].split(maxsplit=1)
+                if len(args) != 2:
+                    return "用法：/task amend <挂起任务编号> <完整新目标>"
+                tid = self.session_store.amend_suspended(sid, self._session_owner, *args)
+                return f"已修订挂起任务 {tid[:8]}，未切换或执行。"
+            task = self.session_store.update_task(
+                sid, self._session_owner, action, parts[2] if len(parts) == 3 else "",
+                self.session_store.task_ref(current))
+        except ValueError as exc:
+            return str(exc)
+        if action in ("set", "clear"):
+            self._activate_task(task)
+        if not task:
+            return ("已移除当前任务编号、目标、补充及文件版本记录；该编号不能再切回。"
+                    "保留当前对话、实际文件与未决操作，其他挂起任务仍可 back 或 switch。"
+                    "已恢复普通会话的记忆与历史检索。")
+        return self._task_status(task) + "\n已保存，未启动操作。显式任务期间暂停全局记忆与教训读写。"
+
     def recovery_status(self):
         if not self.current_session_id:
             return "尚未开始会话。"
@@ -1592,12 +2125,23 @@ class DummyAgent:
         label = {"ready": "就绪", "paused": "已暂停，/continue 解除暂停",
                  "cancelled": "已取消，/reset 开始新会话"}[snap["state"]]
         lines = [f"本会话状态：{label}。"]
+        if snap.get("task"):
+            lines.append(self._task_status(snap["task"]))
+            review = self._review_files()
+            if review:
+                lines.append(review)
         if self._control_save_failed:
             lines.append("控制保存失败，已阻止执行。请重新输入 /pause 或 /cancel。")
         if snap["pending"]:
             lines.append("存在未决操作，已停用工具。请核实后再解除限制。")
         for attempt, tool, timestamp, receipt in snap["pending"]:
             lines.append(f"待核实：{_strip_control(tool)}，{timestamp}，编号 {attempt}。")
+            if tool == "self_improve":
+                for message in self.session_store.load_history(self.current_session_id):
+                    meta = message.get("_meta") or {}
+                    if meta.get("synthetic") == "improvement_recovery" and meta.get("attempt") == attempt:
+                        lines.append("待核实文件：" + _strip_control(str(meta.get("file", ""))))
+                        lines.append("原始备份：" + _strip_control(str(meta.get("backup", ""))))
             if receipt:
                 lines.append("回执摘要：" + _strip_control(receipt))
             lines.append(f"核实实际影响后输入 /resolve {attempt}，不会自动重试。")
@@ -1615,10 +2159,46 @@ class DummyAgent:
             self._save_control(command)
         return self.recovery_status()
 
+    def _lookup_context(self, source=None, query=None, **extra):
+        if self._lookup is None or extra:
+            return "invalid_query"
+        return self._lookup.lookup(self, source, query)
+
+    @staticmethod
+    def _write_resource(name, arguments):
+        """Fingerprint the local target only. Never interpret a shell command as a path."""
+        if name not in ("write_file", "edit_file"):
+            return None
+        import hashlib
+        from tools.write_file import write_target
+        path = arguments.get("path")
+        if not isinstance(path, str) and not (name == "write_file" and arguments.get("plan")):
+            return None
+        try:
+            target = (write_target(path, arguments.get("plan", False))
+                      if name == "write_file" else workspace.resolve(path))
+            if not target:
+                return None
+            resolved = os.path.normcase(os.path.realpath(target))
+            try:
+                if os.stat(resolved).st_nlink > 1:
+                    return None
+            except FileNotFoundError:
+                pass
+            return hashlib.sha256(os.fsencode(resolved)).hexdigest()
+        except (OSError, ValueError, TypeError):
+            return None
+
     def _dispatch_recorded(self, name, arguments, call_id):
+        self._changed_during_dispatch = False
         sid, owner = self.current_session_id, self._session_owner
-        attempt = self.session_store.prepare_attempt(sid, owner, name, call_id)
+        attempt = self.session_store.prepare_attempt(
+            sid, owner, name, call_id, resource_key=self._write_resource(name, arguments),
+            task_ref=self._task_ref,
+            expected_generation=(self._request_binding["control_generation"]
+                                 if self._request_binding is not None else None))
         if attempt is None:
+            self._write_check = None
             ui.raw(self.recovery_status())
             raise InterruptSignal(phase="before")
         store = self.session_store
@@ -1636,6 +2216,8 @@ class DummyAgent:
             elif exc.partial_output:
                 self.session_store.record_late_receipt(sid, owner, attempt, exc.partial_output)
             raise
+        finally:
+            self._write_check = None
         # 直到真实回复与 history 一起提交前，准备记录始终保留。
         text = _tool_text(result)
         snap = self.session_store.runtime_snapshot(sid)
@@ -1654,7 +2236,12 @@ class DummyAgent:
     def _observation(self, attempt, name, result):
         row = dict(run=self._session_owner, turn=self._turn_id, attempt=attempt,
                    tool=name, effect="收到返回，外部效果未验")
+        if self._task_ref[0]:
+            row.update(task_id=self._task_ref[0], task_revision=self._task_ref[1])
+            if isinstance(result, (FileReceipt, ReadReceipt)) and result.version:
+                row["file_version"] = result.version
         if isinstance(result, FileReceipt):
+            row["version"] = result.version
             row.update(target=result.target, effect="改写" if result.existed else "创建",
                        verification=result.verification or "未验证")
         elif isinstance(result, ReadReceipt):
@@ -1678,18 +2265,36 @@ class DummyAgent:
             self._bound_session = self.current_session_id
         # 计划文件按会话隔离:模型统一写 _plan.md,workspace.resolve 会把它
         # 重定向到 _plan_<sid8>.md。新建 / resume 换了会话都要跟随。
-        self.turn_context.session_id = self.current_session_id
-        workspace.set_plan_session(self.current_session_id)
+        self.turn_context.session_id = self._active_task_id or self.current_session_id
+        workspace.set_plan_session(self.current_session_id, self._active_task_id)
+        from tools import terminal
+        terminal.bind_directory((self.current_session_id, self._active_task_id))
 
-    def _persist_history(self) -> None:
+    def _persist_history(self, *, task_note=None, expected_binding=None, archived_results=()) -> None:
         """把当前内存历史同步持久化到 SQLite。"""
         self._ensure_session()
+        file_observation = None
+        if self._active_task_id and self._settled_attempts:
+            # A stop may append placeholders after the successful file receipt.
+            for msg in reversed(self.history):
+                if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                    break
+                obs = (msg.get("_meta") or {}).get("observation") or {}
+                if obs.get("file_version") and obs["attempt"] in self._settled_attempts:
+                    file_observation = obs
+                    break
         if self.history and self.history[0].get("role") == "system":
             self.history[0].setdefault("_meta", {})["runtime"] = True
+        from tools import terminal
+        task_cwd = (self._active_task_id, terminal.current_directory()) if self._active_task_id else None
         self.session_store.save_history(self.current_session_id, self.history,
                                         owner=self._session_owner,
                                         settled=self._settled_attempts,
-                                        custom_prompt=self._custom_prompt)
+                                        custom_prompt=self._custom_prompt, task_note=task_note,
+                                        task_cwd=task_cwd, file_observation=file_observation, expected_binding=expected_binding,
+                                        archived_results=archived_results)
+        if file_observation:
+            self._file_alerts.pop(os.path.normcase(os.path.abspath(file_observation["target"])), None)
         self._settled_attempts.clear()
 
     def _repair_history(self) -> None:
@@ -1793,7 +2398,7 @@ class DummyAgent:
             "  （里面有断点尾部,可以 read_file 看清断在哪 —— 是否续写由你判断）",
         ])
 
-    def _backfill_pending_tool_calls(self, tool_calls) -> int:
+    def _backfill_pending_tool_calls(self, tool_calls, *, content=SKIPPED_TEXT) -> int:
         """给"已声明但未执行"的 tool_calls 补占位 tool 消息。
 
         与 _repair_history 的分工:
@@ -1821,7 +2426,7 @@ class DummyAgent:
                 self.history.append({
                     "role": "tool",
                     "tool_call_id": tc.id,
-                    "content": SKIPPED_TEXT,
+                    "content": content,
                 })
                 # ============ 阶段二:未执行的调用也要进情况说明 ============
                 # 否则收尾时 runs 里只有"跑完了的"那几条,模型看到 [1/3]
@@ -1846,7 +2451,7 @@ class DummyAgent:
         容错原则:压缩失败不能比不压缩更糟——
         - compress() 返回 success=False → 跳过,继续对话
         - compress() 抛异常(如 Step 5 守卫)→ 按失败处理,跳过
-        - 落库/归档失败 → 内存已更新,记录警告,下次 persist 重写
+        - 落库/归档失败 → 同事务回滚,恢复原内存历史
         """
         last_tokens = (
             self.llm.last_usage.prompt_tokens if self.llm.last_usage else None
@@ -1854,8 +2459,12 @@ class DummyAgent:
         if not self.compressor.should_compress(last_tokens):
             return
 
+        binding = self._capture_bypass_binding()
+        if not self._bypass_binding_current(binding):
+            return
         try:
-            result = self.compressor.compress(self.history)
+            from copy import deepcopy
+            result = self.compressor.compress(deepcopy(self.history))
         except Exception as e:
             # 防御:压缩器异常(开发期如 L2 未实现守卫)按失败处理,不拖垮主流程
             self.compressor.register_failure()
@@ -1865,20 +2474,24 @@ class DummyAgent:
             ui.raw(f"{paint('⚠️ 压缩异常', YELLOW)}({type(e).__name__}): 已跳过,对话继续")
             return
 
+        if not self._bypass_binding_current(binding):
+            return
         persist_error = None
         if result.success:
+            original_history = self.history
             self.history = result.history
-            self.compressor.register_success()
             try:
-                self._persist_history()
-                # 决策 C:persist 重写已删掉折叠前的 tool 原文,这里补回归档表
-                if result.folded_originals:
-                    self.session_store.archive_tool_results(
-                        self.current_session_id, result.folded_originals
-                    )
+                items = result.folded_originals or []
+                if self._active_task_id:
+                    items = [dict(item, tool_call_id=f"{self._active_task_id}:{item['tool_call_id']}")
+                             for item in items]
+                self._persist_history(expected_binding=binding[2], archived_results=items)
+                self.compressor.register_success()
             except Exception as e:
+                self.history = original_history
+                self.compressor.register_failure()
                 persist_error = str(e)
-                ui.raw(f"{paint('⚠️ 压缩后落库失败', YELLOW)}: {e}(内存已更新,下次 persist 重写)")
+                ui.raw(f"{paint('⚠️ 压缩后落库失败', YELLOW)}: {e}(已保留最后成功提交的历史)")
         else:
             self.compressor.register_failure()
             ui.raw(f"{paint('⚠️ 压缩失败', YELLOW)}({result.error_type}): 已跳过,对话继续")
@@ -1952,6 +2565,13 @@ class DummyAgent:
         """
         if not self.history:
             return
+        sections = getattr(self, "_request_sections", None)
+        if sections is not None:
+            if block:
+                sections[marker] = block
+            else:
+                sections.pop(marker, None)
+            return
         content = self.history[0].get("content") or ""
         idx = content.find(marker)
         if idx >= 0:
@@ -1985,6 +2605,7 @@ class DummyAgent:
         """
         if not self.history:
             return
+        self._inject_section("证据范围:", None)
         self._inject_section("已知事实(记忆):", None)
         self._inject_section("相关历史记录:", None)
 
@@ -2006,8 +2627,20 @@ class DummyAgent:
             include_history=task_context.needs(user_input).history,
         )
         # SDD: A1.5-IF2-5, A1.5-IF2-6
-        return self._memory_subsystem().retrieve(
-            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None))
+        guard = self._query_adoption_guard()
+        result = self._memory_subsystem().retrieve(
+            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None),
+            adoption_guard=guard)
+        if guard is not None and not guard():
+            return self._memory_subsystem().invalidated_retrieval()
+        return result
+
+    def _query_adoption_guard(self):
+        # Standalone recall has no runtime turn; active chat must retain its binding.
+        if not getattr(self, "_turn_id", None):
+            return None
+        binding = self._capture_bypass_binding()
+        return lambda: self._bypass_binding_current(binding)
 
     def _memory_subsystem(self):
         """取 Memory Subsystem 门面（惰性：`__new__` 构造的最小 agent 没有它）。
@@ -2042,6 +2675,17 @@ class DummyAgent:
         sel = res["sel"]
         hist_lines = res["hist_lines"]
         mems_count = res["mems_count"]
+        hidden, gaps = task_context.evidence_policy(res.get("coverage", {}))
+        if gaps:
+            if getattr(self, "_lookup", None):
+                if "memory" in hidden:
+                    self._lookup.bind_memory(self, user_input, res)
+                gaps.append("必要时用 lookup_context 补查，仍有缺口请说明或澄清，不能猜测。")
+            self._inject_section("证据范围:", "证据范围: " + " ".join(gaps))
+        if "history" in hidden:
+            hist_lines = []
+        if "memory" in hidden:
+            return
 
         block_lines: list[str] = []
         ids = []
@@ -2069,6 +2713,9 @@ class DummyAgent:
             self._inject_section(
                 "相关历史记录:", "相关历史记录:\n" + "\n".join(safe_hist)
             )
+        if getattr(self, "_request_sections", None) is not None:
+            self._context_refs["history"] = res.get("history_refs", []) if hist_lines else []
+            self._context_refs["memory"] = res.get("memory_refs", {})
         self.session_store.increment_memory_hits(ids)
         # 可见性:注入条数 + 字符数 + 丢弃原因(便于观察闸门是否过严)
         drops = sel.reason_summary()
@@ -2148,7 +2795,7 @@ class DummyAgent:
         分开写会让 system 变长而不多出信息。
         """
         marker = "## 工作区约定"
-        garage = workspace.ensure()
+        garage = workspace.active_dir()
         block = (
             f"{marker}\n"
             f"- 临时工作区 garage: {garage}\n"
@@ -2230,6 +2877,9 @@ class DummyAgent:
             if aw:
                 block_lines.append(f"    ↳ 适用条件: {aw}")
         self._inject_section("已知教训(规则):", "\n".join(block_lines))
+        if getattr(self, "_request_sections", None) is not None:
+            self._context_refs["lessons"] = {
+                l["id"]: (l["lesson"], l["status"], l.get("applies_when")) for l in picked}
         self.session_store.increment_lesson_hits(retrieved_ids)
         ui.raw(f"\n  {paint('🧠 注入教训', PURPLE)} ({len(picked)} 条):")
         for l in picked:
@@ -2245,11 +2895,33 @@ class DummyAgent:
             return
         if self.llm is None:
             return
-        items = generate_lesson(self.llm, f"用户纠正: {user_input[:200]}")
+        # Only the immediately preceding exchange can substantiate a correction.
+        prior = []
+        for message in reversed(self.history):
+            if message.get("role") == "system":
+                break
+            entry = dict(message)
+            if isinstance(entry.get("content"), list):
+                entry["content"] = "\n".join(
+                    block.get("text", "") if block.get("type") == "text"
+                    else "[非文本内容未用于本次反思]"
+                    for block in entry["content"] if isinstance(block, dict))
+            prior.append(entry)
+            if message.get("role") == "user":
+                break
+        if not any(m.get("role") == "assistant" for m in prior):
+            return
+        evidence = json.dumps(list(reversed(prior)), ensure_ascii=False, default=str)
+        binding = self._capture_bypass_binding()
+        if not self._bypass_binding_current(binding):
+            return
+        items = generate_lesson(self.llm, f"上一轮交互（可能截断）: {evidence[:6000]}\n用户纠正: {user_input[:500]}")
         for item in items:
+            if not self._bypass_binding_current(binding):
+                return
             self.session_store.add_lesson(
                 self.current_session_id, item["lesson"], item["category"],
-                item.get("applies_when", ""))
+                item.get("applies_when", ""), expected_binding=binding[2])
             ui.raw(f"\n  {paint('🧠 学到教训', PURPLE)}: {item['lesson']}")
 
     def _learn_from_tool_error(self, tool_name: str, result: str) -> None:
@@ -2265,13 +2937,18 @@ class DummyAgent:
             return
         if getattr(self, "_tool_error_reflections", 0) >= MAX_TOOL_ERROR_REFLECTIONS_PER_TURN:
             return
+        binding = self._capture_bypass_binding()
+        if not self._bypass_binding_current(binding):
+            return
         self._tool_error_reflections += 1
         items = generate_lesson(
             self.llm, f"工具 {tool_name} 执行失败: {_tool_text(result)[:200]}")
         for item in items:
+            if not self._bypass_binding_current(binding):
+                return
             self.session_store.add_lesson(
                 self.current_session_id, item["lesson"], item["category"],
-                item.get("applies_when", ""))
+                item.get("applies_when", ""), expected_binding=binding[2])
             ui.raw(f"\n  {paint('🧠 学到教训', PURPLE)}: {item['lesson']}")
 
     # ---------------------------------------------------------------
@@ -2291,8 +2968,15 @@ class DummyAgent:
             return {"status": "no_data", "tool": tool_name}
         if self.llm is None:
             return {"status": "no_llm", "tool": tool_name}
+        self._ensure_session()
+        binding = self._capture_bypass_binding()
+        invalidated = {"status": "invalidated", "tool": tool_name, "session": binding[0]}
+        if not self._bypass_binding_current(binding):
+            return invalidated
         stat = stats[tool_name]
         proposal = generate_proposal(self.llm, tool_name, stat)
+        if not self._bypass_binding_current(binding):
+            return invalidated
         if not proposal:
             ui.raw(f"\n  {paint('🧭 无法生成修复提案', YELLOW)} (工具 {tool_name})")
             return {"status": "no_proposal", "tool": tool_name}
@@ -2313,6 +2997,8 @@ class DummyAgent:
         if answer != "y":
             ui.raw("\n  已拒绝,不做修改。")
             return {"status": "rejected", "tool": tool_name}
+        if not self._bypass_binding_current(binding):
+            return invalidated
         # 执行修改(受控区协议:前置全量检查 → 备份 → 修改 → 验证 → 任一失败整批回退)
         for ch in proposal["changes"]:
             file_path = ch["file"]
@@ -2327,27 +3013,74 @@ class DummyAgent:
                 return {"status": "file_missing", "tool": tool_name,
                         "file": file_path}
 
+        attempt = self.session_store.prepare_attempt(
+            binding[0], self._session_owner, "self_improve", uuid.uuid4().hex,
+            task_ref=self.session_store.task_ref(binding[2].get("task")),
+            expected_generation=binding[2]["control_generation"])
+        if not attempt:
+            return invalidated
+        binding[2]["owned_attempt"] = attempt
         backups: dict[str, str] = {}
+        completed = False
+        settled = False
+        applied = set()
+        written = {}
+
+        def _file_bytes(path):
+            with open(path, "rb") as stream:
+                return stream.read()
+        rollback_errors = {}
 
         def _rollback_all() -> None:
+            nonlocal completed
             for fp, bak in reversed(list(backups.items())):
-                rollback_file(fp, bak)
+                if fp in applied and fp not in rollback_errors:
+                    try:
+                        if _file_bytes(os.path.join(PROJECT_ROOT, fp)) != written.get(fp):
+                            raise RuntimeError("File changed after self-improvement write; backup retained")
+                        rollback_file(fp, bak)
+                        applied.remove(fp)
+                    except Exception as exc:
+                        rollback_errors[fp] = str(exc)
+            if rollback_errors:
+                raise RuntimeError("Self-improvement rollback failed")
+            completed = True
 
         try:
             for ch in proposal["changes"]:
+                if not self._bypass_binding_current(binding):
+                    _rollback_all()
+                    return invalidated
                 file_path = ch["file"]
                 abs_path = os.path.join(PROJECT_ROOT, file_path)
                 # ② 备份(同一文件多次修改只保留最初备份,避免二次覆盖原始状态)
                 if file_path not in backups:
-                    backup = abs_path + ".improve-bak"
+                    backup = abs_path + "." + uuid.uuid4().hex + ".improve-bak"
                     shutil.copy(abs_path, backup)
                     backups[file_path] = backup
+                    self.history.append({"role": "assistant", "content": "自改进恢复资料已保存。",
+                                         "_meta": {"synthetic": "improvement_recovery", "attempt": attempt,
+                                                   "file": abs_path, "backup": backup}})
+                    self.session_store.save_history(binding[0], self.history, owner=binding[2]["owner"], expected_binding=binding[2])
+                before = _file_bytes(abs_path)
+                if file_path not in applied and before != _file_bytes(backups[file_path]):
+                    raise RuntimeError("File changed while creating backup")
+                if file_path in applied and before != written[file_path]:
+                    raise RuntimeError("File changed between self-improvement steps")
                 # ③ 修改(LLM 生成新内容,write_file 语义)
                 try:
                     new_content = _generate_new_content(
                         self.llm, abs_path, ch["description"])
-                    with open(abs_path, "w", encoding="utf-8") as f:
-                        f.write(new_content)
+                    if not self._bypass_binding_current(binding):
+                        _rollback_all()
+                        return invalidated
+                    if _file_bytes(abs_path) != before:
+                        raise RuntimeError("File changed during content generation")
+                    completed = False
+                    applied.add(file_path)
+                    written[file_path] = new_content.encode("utf-8")
+                    with open(abs_path, "wb") as f:
+                        f.write(written[file_path])
                 except Exception as e:
                     _rollback_all()
                     ui.raw(f"\n  {paint('⛔ 修改应用失败,已回退', RED)}: {e}")
@@ -2355,13 +3088,19 @@ class DummyAgent:
                             "file": file_path, "error": str(e)}
                 # ④⑤⑥ 验证门链
                 failures = verify_change(file_path)
+                for fp in applied:
+                    if _file_bytes(os.path.join(PROJECT_ROOT, fp)) != written[fp]:
+                        raise RuntimeError("File changed during verification")
+                if not self._bypass_binding_current(binding):
+                    _rollback_all()
+                    return invalidated
                 if failures:
                     _rollback_all()
                     for fail in failures:
                         self.session_store.add_lesson(
-                            self.current_session_id,
+                            binding[0],
                             f"自我改进修改 {file_path} 失败: {fail}",
-                            "self-improve")
+                            "self-improve", expected_binding=binding[2])
                     ui.raw(f"\n  {paint('⛔ 验证失败,已自动回退', RED)}:")
                     for fail in failures:
                         ui.raw(f"    - {fail}")
@@ -2372,13 +3111,34 @@ class DummyAgent:
                     append_improve_log(entry)
                     return entry
                 ui.raw(f"\n  {paint('✅ 修改成功', GREEN)}: {file_path}(验证门全过)")
+            completed = True
+        except Exception as exc:
+            try:
+                _rollback_all()
+            except Exception:
+                return {"status": "recovery_failed", "tool": tool_name,
+                        "session": binding[0], "error": str(exc),
+                        "rollback_errors": dict(rollback_errors),
+                        "backups": {fp: backups[fp] for fp in rollback_errors}}
+            return {"status": "apply_failed", "tool": tool_name,
+                    "session": binding[0], "error": str(exc)}
         finally:
-            for bak in backups.values():
+            if completed and not rollback_errors:
+                try:
+                    if self._bypass_binding_current(binding):
+                        self.session_store.save_history(
+                            binding[0], self.history, owner=binding[2]["owner"], settled=[attempt], expected_binding=binding[2])
+                        settled = True
+                except Exception:
+                    settled = False
+            for fp, bak in backups.items():
+                if not settled or fp in rollback_errors:
+                    continue
                 try:
                     os.remove(bak)
                 except OSError:
                     pass
-        entry = {"status": "ok", "tool": tool_name,
+        entry = {"status": "ok" if settled else "recovery_required", "tool": tool_name,
                  "changes": [c["file"] for c in proposal["changes"]],
                  "errors_before": stat["errors"],
                  "calls_before": stat["calls"]}
@@ -2397,9 +3157,11 @@ class DummyAgent:
             exclude_session_id=getattr(self, "current_session_id", None),
             exclude_max_seq=len(self.history),
         )
+        guard = self._query_adoption_guard()
         hist_lines, _ = self._memory_subsystem()._history_evidence(
-            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None))
-        return hist_lines
+            q, store=self.session_store, memory_extractor=getattr(self, "memory_extractor", None),
+            adoption_guard=guard)
+        return [] if guard is not None and not guard() else hist_lines
 
     def _extract_memories(self) -> None:
         """对话结束抽取记忆(决策点 1A)。
@@ -2411,8 +3173,11 @@ class DummyAgent:
         不再直调 memory_extractor.extract_from_history（否则门面加了 FLOW-3 也会被绕过）。
         """
         try:
+            from copy import deepcopy
+            binding = self._capture_bypass_binding()
             facts, conflicts = self._memory_subsystem().ingest(
-                self.history, self.current_session_id,
+                deepcopy(self.history), binding[0],
+                adoption_guard=lambda: self._bypass_binding_current(binding),
                 store=self.session_store,
                 memory_extractor=getattr(self, "memory_extractor", None),
             )
@@ -2495,7 +3260,7 @@ class DummyAgent:
         else:
             history.insert(0, current)
         self.history = history
-        self._ensure_session()
+        self._activate_task(snap["task"])
         ui.raw(self.recovery_status())
 
         # resume 是"磁盘上的历史进入内存"的唯一入口,在这里做一次配对自愈:
@@ -2715,12 +3480,17 @@ class DummyAgent:
             ui.raw("  已告知模型停下。")
             return
         if ans.strip():
+            if getattr(self, "_lookup", None):
+                self._lookup.reset_scope(ans.strip())
+                self._invalidate_sources()
             self._append_user_turn(
                 "[用户对推断的说明] " + ans.strip(), synthetic="plan_gate")
             if self.history[-1].get("_meta", {}).get("synthetic") == "plan_gate":
                 self.history[-1]["_meta"].update(
                     user_text=ans.strip(), turn=getattr(self, "_turn_id", None),
-                    temporary=task_context.needs(ans).temporary, revision=True)
+                    revision=True)
+                if getattr(self, "_task_ref", (None, None))[0]:
+                    self._persist_revision(ans.strip())
 
     def _make_confirm(self):
         """创建注入给 handler 的确认函数(dispatch 时注入 _confirm 参数)。
@@ -2866,8 +3636,7 @@ class DummyAgent:
             {"role": "system", "content": self.system_prompt}
         ]
         self.current_session_id = self.session_store.create_session()
-        self.session_store.acquire_session_lock(
-            self.current_session_id, self._session_owner)
+        self._activate_task(None)
         self._persist_history()
         # 新会话用量归零
         self.session_usage = {"prompt": 0, "completion": 0, "cached": 0}

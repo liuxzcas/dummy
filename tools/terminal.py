@@ -397,6 +397,17 @@ def _decode_and_clean(raw: bytes | None) -> str:
 #    下次 Popen(cwd=不存在) 会 FileNotFoundError,整个工具报废。
 #    (Hermes 的 issue #17558 就是这个,它用 _resolve_safe_cwd 逐级上溯。)
 _session_cwd: str | None = None
+_directory_owner = None
+
+
+def bind_directory(identity, cwd=None, *, restore=False):
+    global _directory_owner, _session_cwd
+    if restore or _directory_owner != identity:
+        _directory_owner, _session_cwd = identity, cwd
+
+
+def current_directory():
+    return _session_cwd
 
 
 def _cwd_file_path() -> str:
@@ -672,7 +683,12 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
         # 命令末尾追加 pwd 记录,执行完读回来更新 _session_cwd。
         # 这样模型只需在换目录时 cd 一次,后续命令自动在正确目录跑。
         global _session_cwd
-        cwd = _safe_cwd(_session_cwd or workspace.ensure())
+        directory_owner = _directory_owner
+        if (_session_cwd and workspace.active_task_id()
+                and not os.path.isdir(_session_cwd)):
+            tasks.finish(task, False)
+            return "[未执行] 任务原工作目录已失效，请先恢复目录或重新定位。"
+        cwd = _safe_cwd(_session_cwd or workspace.active_dir())
         marked = _marked_command(command, "sh" if os.name == "posix" else (
             "git-bash" if _find_bash() else "cmd"))
         on_poll = on_poll or _default_on_poll
@@ -688,7 +704,7 @@ def terminal_handler(command: str, timeout: int | None = None, _confirm=None,
                 partial.append("[STDERR]\n" + _decode_and_clean(stderr_b))
             raise InterruptSignal(phase="running", partial_output="\n".join(partial).strip())
         new_cwd = _read_back_cwd()
-        if new_cwd:
+        if new_cwd and directory_owner == _directory_owner:
             _session_cwd = new_cwd
 
         tasks.finish(task, timed_out)

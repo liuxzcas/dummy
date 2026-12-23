@@ -114,17 +114,8 @@ def clean_stale_locks(store, verbose: bool = False) -> list[dict]:
     for sid, owner, locked_at in rows:
         if is_alive(owner):
             continue
-        conn = sqlite3.connect(store.db_path)
-        try:
-            conn.execute("PRAGMA busy_timeout = 10000")
-            # 带 locked_by 条件:期间若被别人重新抢到锁,就不清
-            conn.execute(
-                "UPDATE sessions SET locked_by = NULL, locked_at = NULL "
-                "WHERE id = ? AND locked_by = ?", (sid, owner))
-            conn.commit()
+        if store.release_session_lock(sid, owner):
             cleared.append({"session_id": sid, "owner": owner, "locked_at": locked_at})
-        finally:
-            conn.close()
 
     if verbose and cleared:
         from ui import ui

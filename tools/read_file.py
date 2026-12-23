@@ -212,6 +212,19 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         # schema 里 path 不再是 required(plan=true 时不传),所以这里兜一句
         return "[错误] read_file 缺少 path(读计划请用 plan=true)"
 
+    resolved = workspace.resolve(path)
+    # Check metadata only: no contents are read before consent.
+    try:
+        import stat
+        if stat.S_ISDIR(os.stat(resolved).st_mode):
+            return f"[错误] 路径是一个目录: {path}"
+    except (FileNotFoundError, NotADirectoryError):
+        return f"[错误] 文件不存在: {path}"
+    except PermissionError:
+        return f"[错误] 无权限读取: {path}"
+    except (OSError, ValueError) as e:
+        return f"[错误] 读取失败: {type(e).__name__}: {e}"
+
     # ---- 读取前确认 ----
     if _confirm is not None:
         # 走 ui.raw:这是"问用户话"的交互面板,不是对话流
@@ -221,8 +234,6 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         choice = _confirm("     按 Enter 允许读取, 输入 n 取消: ").strip().lower()
         if choice == "n":
             return "[用户取消] 文件未读取"
-
-    resolved = workspace.resolve(path)
 
     # 结构化文档:走专用读取,不进下面的文本分支(也不适用 offset/limit)
     ext = os.path.splitext(resolved)[1].lower()
@@ -252,7 +263,7 @@ def read_file_handler(path: str = "", offset: int = 1, limit: int | None = None,
         return f"[错误] 路径是一个目录: {path}"
     except PermissionError:
         # Windows 上 open() 一个目录抛出 PermissionError
-        if os.path.isdir(path):
+        if os.path.isdir(resolved):
             return f"[错误] 路径是一个目录: {path}"
         return f"[错误] 无权限读取: {path}"
     except Exception as e:

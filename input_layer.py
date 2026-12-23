@@ -55,7 +55,7 @@ KNOWN_COMMANDS = frozenset({
     "/quit", "/exit", "/q", "/help", "/reset", "/resume", "/sessions",
     "/history", "/search", "/memories", "/skills", "/lessons", "/improve",
     "/tools", "/workspace", "/mode", "/archive", "/inbox", "/status",
-    "/pause", "/cancel", "/continue", "/recovery", "/resolve", "/activity",
+    "/pause", "/cancel", "/continue", "/recovery", "/resolve", "/activity", "/task",
 })
 
 

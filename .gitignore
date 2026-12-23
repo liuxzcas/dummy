@@ -77,3 +77,7 @@ docs/90-research/*.mobile.html
 output/
 skills/course-plan-page/
 skills/lecture-script-web/
+
+# SQLite WAL/SHM 附属文件(本机运行产生)
+session.db-wal
+session.db-shm

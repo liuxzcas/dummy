@@ -82,14 +82,29 @@ class ReadReceipt(str):
         return result
 
 
+def file_version(path):
+    """Digest regular files without retaining their content."""
+    import hashlib
+    import os
+    import stat
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("not a regular file")
+    with open(path, "rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 class FileReceipt(str):
     """成功提交的目标及提交前观测。兼容原有字符串接口。"""
 
-    def __new__(cls, text, target, existed, verification=None):
+    def __new__(cls, text, target, existed, verification=None, version=None):
         result = super().__new__(cls, text)
         result.target = target
         result.existed = existed
         result.verification = verification
+        result.version = version
         return result
 
 
@@ -501,7 +516,9 @@ class ToolRegistry:
         """记录一次工具错误(计数 + 保留最近 3 条样本供根因分析)。"""
         stat["errors"] += 1
         samples = stat["error_samples"]
-        samples.append(msg[:200])
+        # 保留头尾，避免长输出截断后丢失末尾的 [EXIT CODE: N] 等关键信号
+        sample = msg if len(msg) <= 200 else f"{msg[:115]}\n...\n{msg[-80:]}"
+        samples.append(sample)
         del samples[:-3]
 
     def get_tool_stats(self) -> dict:
