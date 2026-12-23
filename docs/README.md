@@ -1,5 +1,3 @@
-> **开始开发：[当前状态与批次](10-sdd/README.md)。** 旧计划是历史依据，不是并行待办队列。
-
 # dummy 文档导航
 
 [真实模型分轮验收包](08-runtime/live-trials/README.md) · [六套场景卡](08-runtime/live-trials/cases.md) · [报告模板](08-runtime/live-trials/report.md)
@@ -78,7 +76,7 @@
 | **面向 dummy 用户的新功能说明** | 仓库根目录 `WHATS-NEW-DEC3.md` |
 | **测试盲区诊断为什么没抓住真 bug** ★ | `91-experiences/test-blind-spots.md` |
 | **输出截断与 `edit_file` 方案调研** | `90-research/output-truncation-survey.md` |
-| **当前唯一开发入口** ★ | [SDD 当前状态](10-sdd/README.md) |
+| **路线图 / 当前决策** | `00-overview/roadmap.md` |
 | 记忆系统外部调研 | `90-research/memory-research.md`、`agent-memory-report.html` |
 | 工具结果该怎么结构化 | `90-research/tool-result-*.md`、`research-structured-tool-results.md` |
 
@@ -190,7 +188,6 @@
   —— 这些已标注「**不是待办入口**」，保留作**依据**（体检结论 / 方案正文 / 排期理由）
 - `discussion-notes.md` —— 待讨论事项
 - `intent-recognition-eval.md` / `web-search-rework-eval.md` —— 评估记录
-- `现状说明.md` —— 白话版现状（只给作者自己看，不对外）
 
 ### dec15tasks
 **看什么**：12-15 起的 **T0-T9 任务卡** 的交付物（临时目录）——当前在 T0.1 阶段。
@@ -251,7 +248,6 @@ development-history.md (演进史)
     ├─→ 07-phase4-proactive/            (事实供给期：计划与记忆注入)
     ├─→ 90-research/                    (跨阶段调研与实证实验)
     ├─→ 91-experiences/                 (STAR 复盘 / 测试盲区诊断)
-    └─→ 10-sdd/README.md               (当前唯一开发入口)
 
 roadmap.md (路线图)
     │  记录 Phase 划分 + 已定/待定决策
