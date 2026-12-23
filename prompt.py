@@ -185,7 +185,10 @@ def _describe_os() -> str:
     里抠字符串(那样重排段落就会挂)。
     """
     if sys.platform == "win32":
-        return f"{sys.platform} (Windows via git-bash:路径用 /c/... 形式)"
+        from tools.terminal import available_shells
+        default = next(iter(available_shells()))
+        hint = "路径用 /c/... 形式" if default == "git-bash" else "使用 Windows 原生路径"
+        return f"{sys.platform} (Windows via {default}:{hint})"
     if sys.platform == "darwin":
         return f"{sys.platform} (macOS)"
     return f"{sys.platform} (POSIX)"

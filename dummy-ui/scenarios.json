@@ -1,0 +1,31 @@
+[
+  {
+    "session": "demo",
+    "task": "检查示例文件",
+    "state": "draft",
+    "draft": "这段报错是",
+    "selection": "示例选区 · 找不到配置文件"
+  },
+  {
+    "session": "demo",
+    "task": "检查示例文件",
+    "state": "running",
+    "summary": "正在检查文件编码",
+    "progress": "2 / 3"
+  },
+  {
+    "session": "demo",
+    "task": "检查示例文件",
+    "state": "confirmation",
+    "summary": "是否转换编码并覆盖文件？",
+    "detail": "示例.txt · GBK → UTF-8",
+    "decisionId": "demo-choice"
+  },
+  {
+    "session": "demo",
+    "task": "检查示例文件",
+    "state": "unknown",
+    "summary": "写入结果未知，请先核实文件",
+    "attemptId": "demo-attempt"
+  }
+]

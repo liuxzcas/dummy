@@ -4,10 +4,9 @@
 集中式注册：所有注册调用在 create_default_registry() 中完成。
 """
 
-import os
 
 from .registry import Tool, ToolRegistry, InterruptSignal
-from .terminal import terminal_handler
+from .terminal import OUTPUT_ENCODINGS, available_shells, terminal_handler
 from .read_file import read_file_handler
 from .write_file import write_file_handler
 from .plan import plan_handler
@@ -21,9 +20,9 @@ def create_default_registry() -> ToolRegistry:
     registry = ToolRegistry()
 
     # ---- terminal ----
-    shell_info = ("Windows 优先使用 git-bash，支持 /d/xxx 或 D:/xxx，缺少 bash 时使用 cmd。"
-                  if os.name == "nt" else
-                  "优先使用系统 bash，缺少 bash 时使用 /bin/sh。使用当前系统的 POSIX 路径。")
+    shells = list(available_shells())
+    shell_info = (f"默认 {shells[0]}。按所选解释器的原生语法写命令并引用含空格的路径。"
+                  "Windows Terminal 是宿主。cmd 仅短单行，PowerShell 用分号分隔。远程使用已授权的 ssh 命令，远端语法由目标决定。")
     registry.register(
         name="terminal",
         description=(
@@ -37,15 +36,19 @@ def create_default_registry() -> ToolRegistry:
         parameters={
             "command": {
                 "type": "string",
-                "description": "要执行的 shell 命令。使用 POSIX shell 语法（ls, cat, grep 等）。路径用斜杠（C:/Users/ 或 /c/Users/）。",
+                "description": "要执行的 shell 命令。无需手动转码，不要为乱码重复执行。",
             },
+            "shell": {"type": "string", "enum": ["auto", *shells],
+                      "description": f"默认 auto 使用 {shells[0]}。指定其他解释器时用对应语法。"},
+            "output_encoding": {"type": "string", "enum": list(OUTPUT_ENCODINGS),
+                                "description": "默认 auto。仅已知程序输出编码时指定，作用于 stdout/stderr。"},
             "timeout": {
                 "type": "integer",
                 "description": "可选，单位秒。默认 120，最大 600。只影响长任务的等待上限；命令提前结束会立刻返回。",
             },
         },
-                required=["command"],
-handler=terminal_handler,
+        required=["command"],
+        handler=terminal_handler,
         confirm=True,  # 执行本地命令,需用户确认(确认交互在 handler 内)
     )
 

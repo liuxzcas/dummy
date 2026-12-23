@@ -372,6 +372,15 @@ def test_m1_interrupt_preserves_execution_facts(monkeypatch, tmp_path, phase, au
     resumed.memory_extractor.log_path = str(tmp_path / "memory.jsonl")
     assert resumed.resume_session(sid)
     recovered = list(resumed.history)
+    if phase in ("running", "unknown"):
+        # Q02：执行结果不明时先核实，不能直接请求模型或重放命令。
+        pending, = store.runtime_snapshot(sid)["pending"]
+        before = list(started)
+        assert "/resolve " + pending[0] in resumed.chat("刚才运行了吗？")
+        assert not followup.seen_messages and started == before
+        resumed.control_session("resolve " + pending[0])
+        assert not store.runtime_snapshot(sid)["pending"]
+        assert not followup.seen_messages and started == before
     resumed.chat("刚才运行了吗？")
     sent = next(batch for batch in followup.seen_messages
                 if any(m.get("role") == "tool" for m in batch))
